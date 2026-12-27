@@ -38,7 +38,7 @@ export function BlockedGuests() {
                 <span className="wrap-anywhere">{b.value}</span>
                 <span className="text-muted-foreground">{b.value.includes("@") ? "Blocked " : "Everyone at this domain, blocked "}{day.format(b.created_at)}</span>
               </div>
-              <Button variant="ghost" size="sm" disabled={busy} aria-label={"Unblock " + b.value} onClick={() => run("unblock_guest", { value: b.value })}>Unblock</Button>
+              <Button variant="ghost" size="sm" disabled={busy} aria-label={"Unblock " + b.value} onClick={() => run("unblock_guest", { value: b.value, confirm: true })}>Unblock</Button>
             </li>
           ))}
         </ul>

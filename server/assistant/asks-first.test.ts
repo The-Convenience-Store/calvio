@@ -76,6 +76,15 @@ test("an address ending in two dots is refused", () => {
   assert.ok(checkAfter({ kind: "redirect", url: "https://example.com./thanks" }, {}));
 });
 
+test("an assistant asks before blocking or unblocking a guest", async () => {
+  const { call } = owner(), value = "robin@example.com";
+  assert.deepEqual(await call("block_guest", { value }), { status: NEEDS_OK, block: value });
+  await call("block_guest", { value, confirm: true });
+  assert.deepEqual(await call("unblock_guest", { value }), { status: NEEDS_OK, unblock: value });
+  assert.equal((await call("list_blocked_guests")).length, 1);
+  assert.deepEqual(await call("unblock_guest", { value, confirm: true }), { unblocked: value });
+});
+
 test("an assistant asks before changing calendars, texts or switching approval off", async () => {
   const { call } = owner();
   for (const name of ["set_default_calendar", "set_calendars", "set_outlook_calendars", "set_caldav_calendars", "set_text_setup"])

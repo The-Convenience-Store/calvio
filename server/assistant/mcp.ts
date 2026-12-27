@@ -961,9 +961,9 @@ export const tools: Tool[] = [
     run: async (env, o, a) => a.confirm === true ? blockGuest(env, o, a.value) : { status: NEEDS_OK, block: a.value },
   },
   {
-    name: "unblock_guest", description: "Take bookings from a blocked address or domain again.",
-    inputSchema: { type: "object", required: ["value"], properties: { value: str } },
-    run: (env, o, a) => unblockGuest(env, o, a.value),
+    name: "unblock_guest", description: "Take bookings from a blocked address or domain again. Ask the user to confirm first.",
+    inputSchema: { type: "object", required: ["value"], properties: { value: str, confirm: { type: "boolean" } } },
+    run: async (env, o, a) => a.confirm === true ? unblockGuest(env, o, a.value) : { status: NEEDS_OK, unblock: a.value },
   },
   {
     name: "find_guest_data", description: "See what's stored about one guest, by their full email, before deleting it: their bookings, emails, notes, poll and form answers and calendar copies, waitlists they are on, what stays, and where else their details may be. Changes nothing.",
