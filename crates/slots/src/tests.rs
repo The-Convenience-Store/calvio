@@ -69,7 +69,7 @@ fn without_a_step_the_times_are_the_ones_from_before_it() {
 
 #[test]
 fn starts_follow_the_step_or_the_meetings_length_without_one() {
-    let every = |step: i64, minutes: i64| starts(&open_times(&Fixed(0), &Ask { step, minutes, ..ask(nine_to_noon()) }));
+    let every = |step: i64, minutes: i64| starts(&open_times(&Fixed(0), &Ask { minutes, step, ..ask(nine_to_noon()) }));
     assert_eq!(every(0, 60), vec![at(9, 0), at(10, 0), at(11, 0)]);
     assert_eq!(every(0, 60), every(60, 60));
     assert_eq!(every(30, 60), vec![at(9, 0), at(9, 30), at(10, 0), at(10, 30), at(11, 0)]);

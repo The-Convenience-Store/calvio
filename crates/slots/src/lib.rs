@@ -96,7 +96,8 @@ pub fn in_room(z: &impl Zone, a: &RoomAsk) -> Room {
         let wall = wall_periods(local_day(z, s));
         [0, 1].map(|i| (a.caps[i] > 0).then(|| utc_period(z, wall[i + 1])))
     };
-    let open: Vec<i64> = a.open.iter().copied().filter(|&s| a.taken.contains(&s) || !bounds(s).into_iter().enumerate().any(|(i, p)| p.is_some_and(|p| shut(i, p)))).collect();
+    let open: Vec<i64> =
+        a.open.iter().copied().filter(|&s| a.taken.contains(&s) || !bounds(s).into_iter().enumerate().any(|(i, p)| p.is_some_and(|p| shut(i, p)))).collect();
     let booked: Vec<_> = a.taken.iter().map(|&s| bounds(s)).collect();
     // Only one with a booking in it can be full. A group session with places left still takes guests, so its week isn't
     // called full, and one outside the dates asked may still have places, so then nothing is said.
