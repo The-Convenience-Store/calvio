@@ -93,7 +93,7 @@ export function GuestData({ me, open, onClose }: { me: Profile; open: boolean; o
             </DialogHeader>
             <div className="space-y-5 text-sm">
               {found.bookings > 0 && <p>{many(found.bookings, "booking")} will stay as "Deleted guest", so your past numbers still add up.</p>}
-              {extras.length > 0 && <p>{words(extras).replace(/^w/, "W")} will be deleted.</p>}
+              {extras.length > 0 && <p>{words(extras).replace(/^[a-z]/, (c) => c.toUpperCase())} will be deleted.</p>}
               {coming.length > 0 && <section className="space-y-2">
                 <h3 className="font-medium">{coming.length === 1 ? "This upcoming meeting" : "These upcoming meetings"} will be cancelled{me.emails === "off" ? "" : ", and the guest is told"}</h3>
                 {me.emails === "off" && <p className="text-muted-foreground">Emails are off, so tell the guest yourself.</p>}

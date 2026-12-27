@@ -312,8 +312,6 @@ export const DE = words({
     "Bewahren Sie diesen Link auf, falls Sie etwas ändern möchten. Er ist nur für Sie.",
   "Copy link":
     "Link kopieren",
-  "{zone} time":
-    "Zeitzone {zone}",
   "Your answers did not go through. Try again.":
     "Ihre Antworten wurden nicht gesendet. Versuchen Sie es erneut.",
   "Copied":

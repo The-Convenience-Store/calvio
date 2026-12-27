@@ -194,10 +194,12 @@ test("booking form hints describe their field, and the slot list does not re-rea
   assert.match(html, /setAttribute\("aria-invalid", "true"\)/);
 });
 
-test("dashboard rows wrap instead of scrolling sideways at 320px", async () => {
+test("dashboard rows wrap or shrink instead of scrolling sideways at 320px", async () => {
   const { readFileSync } = await import("node:fs");
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
-  assert.match(read("../../web/events/Availability.tsx"), /function Range[\s\S]*?<div className="flex flex-wrap items-center gap-2">/);
+  const range = read("../../web/events/Availability.tsx").split("function Range(")[1]!.split("\nfunction ")[0]!;
+  assert.match(range, /<div className="flex flex-wrap items-center /);
+  assert.equal(range.match(/type="time" className="w-0 [^"]*min-w-\[6\.5rem\][^"]*flex-1/g)?.length, 2, "both times can shrink, down to a whole time");
   const bookings = read("../../web/bookings/Bookings.tsx");
   assert.match(bookings, /className="flex flex-wrap items-center gap-2 font-semibold tabular-nums"/);
   assert.match(bookings, /href=\{"mailto:" \+ b\.guest_email\} className="[^"]*wrap-anywhere/);

@@ -38,6 +38,6 @@ A button stays in the bottom right corner. Change its words with `data-label`, i
 - You can use several styles on one page. Pasting the script more than once is fine.
 - Your logo and colours show on the booking page inside your site too.
 - The booking page follows the guest's light or night mode, and fits phones.
-- Links that leave the booking page, like the guest's reschedule link, open in a new tab.
+- Links that leave the booking page, like the guest's link to move a booking, open in a new tab.
 - If an event type sends guests to your own page after booking, the embedded page shows a **Continue** button that opens it in the whole window, never inside the frame.
 - Only the public booking pages can be shown inside other sites. The dashboard, sign-in, single-use links and guests' booking pages can't.

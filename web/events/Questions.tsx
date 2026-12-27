@@ -9,7 +9,7 @@ import { KINDS, type Question } from "../format";
 
 export function Field({ label, id, hint, children }: { label: string; id: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-1 gap-2">
+    <div className="grid grid-cols-1 content-start gap-2">
       <Label htmlFor={id}>{label}</Label>
       {children}
       {hint && <p className="text-sm text-muted-foreground">{hint}</p>}

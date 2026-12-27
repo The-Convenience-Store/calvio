@@ -95,7 +95,7 @@ A request nobody answers is declined by itself when its time comes, and the gues
 
 Cancelled bookings and declined requests move to the **Cancelled** tab. When a guest cancels, it shows their reason, if they gave one.
 
-If emails are on for your server, you and your guest get an email whenever a booking is made, moved or cancelled. The guest's email has their reschedule and cancel link. If **Settings** says emails are off, see [self-hosting](self-hosting.md).
+If emails are on for your server, you and your guest get an email whenever a booking is made, moved or cancelled. The guest's email has their link to move or cancel. If **Settings** says emails are off, see [self-hosting](self-hosting.md).
 
 ## Your own emails
 

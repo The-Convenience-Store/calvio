@@ -91,6 +91,14 @@ const say = (key, values) => (words[key] || key).replace(/[{]([a-z]+)[}]/g, (all
 const JSON_IN = { "content-type": "application/json", "accept-language": lang };
 // The guest's own way of writing dates when it's the page's language, such as British English.
 const locale = (navigator.languages || []).find((l) => l.split("-")[0] === lang) || lang;
+// The readable name (India Standard Time) rather than the browser's zone ID, which can be a legacy one like Asia/Calcutta.
+function tzName(tz) {
+  try {
+    const n = new Intl.DateTimeFormat(locale, { timeZone: tz, timeZoneName: "longGeneric" }).formatToParts().find((p) => p.type === "timeZoneName");
+    if (n && !/^GMT/.test(n.value)) return n.value;
+  } catch (e) {}
+  return tz.replace(/_/g, " ");
+}
 const keep = (path) => (picked ? path + (path.includes("?") ? "&" : "?") + "lang=" + picked : path);
 `;
 }

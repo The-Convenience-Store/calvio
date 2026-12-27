@@ -67,7 +67,7 @@ function Grid({ list, hours, now, time, nextId }: { list: Booking[]; hours: { we
           </p>
         ))}
         <div aria-hidden className="relative" style={{ height: y(to) }}>
-          {lines.map((m, i) => i > 0 && <span key={m} className="absolute right-2 -translate-y-1/2 text-xs text-muted-foreground tabular-nums" style={{ top: y(m) }}>{hour.format(m * 6e4)}</span>)}
+          {lines.map((m) => <span key={m} className="absolute right-2 -translate-y-1/2 text-xs text-muted-foreground tabular-nums" style={{ top: y(m) }}>{hour.format(m * 6e4)}</span>)}
         </div>
         {days.map((d) => (
           <div key={d.key} className="relative border-y border-l bg-muted last:border-r">

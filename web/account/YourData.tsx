@@ -4,7 +4,7 @@ import { Download } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/ui/alert-dialog";
-import { Button, buttonVariants } from "@/ui/button";
+import { Button } from "@/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
 import { act } from "../api";
 import type { Profile } from "../format";
@@ -58,7 +58,7 @@ export function YourData({ me }: { me: Profile }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Keep my account</AlertDialogCancel>
-            <AlertDialogAction disabled={busy} onClick={(e) => { e.preventDefault(); remove(); }} className={buttonVariants({ variant: "destructive" })}>Delete account</AlertDialogAction>
+            <AlertDialogAction disabled={busy} onClick={(e) => { e.preventDefault(); remove(); }} variant="destructive">Delete account</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -33,7 +33,7 @@ const PAGE_CSS = `
   .events { list-style: none; margin: 0; padding: 0; }
   .home { width: 100%; max-width: 480px; display: grid; gap: 24px; }
   .home .who { display: flex; align-items: center; gap: 12px; }
-  .home .who .avatar-initial { width: 48px; height: 48px; flex: none; }
+  .home .who .avatar { width: 48px; height: 48px; margin: 0; flex: none; }
   .home .logo { margin: 0; }
   .home .name { font-weight: 600; }
   .home .welcome { margin: 0; font-size: var(--text-sm); }
@@ -65,7 +65,7 @@ const PAGE_CSS = `
 // Styled inline, since the booking page has its own stylesheet.
 const legal = () => {
   const { lang, menu } = now(), grey = `style="color:var(--muted-foreground)"`;
-  return `<nav aria-label="${say("Legal")}" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:8px 16px;font-size:var(--text-sm)"><a href="/privacy" ${grey}>${say("Privacy")}</a><a href="/terms" ${grey}>${say("Terms")}</a>${menu.length ? `
+  return `<nav class="legal" aria-label="${say("Legal")}" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:8px 16px;font-size:var(--text-sm)"><a href="/privacy" ${grey}>${say("Privacy")}</a><a href="/terms" ${grey}>${say("Terms")}</a>${menu.length ? `
 <select aria-label="${say("Language")}" autocomplete="off" style="width:auto;min-height:44px;padding:0 8px;border:0;background:var(--background);color:var(--muted-foreground);font:inherit;cursor:pointer" onchange="const q = new URLSearchParams(location.search); q.set('lang', this.value); location.search = q">${menu.map((l) => `<option value="${l}" lang="${l}"${l === lang ? " selected" : ""}>${LANGS[l]}</option>`).join("")}</select>` : ""}</nav>`;
 };
 /** Finishes a guest's page in the language being used: its scripts get their sentences, and its links keep a language the guest picked. */
@@ -337,7 +337,7 @@ const cfg = ${data}, $ = (id) => document.getElementById(id);
 const at = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: cfg.hour12 });
 for (const t of document.querySelectorAll("time[data-at]")) { const ms = Number(t.dataset.at); t.textContent = at.format(ms); t.dateTime = new Date(ms).toISOString(); }
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-if ($("tz")) $("tz").textContent = say("{zone} time", { zone: tz.replace(/_/g, " ") });
+if ($("tz")) $("tz").textContent = tzName(tz);
 if ($("form")) $("form").onsubmit = async (e) => {
   e.preventDefault();
   const f = new FormData(e.target), choices = {};
@@ -546,7 +546,15 @@ ${shareTags(origin, once ? "/once/" + once : "/" + user.handle + "/" + et.slug, 
   body { background: var(--canvas); }
   .shell { min-height: 100vh; display: grid; place-items: stretch; grid-template-rows: 1fr auto; }
   .shell { position: relative; }
-  @media (min-width: 881px) { .shell > nav { position: absolute; right: 0; bottom: 0; } }
+  /* The legal links sit centred under the times, which are never wider than .pick. */
+  .shell > nav { justify-content: center; }
+  @media (min-width: 881px) {
+    .shell > nav { position: absolute; left: max(280px, 30%); right: max(0px, 100% - max(280px, 30%) - 920px); bottom: 0; }
+    /* Room for the links, which are 60px tall with the language menu, under a form taller than the window. */
+    .book:not(.fin) :is(.pick, .step) { padding-bottom: 72px; }
+    .shell:has(.fin) { grid-template-rows: auto auto; align-content: center; }
+    .shell:has(.fin) > nav { position: static; }
+  }
   .book { width: 100%; background: var(--background); display: grid; grid-template-columns: minmax(280px, 30%) 1fr; }
   .shell:has(.fin) { place-items: center; }
   /* Who you're meeting and what you're booking, on the brand panel. */
@@ -763,14 +771,6 @@ const today = new Date(); today.setHours(0, 0, 0, 0);
 let view = new Date(today.getFullYear(), today.getMonth(), 1);
 let places = {}, byDay = new Map(), selected = null, chosen = null, autoNext = 2, req = 0, focusDay = null;
 
-// The readable name (India Standard Time) rather than the browser's zone ID, which can be a legacy one like Asia/Calcutta.
-function tzName(tz) {
-  try {
-    const n = new Intl.DateTimeFormat(locale, { timeZone: tz, timeZoneName: "longGeneric" }).formatToParts().find((p) => p.type === "timeZoneName");
-    if (n && !/^GMT/.test(n.value)) return n.value;
-  } catch (e) {}
-  return tz.replace(/_/g, " ");
-}
 $("tz").textContent = say("Times are in {zone}.", { zone: tzName(tz) });
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -1042,13 +1042,14 @@ $("form").onsubmit = async (e) => {
   chosen = starts ? starts[0] : first;
   // For a team, this is who the guest got.
   if (body.host) cfg.host = body.host;
+  const place = body.where ? body.where.replace(/[^.]$/, "$&.") + " " : "";
   if (starts) {
     $("doneTitle").textContent = say("{n} meetings booked", { n: starts.length });
-    finished((body.where ? body.where.replace(/[^.]$/, "$&.") + " " : "") + (body.invited ? say("Everything you need is on its way to {email}.", { email: em.value.trim() }) : say("See you then.")), starts);
+    finished(place + (body.invited ? say("Everything you need is on its way to {email}.", { email: em.value.trim() }) : say("See you then.")), starts);
   } else if (body.pending) {
     $("doneTitle").textContent = say("Request sent");
     finished(say("{name} will confirm it soon.", { name: cfg.host }) + (cfg.mail ? " " + say("You'll get an email at {email} either way.", { email: em.value.trim() }) : ""));
-  } else finished((body.where ? body.where + " " : "") +
+  } else finished(place +
     (body.invited ? (body.where ? say("A calendar invite is on its way to {email}.", { email: em.value.trim() }) : say("A calendar invite with the meeting link is on its way to {email}.", { email: em.value.trim() })) : say("See you then.")));
   if (body.note) {
     const p = document.createElement("p"), ul = document.createElement("ul"); p.textContent = body.note.text;

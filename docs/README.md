@@ -6,7 +6,7 @@ Let people book time with you. Share a link, and guests pick a time that suits y
 - Weekly hours, days off and special hours
 - Busy times from Google Calendar, Outlook, iCloud and other CalDAV calendars, and bookings added to them
 - Google Meet, Microsoft Teams and Zoom links made for each booking
-- Guests reschedule or cancel from a private link
+- Guests move or cancel from a private link
 - Booking emails with calendar files, and reminders before each meeting
 - A dashboard on the web, and a desktop app for Mac
 - Almost every action available to your AI as an MCP tool

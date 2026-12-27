@@ -48,7 +48,7 @@ export function Home({ me, onWaiting }: { me: Profile; onWaiting: (n: number) =>
             <ul className="divide-y rounded-lg border bg-card px-4">
               {waiting.slice(0, 3).map((b) => (
                 <li key={b.id} className="flex flex-wrap items-center gap-3 py-3">
-                  <p className="min-w-40 flex-1 text-sm wrap-anywhere"><span className="font-medium">{b.guest_name}</span> wants {b.event_title}<span className="block text-muted-foreground">{day.format(b.start_utc)} at {time.format(b.start_utc)}</span></p>
+                  <p className="min-w-40 flex-1 basis-full text-sm wrap-anywhere sm:basis-0"><span className="font-medium">{b.guest_name}</span> wants {b.event_title}<span className="block text-muted-foreground">{day.format(b.start_utc)} at <span className="whitespace-nowrap">{time.format(b.start_utc)}</span></span></p>
                   <Button onClick={() => approve(b)} aria-label={"Approve " + b.guest_name}>Approve</Button>
                   <Button variant="ghost" asChild><a href="#bookings" aria-label={"See the request from " + b.guest_name}>See request</a></Button>
                 </li>
@@ -64,7 +64,7 @@ export function Home({ me, onWaiting }: { me: Profile; onWaiting: (n: number) =>
           <ul className="border-t">
             {later.map((b) => (
               <li key={b.id} className="border-b">
-                <a href="#bookings" className="grid grid-cols-[3.5rem_1fr] gap-3 py-3 text-sm">
+                <a href="#bookings" className="grid grid-cols-[4.25rem_1fr] gap-3 py-3 text-sm">
                   <span className="text-muted-foreground tabular-nums">{time.format(b.start_utc)}</span>
                   <span className={cn("min-w-0 wrap-anywhere", b.status === "pending" && "border-l-2 border-dashed pl-2")}><span className="block font-medium">{who(b)}</span><span className="text-muted-foreground">{day.format(b.start_utc)}, {b.event_title}{b.status === "pending" ? ", waiting for you" : ""}</span></span>
                 </a>

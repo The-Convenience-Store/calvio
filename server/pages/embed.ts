@@ -13,7 +13,7 @@ export function embedPage(html: string): string {
   .home { padding: 20px; background: var(--background); }
   .slots { max-height: 420px !important; }
   /* The host page shows through, so the legal links sit on the page colour to keep their contrast. */
-  nav[aria-label="Legal"] { position: static !important; background: var(--background); border-radius: var(--r-sm); }
+  nav.legal { position: static !important; background: var(--background); border-radius: var(--r-sm); }
 </style>`;
   const script = `<script>
 for (const a of document.querySelectorAll('.events a')) { a.target = "_self"; const q = new URLSearchParams(a.search); q.set("embed", "1"); a.search = q.toString(); }

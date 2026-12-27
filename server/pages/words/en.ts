@@ -157,7 +157,6 @@ export const SENTENCES = [
   "Your answers are in. {name} will pick a time.",
   "Keep this link in case you need to change them. It's only for you.",
   "Copy link",
-  "{zone} time",
   "Your answers did not go through. Try again.",
   "Copied",
   "{question} (optional)",

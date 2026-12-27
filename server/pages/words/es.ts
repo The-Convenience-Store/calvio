@@ -312,8 +312,6 @@ export const ES = words({
     "Guarda este enlace por si necesitas cambiarlas. Es solo para ti.",
   "Copy link":
     "Copiar enlace",
-  "{zone} time":
-    "Hora de {zone}",
   "Your answers did not go through. Try again.":
     "Tus respuestas no se han enviado. Inténtalo de nuevo.",
   "Copied":

@@ -1304,7 +1304,8 @@ test("only the public booking pages can be framed, and only when asked for the e
     const page = await framed.text();
     assert.match(page, /<base target="_blank">/, "links that leave the page open outside the frame");
     assert.match(page, /booking-embed:height/, "the page tells the site its height");
-    assert.match(page, /nav\[aria-label="Legal"\] \{ position: static !important; background: var\(--background\)/, "legal links keep their contrast on any host page");
+    assert.match(page, /nav\.legal \{ position: static !important; background: var\(--background\)/, "legal links keep their contrast on any host page");
+    assert.match(page, /<nav class="legal"/, "the links carry the name that styles them, in any language");
   }
   // Everything else keeps refusing frames, even when asked.
   const link = (await o.mcp("create_single_use_link", { event_type_id: o.et.id })).out;

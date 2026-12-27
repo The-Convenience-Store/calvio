@@ -149,7 +149,7 @@ function List({ me, team, onWaiting }: { me: Profile; team?: string; onWaiting: 
     <div className="grid gap-8">
       {all === null ? <div className="grid gap-3">{[0, 1].map((i) => <Skeleton key={i} className="h-32 rounded-xl" />)}</div> : (
         <Tabs value={tab} className="gap-6 wrap-anywhere" onValueChange={(v) => { setTab(v); if (v === "past" && past === null) loadPast([]); }}>
-          <TabsList variant="line" className="h-10! w-full justify-start gap-4 border-b p-0">
+          <TabsList variant="line" className="h-10! w-full justify-start gap-2 border-b p-0 min-[375px]:gap-4">
             <TabsTrigger value="upcoming" className={TAB}>Upcoming<span className="font-normal text-muted-foreground tabular-nums">{upcoming.length}</span></TabsTrigger>
             {!team && <TabsTrigger value="week" className={TAB}>Week</TabsTrigger>}
             <TabsTrigger value="past" className={TAB}>Past</TabsTrigger>

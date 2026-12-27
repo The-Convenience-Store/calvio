@@ -100,7 +100,7 @@ function WeeklyHours() {
             const on = wins.length > 0;
             const errs = rangeErrors(wins);
             return (
-              <li key={d} className="grid gap-x-6 gap-y-3 py-4 sm:grid-cols-[9rem_1fr] sm:items-start lg:grid-cols-[9rem_22rem_1fr]">
+              <li key={d} className="grid gap-x-6 gap-y-3 py-4 sm:grid-cols-[9rem_1fr] sm:items-start md:grid-cols-1 lg:grid-cols-[9rem_22rem_1fr]">
                 <label className="flex h-9 items-center gap-3 font-medium">
                   <Switch checked={on} onCheckedChange={(c) => setDay(d, c ? [NINE_TO_FIVE] : [])} aria-label={DAYS[d]} />
                   {DAYS[d]}
@@ -148,10 +148,10 @@ function Range({ label, w, error, onChange, onRemove }: { label: string; w: Win;
   const bad = { "aria-invalid": error ? true : undefined, "aria-describedby": error ? id : undefined };
   return (
     <div className="grid gap-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <Input type="time" className="w-32" aria-label={label + " from"} {...bad} value={toTime(w.startMin)} onChange={(e) => e.target.value && onChange({ ...w, startMin: toMin(e.target.value) })} />
+      <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+        <Input type="time" className="w-0 max-w-[8.25rem] min-w-[6.5rem] flex-1 px-2 max-sm:[&::-webkit-calendar-picker-indicator]:hidden" aria-label={label + " from"} {...bad} value={toTime(w.startMin)} onChange={(e) => e.target.value && onChange({ ...w, startMin: toMin(e.target.value) })} />
         <span className="text-sm text-muted-foreground">to</span>
-        <Input type="time" className="w-32" aria-label={label + " until"} {...bad} value={toTime(w.endMin)} onChange={(e) => e.target.value && onChange({ ...w, endMin: toMin(e.target.value, true) })} />
+        <Input type="time" className="w-0 max-w-[8.25rem] min-w-[6.5rem] flex-1 px-2 max-sm:[&::-webkit-calendar-picker-indicator]:hidden" aria-label={label + " until"} {...bad} value={toTime(w.endMin)} onChange={(e) => e.target.value && onChange({ ...w, endMin: toMin(e.target.value, true) })} />
         <Button type="button" variant="ghost" size="icon" aria-label={"Remove these " + label + " hours"} onClick={onRemove}><X /></Button>
       </div>
       {error && <p id={id} className="text-sm text-destructive">{error}</p>}
