@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  @font-face { font-family: "Inter Tight"; font-weight: 100 900; src: url(fonts/inter-tight-latin.woff2) format("woff2"); }
+  @font-face { font-family: "Newsreader"; font-weight: 100 900; src: url(fonts/newsreader-display.woff2) format("woff2"); }
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 15px/1.5 var(--font); background: var(--canvas); color: var(--foreground); min-height: 100vh; display: grid; }
+  .page { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+  .page > * { max-width: 520px; }
+  h1 { font-family: var(--font-serif); font-size: 28px; font-weight: 400; line-height: 1.2; text-wrap: balance; }
+  p { color: var(--muted-foreground); }
+  .small { font-size: 13px; }
+  .mark { width: 40px; color: var(--primary); }
+  form { display: grid; gap: 16px; width: min(400px, 100%); text-align: left; }
+  label { display: grid; gap: 8px; font-weight: 500; font-size: 14px; }
+  input { font: inherit; padding: 8px 12px; border: 1px solid var(--input); border-radius: calc(var(--radius) - 2px); background: transparent; color: inherit; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  button { font: inherit; font-weight: 500; min-height: 44px; padding: 0 24px; border-radius: calc(var(--radius) - 2px); border: 1px solid var(--primary); background: var(--primary); color: var(--primary-foreground); cursor: pointer; }
+  button.plain { background: transparent; color: inherit; border-color: transparent; }
+  .err { color: var(--destructive); }
+  #hello { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); }
+  #art { background: var(--brand); display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 1fr; gap: 8px; align-self: stretch; padding: min(48px, 6vw) 24px; }
+  #art i { border-radius: 6px; background: color-mix(in srgb, var(--primary) 10%, transparent); }
+  #art i:nth-child(12), #art i:nth-child(13) { background: var(--primary); }
+  #art i:nth-child(24) { background: color-mix(in srgb, var(--primary) 55%, transparent); }
+  #art i:nth-child(10), #art i:nth-child(26), #art i:nth-child(28) { background: color-mix(in srgb, var(--primary) 30%, transparent); }
+  #greet { display: grid; align-content: center; gap: 12px; width: 100%; max-width: 480px; padding: 32px; position: relative; }
+  #greet h1 { font-size: 32px; }
+  .name { display: flex; align-items: center; gap: 8px; color: inherit; font-weight: 500; }
+  .name .mark { width: 20px; }
+  #by { position: absolute; left: 32px; bottom: 32px; }
+  @media (max-width: 640px) { #hello { grid-template-columns: 1fr; } #art { display: none; } #greet { justify-self: center; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<svg hidden><symbol id="mark" viewBox="0 0 64 64"><path d="M44.05 16.39A21 21 0 1 0 44.05 47.61" fill="none" stroke="currentColor" stroke-width="9.5" stroke-linecap="round"/><circle cx="51" cy="32" r="6.6" fill="currentColor"/></symbol></svg>
+<main id="hello" hidden>
+  <div id="art" aria-hidden="true"></div>
+  <div id="greet">
+    <p class="name"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#mark"/></svg><span class="app"></span></p>
+    <h1>Get booked without the back and forth.</h1>
+    <p>Sign in once. This Mac remembers you.</p>
+    <button class="sign-in">Sign in</button>
+    <p class="err failed" role="alert" hidden>Sign-in didn’t finish. Try again.</p>
+    <p class="small">Your browser opens to sign you in.</p>
+    <p id="by" class="small">Powered by The Convenience Store</p>
+  </div>
+</main>
+<main id="out" class="page" hidden>
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#mark"/></svg>
+  <h1>You’re signed out</h1>
+  <p>Sign in again to see your bookings.</p>
+  <button class="sign-in">Sign in</button>
+  <p class="err failed" role="alert" hidden>Sign-in didn’t finish. Try again.</p>
+</main>
+<main id="down" class="page" role="alert" hidden>
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#mark"/></svg>
+  <h1 id="downHead"></h1>
+  <p id="downText"></p>
+  <button id="retry">Try again</button>
+  <button id="change" class="plain">Change server address</button>
+</main>
+<main id="old" class="page" hidden>
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#mark"/></svg>
+  <h1>Update <span class="app"></span> to keep using it</h1>
+  <p>This version is too old to sign in safely.</p>
+  <button id="update">Download the new version</button>
+</main>
+<main id="wait" class="page" aria-live="polite" hidden>
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#mark"/></svg>
+  <p id="waitAt"></p>
+</main>
+<main id="setup" class="page" hidden>
+  <form>
+    <h1>Connect your server</h1>
+    <p>Enter the address you use to open your dashboard. The app remembers it.</p>
+    <label>Server address <input id="addr" type="url" required placeholder="https://" autocomplete="url"></label>
+    <p id="bad" class="err" role="alert" hidden>Enter the full address, starting with https://. Plain http only works for a server on this computer.</p>
+    <button type="submit">Connect</button>
+  </form>
+</main>
+<script>
+  // A build given APP_SERVER opens that server without asking. Without one, the app asks. "Change server address" changes it later.
+  const DEFAULT_SERVER = window.appServer ?? "";
+  const $ = (id) => document.getElementById(id);
+  const only = (id) => document.querySelectorAll("main").forEach((m) => { m.hidden = m.id !== id; });
+  // Plain http only for a server on this computer: anywhere else, others on the network could read the sign-in.
+  const origin = (v) => { try { const u = new URL(v.trim()); return u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) ? u.origin : null; } catch { return null; } };
+
+  document.querySelectorAll(".app").forEach((e) => { e.textContent = window.appName ?? ""; });
+  document.title = window.appName ?? "";
+  $("art").append(...Array.from({ length: 35 }, () => document.createElement("i")));
+
+  async function connect(server) {
+    only("wait"); $("waitAt").textContent = "";
+    const slow = setTimeout(() => { $("waitAt").textContent = "Connecting"; }, 600);
+    try {
+      await fetch(server + "/dashboard", { mode: "no-cors", cache: "no-store" }); // only checks the server answers
+      localStorage.setItem("server", server);
+      location.replace(server + "/dashboard");
+    } catch {
+      const off = !navigator.onLine;
+      $("downHead").textContent = off ? "You’re offline" : "We can’t reach your server";
+      $("downText").textContent = off ? "Your guests can still book you. Your bookings show here when you’re back." : "Try again in a moment. " + server;
+      $("change").hidden = off;
+      only("down");
+    } finally { clearTimeout(slow); }
+  }
+  function setup() { $("addr").value = localStorage.getItem("server") || DEFAULT_SERVER; only("setup"); $("addr").focus(); }
+
+  $("setup").firstElementChild.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const s = origin($("addr").value);
+    $("bad").hidden = !!s;
+    if (s) connect(s);
+  });
+  const mine = () => origin(localStorage.getItem("server") || $("addr").value || DEFAULT_SERVER);
+  $("retry").onclick = () => connect(mine());
+  addEventListener("online", () => { if (!$("down").hidden) connect(mine()); });
+  $("change").onclick = setup;
+  // The app hears these as addresses it never opens, and only from this page.
+  document.querySelectorAll(".sign-in").forEach((b) => { b.onclick = () => { failed(false); location.href = "do:sign-in/" + mine(); }; });
+  function failed(yes) { document.querySelectorAll(".failed").forEach((p) => { p.hidden = !yes; }); }
+  window.signInFailed = () => failed(true); // called by the app
+  $("update").onclick = () => { location.href = "do:update"; };
+  const state = new URLSearchParams(location.search);
+  $("update").hidden = !state.has("page");
+  const saved = mine();
+  if (state.has("change") || !saved) setup();
+  else if (state.has("old")) only("old");
+  else if (state.has("out")) only("out");
+  else if (state.has("sign-in")) only("hello");
+  else connect(saved);
+</script>
+</body>
+</html>

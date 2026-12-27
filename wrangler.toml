@@ -1,0 +1,117 @@
+name = "calvio"
+main = "server/index.ts"
+compatibility_date = "2026-11-01"
+# So a logged error points at our own files and lines, not the bundle's.
+upload_source_maps = true
+
+# The guest pages read the shared colours (server/pages/tokens.css) as text.
+[[rules]]
+type = "Text"
+globs = ["**/*.css"]
+fallthrough = true
+
+# Every 5 minutes: the whole background job. Every minute: reminders only, so a busy hour isn't held to one run's worth.
+[triggers]
+crons = ["*/5 * * * *", "* * * * *"]
+
+[vars]
+# The app's name. The code reads it from here and never hard-codes it.
+APP_NAME = "Calvio"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "calvio"
+database_id = "local"
+migrations_dir = "migrations"
+
+# Owner photos. Optional: without this binding the app runs with photos off.
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "calvio-photos"
+
+# The owner app, built from web/ by npm run build. The Worker runs first so it can check sign-in.
+[assets]
+directory = "./web/dist"
+binding = "ASSETS"
+run_worker_first = true
+
+# The store's hosted copies. Self-hosters ignore these and use the settings above.
+# Database ids and staging's two addresses are filled in by the deploy workflow from GitHub settings, so no account detail is committed.
+# APP_ID, props.app and APP_AUDIENCE must match Platform's entry, or nobody can sign in.
+# Staging has no photo storage, so photos are off there.
+# Their entry (server/hosted.ts) adds what Platform calls. Secrets for each are set with: npx wrangler secret put NAME --env staging (or production)
+
+[env.staging]
+main = "server/hosted.ts"
+name = "booking-api-staging"
+# No second address beside its own.
+workers_dev = false
+preview_urls = false
+
+# A search or a link has names and keys in its address, and Cloudflare keeps every address by default.
+[env.staging.observability]
+redact_query_string = true
+
+[env.staging.observability.logs]
+enabled = true
+invocation_logs = false
+
+[env.staging.vars]
+APP_NAME = "Calvio"
+ACCOUNT_URL = "SET_BY_DEPLOY"
+APP_URL = "SET_BY_DEPLOY"
+ACCOUNT_CLIENT_ID = "booking-web-staging"
+APP_ID = "booking"
+APP_AUDIENCE = "https://booking.theconveniencestore.ai"
+# The deploy workflow adds PLATFORM_JWKS, Platform's public keys for this environment.
+
+[[env.staging.services]]
+binding = "PLATFORM"
+service = "platform-metering-staging"
+entrypoint = "AppApi"
+props = { app = "booking" }
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "booking-staging"
+database_id = "SET_BY_DEPLOY"
+migrations_dir = "migrations"
+
+[env.production]
+main = "server/hosted.ts"
+name = "booking-api"
+workers_dev = false
+routes = [{ pattern = "calvio.theconveniencestore.ai", custom_domain = true }]
+
+# A search or a link has names and keys in its address, and Cloudflare keeps every address by default.
+[env.production.observability]
+redact_query_string = true
+
+[env.production.observability.logs]
+enabled = true
+invocation_logs = false
+
+[env.production.vars]
+APP_NAME = "Calvio"
+ACCOUNT_URL = "https://account.theconveniencestore.ai"
+ACCOUNT_CLIENT_ID = "booking-web"
+APP_ID = "booking"
+APP_AUDIENCE = "https://booking.theconveniencestore.ai"
+APP_URL = "https://calvio.theconveniencestore.ai"
+# The deploy workflow adds PLATFORM_JWKS, Platform's public keys for this environment.
+
+[[env.production.services]]
+binding = "PLATFORM"
+service = "platform-metering"
+entrypoint = "AppApi"
+props = { app = "booking" }
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "booking"
+database_id = "SET_BY_DEPLOY"
+migrations_dir = "migrations"
+
+[[env.production.r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "booking-photos"

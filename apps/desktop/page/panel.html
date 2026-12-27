@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title></title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  @font-face { font-family: "Inter Tight"; font-weight: 100 900; src: url(fonts/inter-tight-latin.woff2) format("woff2"); }
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 13px/1.4 var(--font); color: var(--foreground); background: transparent; cursor: default; user-select: none; -webkit-user-select: none; }
+  main { background: var(--card); border: 1px solid var(--input); border-radius: 10px; padding: 16px; overflow: hidden; }
+  h1 { font-size: 20px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+  h2 { font-weight: 400; }
+  .quiet { color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
+  #top { display: grid; gap: 6px; }
+  section, nav { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
+  #later ol { list-style: none; padding: 0; }
+  #later li { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #later b { font-weight: 600; }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; }
+  nav button { display: flex; justify-content: space-between; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; text-align: left; }
+  nav button:hover, nav button:focus-visible { background: var(--accent); }
+  nav { padding-top: 6px; margin-top: 8px; }
+  nav:last-child { margin-bottom: -8px; }
+  nav kbd { font: inherit; color: var(--muted-foreground); }
+  .primary { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 36px; margin-top: 6px; background: var(--primary); color: var(--primary-foreground); font-size: 14px; font-weight: 500; }
+  button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+  button:disabled { opacity: .5; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div id="top" aria-live="polite">
+    <p id="when" class="quiet"></p>
+    <h1 id="head"></h1>
+    <p id="sub" class="quiet"></p>
+    <button id="join" class="primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>Join meeting</button>
+    <button id="sign-in" class="primary">Sign in</button>
+  </div>
+  <section id="later" aria-labelledby="laterHead"><h2 id="laterHead" class="quiet">Later today</h2><ol></ol></section>
+  <section id="newer"><p>A new version is ready.</p><button id="update" class="primary">Download</button></section>
+  <nav id="mine">
+    <button id="copy"><span role="status">Copy my link</span><kbd>⇧⌘C</kbd></button>
+    <button id="open"><span class="app">Open </span><kbd>⌘O</kbd></button>
+  </nav>
+  <nav>
+    <button id="settings"><span>Settings</span><kbd>⌘,</kbd></button>
+    <button id="quit"><span class="app">Quit </span><kbd>⌘Q</kbd></button>
+  </nav>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  // The app hears these as addresses it never opens. No other page has this window.
+  const say = (what) => { location.href = "do:" + what; };
+  document.querySelectorAll(".app").forEach((e) => e.append(window.appName ?? ""));
+  document.title = window.appName ?? "";
+
+  const clock = (zone, hour12) => {
+    const f = (o) => (t) => new Intl.DateTimeFormat(undefined, { ...o, timeZone: zone || undefined }).format(t);
+    return { time: f({ hour: "numeric", minute: "2-digit", hour12 }), day: f({ weekday: "long", month: "long", day: "numeric" }), weekday: f({ weekday: "long" }), key: f({ dateStyle: "short" }) };
+  };
+  /** Times for notifications, such as "Wednesday, January 13 at 10:00". */
+  function times(starts, zone, hour12) {
+    const c = clock(zone, hour12);
+    return starts.map((t) => c.day(t) + " at " + c.time(t));
+  }
+
+  const put = (id, text) => { $(id).textContent = text ?? ""; $(id).hidden = !text; };
+  let joins;
+  /** Draws what the app knows, and returns how tall that is. */
+  function show(s) {
+    const c = clock(s.zone, s.hour12), n = s.next, today = (t) => c.key(t) === c.key(s.now);
+    const soon = n && today(n.start) || n && n.start <= s.now ? n : null;
+    const later = s.signedIn && !s.away && soon ? s.later.filter((m) => today(m.start)).slice(0, 5) : [];
+    let when = "", head, sub = "";
+    if (!s.signedIn) head = "You’re signed out";
+    else if (s.away) {
+      head = navigator.onLine ? "We can’t reach " + (window.appName ?? "the server") : "You’re offline";
+      sub = [soon && `${soon.who}, ${c.time(soon.start)}.`, s.checked && `Checked at ${c.time(s.checked)}.`].filter(Boolean).join(" ");
+    } else if (!s.checked) head = "Checking your bookings";
+    else if (soon) {
+      const mins = Math.ceil((soon.start - s.now) / 6e4);
+      when = mins <= 0 ? "Now" : mins < 60 ? `Next, in ${mins} minute${mins === 1 ? "" : "s"}` : "Next, today";
+      head = `${soon.who}, ${c.time(soon.start)}`;
+      sub = [soon.title, soon.place].filter(Boolean).join(" ");
+    } else {
+      head = "Nothing booked today";
+      if (n) sub = `Next is ${n.who}, ${n.start - s.now < 6 * 864e5 ? c.weekday(n.start) : c.day(n.start)} at ${c.time(n.start)}.`;
+    }
+    put("when", when); put("head", head); put("sub", sub);
+    joins = soon?.id;
+    $("join").hidden = !(s.signedIn && !s.away && soon?.join);
+    $("sign-in").hidden = s.signedIn;
+    $("later").hidden = !later.length;
+    $("later").querySelector("ol").replaceChildren(...later.map((m) => {
+      const li = document.createElement("li"), b = document.createElement("b");
+      b.textContent = c.time(m.start);
+      li.append(b, ` ${m.who}, ${m.title}`);
+      return li;
+    }));
+    $("newer").hidden = !s.update;
+    $("mine").hidden = $("settings").hidden = !s.signedIn;
+    $("copy").disabled = !s.link;
+    return document.querySelector("main").offsetHeight;
+  }
+
+  let said;
+  $("join").onclick = () => say("join/" + joins);
+  $("copy").onclick = () => {
+    say("copy");
+    const word = $("copy").querySelector("span");
+    word.textContent = "Link copied";
+    clearTimeout(said); said = setTimeout(() => { word.textContent = "Copy my link"; }, 1500);
+  };
+  for (const id of ["open", "settings", "quit", "sign-in", "update"]) $(id).onclick = () => say(id);
+  addEventListener("keydown", (e) => {
+    const press = (id) => { const b = $(id); if (b.checkVisibility() && !b.disabled) { e.preventDefault(); b.click(); } };
+    if (e.key === "Escape") say("close");
+    else if (e.metaKey && e.key.toLowerCase() === "o") press("open");
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const all = [...document.querySelectorAll("button")].filter((b) => b.checkVisibility() && !b.disabled), at = all.indexOf(document.activeElement);
+      e.preventDefault();
+      all.at(e.key === "ArrowDown" ? (at + 1) % all.length : at < 0 ? -1 : at - 1).focus();
+    }
+  });
+</script>
+</body>
+</html>

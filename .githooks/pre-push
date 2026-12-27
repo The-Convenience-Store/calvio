@@ -1,0 +1,15 @@
+#!/bin/sh
+# Looks for secrets in every commit and message before anything leaves this computer. Never skip it with --no-verify.
+# Extra rules of your own can go in ~/.config/convenience-store/gitleaks.toml; without them gitleaks uses its defaults.
+set -eu
+command -v gitleaks >/dev/null 2>&1 || { echo "pre-push: gitleaks isn't installed." >&2; exit 1; }
+CONFIG="${GITLEAKS_CONFIG:-$HOME/.config/convenience-store/gitleaks.toml}"
+set --
+[ ! -f "$CONFIG" ] || set -- --config "$CONFIG"
+gitleaks git --redact --no-banner --log-opts="--all -m" "$@" .
+git log --all --format=%B | gitleaks stdin --redact --no-banner "$@"
+# Personal addresses stay out of the history: use the noreply one GitHub gives you.
+if git log --all --format='%ae%n%ce' | sort -u | grep -qvE '@users\.noreply\.github\.com$|^noreply@github\.com$'; then
+  echo "pre-push: a commit has an email that isn't a GitHub noreply address." >&2
+  exit 1
+fi

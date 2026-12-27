@@ -1,0 +1,3 @@
+# One finding a line, then why it stays. An entry with nothing to allow fails.
+export server/account/erase.ts TABLES # erase.test.ts holds it to the real tables, so a new one cannot be forgotten
+css-var server/pages/theme.ts --text-4xl # the top step of the type scale

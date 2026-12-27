@@ -1,0 +1,374 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { bookingPage, managePage, notFoundPage, profilePage, termsPage } from "./page.ts";
+import { SOURCE_URL } from "../shared/source.ts";
+import { readFileSync } from "node:fs";
+import { hashToken } from "../bookings/booking.ts";
+
+// The pages' scripts live inside template strings, where a stray backslash silently breaks them.
+const scripts = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+
+const user = { id: "u1", handle: "demo", name: "Demo", email: "demo@example.com", timezone: "UTC", welcome: "", hour12: 1, photo_key: null };
+const et = {
+  id: "et1", user_id: "u1", slug: "chat", title: "Chat", minutes: 30, description: "", questions: [], location: null,
+  buffer_before: 0, buffer_after: 0, min_notice: 0, max_days_ahead: 0, daily_cap: 0,
+};
+
+test("every page script parses", () => {
+  const b = { id: "b1", event_type_id: "et1", user_id: "u1", start_utc: Date.now() + 864e5, end_utc: Date.now() + 864e5 + 18e5, guest_name: "A", guest_email: "a@example.com", status: "confirmed", created_at: 0, answers: [] };
+  const pages = [bookingPage(user, et), bookingPage(user, et, "", null, { token: "t".repeat(32), start: b.start_utc }), managePage(user, et, b, "t".repeat(32), null)];
+  for (const html of pages) {
+    for (const js of scripts(html)) assert.doesNotThrow(() => new Function(js));
+  }
+});
+
+test("guest calendar is a keyboard grid with one tab stop", () => {
+  const html = bookingPage(user, et);
+  assert.match(html, /id="grid" role="grid" aria-labelledby="month"/);
+  for (const k of ["ArrowLeft", "ArrowDown", "Home", "End", "PageUp", "PageDown", "tabIndex = n === stop ? 0 : -1", '{day}, today', '"columnheader"']) assert.ok(html.includes(k), k);
+  assert.doesNotMatch(html, /b\.disabled = /);
+});
+
+test("the booking page names the guest's time zone in words, not by a legacy ID", () => {
+  const js = scripts(bookingPage(user, et)).join("\n");
+  const fn = js.match(/function tzName[\s\S]*?\n}/);
+  assert.ok(fn, "the page defines tzName");
+  const tzName = new Function("const locale = 'en'; " + fn[0] + "; return tzName;")() as (tz: string) => string;
+  assert.equal(tzName("Asia/Calcutta"), "India Standard Time");
+  assert.equal(tzName("Asia/Kolkata"), "India Standard Time");
+  assert.equal(tzName("Not/A_Zone"), "Not/A Zone", "an unknown zone falls back to its ID");
+});
+
+test("the profile page lists event types, escapes owner text and has share tags", () => {
+  const evil = { ...user, name: "<b>Sam</b>", welcome: "Hi <script>x()</script>", photo_key: "u1/p" };
+  const html = profilePage(evil, [{ ...et, where: "Google Meet" }, { ...et, slug: "deep", title: "Deep dive", minutes: 60, description: "Bring <notes>", where: "Google Meet" }], "https://example.com");
+  assert.match(html, /<a href="\/demo\/chat">/);
+  assert.match(html, /<a href="\/demo\/deep">/);
+  assert.match(html, /60 minutes<\/span>[\s\S]*?<svg[^>]*>.*?<\/svg>Google Meet/);
+  assert.match(html, /Bring &#60;notes&#62;/);
+  assert.doesNotMatch(html, /<script>x|<b>Sam/);
+  assert.match(html, /<title>&#60;b&#62;Sam&#60;\/b&#62;<\/title>/);
+  assert.match(html, /property="og:image" content="https:\/\/example.com\/photos\/u1\/p"/);
+  assert.match(html, /property="og:description" content="Hi &#60;script&#62;/);
+});
+
+test("with no event types the profile page says so, and the not-found page is plain", () => {
+  assert.match(profilePage(user, [], ""), /nothing to book here yet/);
+  assert.doesNotMatch(profilePage(user, [], ""), /og:image/);
+  assert.match(notFoundPage(), /We can(&#39;|')t find that page/);
+});
+
+test("the manage page offers changes only while the booking is ahead", () => {
+  const b = { id: "b1", event_type_id: "et1", user_id: "u1", start_utc: Date.now() + 864e5, end_utc: Date.now() + 864e5 + 18e5, guest_name: "A", guest_email: "a@example.com", status: "confirmed", created_at: 0, answers: [] };
+  const tok = "t".repeat(32);
+  const open = managePage(user, et, b, tok, "Call Demo on 123.");
+  assert.match(open, /href="\/manage\/t{32}\/reschedule">Move/);
+  assert.match(open, /Yes, cancel booking/);
+  assert.match(open, /noindex/);
+  const gone = managePage(user, et, { ...b, status: "cancelled" }, tok, null);
+  assert.match(gone, /This booking was cancelled/);
+  assert.doesNotMatch(gone, />Move</);
+  const past = managePage(user, et, { ...b, start_utc: 1, end_utc: 2 }, tok, null);
+  assert.match(past, /already happened/);
+  assert.doesNotMatch(past, /Yes, cancel booking/);
+  assert.match(bookingPage(user, et, "", null, { token: tok, start: b.start_utc }), /Move your booking/);
+  const meet = "https://meet.google.com/abc-defg-hij";
+  assert.match(managePage(user, et, { ...b, meet_url: meet }, tok, "Join at " + meet), /Join meeting/);
+  const asked = managePage(user, et, { ...b, status: "pending", meet_url: meet }, tok, "Join at " + meet);
+  assert.match(asked, /Waiting for .* to confirm/);
+  assert.doesNotMatch(asked, /meet\.google\.com|Join meeting|Join at/);
+});
+
+test("keyboard focus lands somewhere sensible after each step", () => {
+  const b = { id: "b1", event_type_id: "et1", user_id: "u1", start_utc: Date.now() + 864e5, end_utc: Date.now() + 864e5 + 18e5, guest_name: "A", guest_email: "a@example.com", status: "confirmed", created_at: 0, answers: [] };
+  const book = bookingPage(user, et);
+  assert.match(book, /<title>Chat with Demo<\/title>/);
+  assert.match(book, /<h1 id="doneTitle" tabindex="-1">/);
+  assert.match(book, /\$\("doneTitle"\)\.focus\(\)/);
+  assert.match(book, /document\.title = /);
+  assert.match(book, /if \(hadFocus && n === stop\) b\.focus\(\)/);
+  assert.match(bookingPage(user, et, "", null, { token: "t".repeat(32), start: b.start_utc }), /<title>Move your booking<\/title>/);
+  assert.match(managePage(user, et, b, "t".repeat(32), null), /\$\("acts"\)\.hidden = false; \$\("cancelOpen"\)\.focus\(\)/);
+});
+
+test("guest pages promise an email only when one is sent", () => {
+  const b = { id: "b1", event_type_id: "et1", user_id: "u1", start_utc: Date.now() + 864e5, end_utc: Date.now() + 864e5 + 18e5, guest_name: "A", guest_email: "a@example.com", status: "pending", created_at: 0, answers: [] };
+  const tok = "t".repeat(32);
+  assert.match(managePage(user, et, b, tok, null), /You'll get an email either way/);
+  assert.doesNotMatch(managePage(user, et, b, tok, null, false), /get an email/);
+  assert.doesNotMatch(managePage(user, et, { ...b, status: "pending" }, tok, null, false), /get an email/);
+  assert.match(bookingPage(user, et), /The invite and joining details go here/);
+  assert.doesNotMatch(bookingPage(user, et, "", null, null, null, false), /The invite and joining details/);
+  assert.match(bookingPage(user, et, "", null, null, null, false), /"mail":false/);
+});
+
+test("manage tokens are stored only as a SHA-256 hash", async () => {
+  assert.equal(await hashToken("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+});
+
+
+test("the desktop start page's colours are the shared ones", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  assert.equal(read("../../apps/desktop/page/tokens.css"), read("./tokens.css"), "copy server/pages/tokens.css to apps/desktop/page/tokens.css");
+});
+
+test("dashboard focus rings and tab text keep WCAG contrast", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const dir = new URL("../../web/ui/", import.meta.url);
+  const files = [...readdirSync(dir).map((f) => new URL(f, dir)), new URL("../../web/index.css", import.meta.url), new URL("../../web/auth/Welcome.tsx", import.meta.url), new URL("../../web/events/EventTypes.tsx", import.meta.url)];
+  for (const f of files) {
+    const src = readFileSync(f, "utf8");
+    // A half-strength ring measures under 3:1 (SC 1.4.11); 60% text under 4.5:1 (SC 1.4.3).
+    assert.doesNotMatch(src, /(ring|outline)-ring\/\d|text-foreground\/\d/, f.pathname);
+    // Menu items hide the outline, so a keyboard-focused one needs its own.
+    if (/focus:bg-accent/.test(src)) for (const m of src.match(/"[^"]*focus:bg-accent[^"]*"/g) ?? []) assert.match(m, /focus-visible:outline-solid.*focus-visible:outline-ring|focus-visible:outline-ring.*focus-visible:outline-solid/, f.pathname);
+  }
+});
+
+test("input and time-slot borders reach 3:1 against the card in light and dark (WCAG 1.4.11)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
+  const [light, dark] = css.split("@media (prefers-color-scheme: dark)");
+  const lum = (v: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const token = (block: string, name: string) => block.match(new RegExp(`--${name}: ([^;]+);`))![1];
+  for (const [mode, block] of [["light", light], ["dark", dark]]) {
+    for (const bg of ["card", "background"]) {
+      const [x, y] = [lum(token(block, "input")), lum(token(block, bg))].sort((p, q) => q - p);
+      assert.ok((x + 0.05) / (y + 0.05) >= 3, `--input on --${bg} in ${mode} is under 3:1`);
+    }
+  }
+});
+
+test("guest pages size text only from the type scale, with 16px body text", () => {
+  const b = { id: "b1", event_type_id: "et1", user_id: "u1", start_utc: Date.now() + 864e5, end_utc: Date.now() + 864e5 + 18e5, guest_name: "A", guest_email: "a@example.com", status: "confirmed", created_at: 0, answers: [] };
+  const pages = [profilePage(user, [{ ...et, where: "" }], ""), bookingPage(user, et), managePage(user, et, b, "t".repeat(32), null), notFoundPage()];
+  for (const html of pages) {
+    assert.match(html, /body \{[^}]*font: var\(--text-base\)\/1\.5 /);
+    assert.match(html, /--text-base: 16px;/);
+    const sizes = [...html.matchAll(/font-size:\s*([^;}"]+)/g)].map((m) => m[1].trim());
+    assert.ok(sizes.length > 0);
+    for (const s of sizes) assert.match(s, /^var\(--text-(xs|sm|base|lg|xl|2xl|3xl|4xl|6xl)\)$/, s);
+  }
+});
+
+test("fast month clicks show only the newest month's times", async () => {
+  // Run the booking script against a bare stub DOM, answering each slots request by hand.
+  const js = scripts(bookingPage(user, et)).at(-1)!;
+  const els = new Map<string, any>();
+  const node = (): any => ({
+    text: "", get textContent() { return this.text; }, set textContent(v: string) { this.text = v; this.kids = []; }, hidden: false, disabled: false, style: {}, kids: [] as any[],
+    append(...k: any[]) { this.kids.push(...k); }, replaceChildren() {}, setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {}, contains: () => false, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {},
+    querySelector: () => node(),
+  });
+  const document = { getElementById: (id: string) => els.get(id) ?? els.set(id, node()).get(id), createElement: node, querySelector: node };
+  const pending: { from: Date; done: (slots: number[]) => void }[] = [];
+  const fetch = (url: string) => new Promise((done) => pending.push({
+    from: new Date(new URL(url, "http://x").searchParams.get("from")!),
+    done: (slots) => done({ ok: true, json: async () => ({ slots }) }),
+  }));
+  new Function("document", "fetch", "matchMedia", "window", "location", "ResizeObserver", js)(document, fetch, () => ({ matches: false }), {}, {}, class { observe() {} });
+  const at = (m: number) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + m, 10, 12).getTime(); };
+  const tick = () => new Promise((r) => setTimeout(r));
+  pending.shift()!.done([at(0)]);
+  await tick();
+  els.get("next").onclick(); els.get("next").onclick();
+  assert.equal(pending.length, 2, "both clicks ask for times");
+  pending[1].done([at(2)]); await tick();
+  pending[0].done([at(1)]); await tick();
+  const month = new Intl.DateTimeFormat(undefined, { month: "long" }).format(at(2));
+  assert.equal(els.get("month").textContent, new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(at(2)));
+  assert.equal(els.get("times").kids[0].kids[1].kids[1], month, "the times panel shows a day in the same month");
+});
+
+test("booking form hints describe their field, and the slot list does not re-read itself", () => {
+  const html = bookingPage(user, { ...et, location: { kind: "phone", caller: "owner" } } as never);
+  assert.match(html, /<label for="f-email">Email<\/label><input id="f-email"[^>]*aria-describedby="emailHint">/);
+  assert.match(html, /<span class="hint" id="emailHint">/);
+  assert.match(html, /<label for="f-phone">Phone number<\/label><input id="f-phone"[^>]*aria-describedby="phoneHint">/);
+  assert.doesNotMatch(html, /id="times" aria-live/);
+  assert.match(html, /<p class="sr" id="timesStatus" role="status"><\/p>/);
+  assert.match(html, /setAttribute\("aria-invalid", "true"\)/);
+});
+
+test("dashboard rows wrap instead of scrolling sideways at 320px", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  assert.match(read("../../web/events/Availability.tsx"), /function Range[\s\S]*?<div className="flex flex-wrap items-center gap-2">/);
+  const bookings = read("../../web/bookings/Bookings.tsx");
+  assert.match(bookings, /className="flex flex-wrap items-center gap-2 font-semibold tabular-nums"/);
+  assert.match(bookings, /href=\{"mailto:" \+ b\.guest_email\} className="[^"]*wrap-anywhere/);
+});
+
+test("the booking form shows the chosen time in full colour and an empty error line takes no room", () => {
+  const html = bookingPage(user, et);
+  assert.match(html, /#whenRow \{ color: var\(--foreground\); font-weight: 600; \}/);
+  assert.match(html, /\.err:empty \{ position: absolute; \}/);
+  assert.match(html, /<p class="err" id="err" role="alert"><\/p>/);
+});
+
+test("the confirmation shrinks the card, names the time zone and offers only Cancel for groups", () => {
+  const one = bookingPage(user, { ...et, seats: 1 } as any), group = bookingPage(user, { ...et, seats: 5 } as any);
+  assert.match(one, /\.book\.fin \{ max-width: 560px; min-height: 0; \}/);
+  assert.match(one, /classList\.add\("fin"\)/);
+  assert.match(one, /at \{time\} \(\{zone\}\) with \{name\}/);
+  assert.match(one, /"group":false/);
+  assert.match(group, /"group":true/);
+  assert.match(one, /cfg\.group \? say\("View or cancel booking"\) : say\("Move or cancel"\)/);
+  assert.match(one, /a\.className = body\.link \|\| on \? "btn" : "btn btn-primary"/);
+});
+
+test("the time list fades its last row while more times are below", () => {
+  const html = bookingPage(user, et);
+  assert.match(html, /\.slots\.more \{ mask-image: linear-gradient\(/);
+  assert.match(html, /slots\.classList\.toggle\("more", slots\.scrollHeight - slots\.scrollTop - slots\.clientHeight > 1\)/);
+  assert.match(html, /slots\.onscroll = fade; new ResizeObserver\(fade\)\.observe\(slots\)/);
+});
+
+test("the diary date has one look: a large figure with the day and month beside it, in the app and on the booking page", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const art = read("../../web/ui/HeroArt.tsx");
+  assert.doesNotMatch(art, /neutral-\d/, "HeroArt uses the shared tokens, not Tailwind neutrals");
+  assert.match(art, /export function DiaryDate/);
+  for (const p of ["bookings/Bookings", "events/Availability"]) assert.match(read(`../../web/${p}.tsx`), /<DiaryDate /);
+  assert.match(bookingPage(user, et), /class="date"/);
+});
+
+test("an event type that needs approval says so before the guest sends it", () => {
+  const html = bookingPage(user, { ...et, requires_approval: 1 });
+  assert.match(html, /<li>Demo confirms each booking<\/li>/);
+  assert.match(html, /id="bookBtn">Send request</);
+  assert.match(html, /"bookLabel":"Send request"/);
+  const plain = bookingPage(user, et);
+  assert.match(plain, /id="bookBtn">Book meeting</);
+  assert.doesNotMatch(plain, /confirms each booking/);
+});
+
+test("setup hints point deployed servers at their settings, and every calendar card says when it isn't set up", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  for (const f of ["auth/SignIn.tsx", "calendar/Calendars.tsx", "calendar/ZoomCard.tsx"]) {
+    const src = read("../../web/" + f);
+    assert.doesNotMatch(src, /\.dev\.vars/, f + " names .dev.vars, a local file");
+    assert.doesNotMatch(src, /!s\.configured\) return null/, f + " hides itself when not set up");
+  }
+});
+
+test("Change time goes back to the day the guest chose, without reloading", async () => {
+  // Just enough DOM to run the booking page script.
+  let focused: unknown = null;
+  class El {
+    kids: El[] = []; attrs: Record<string, string> = {}; className = ""; text = ""; hidden = false; disabled = false; type = "";
+    onclick: (() => void) | null = null;
+    get textContent() { return this.text + this.kids.map((k) => k.textContent).join(""); }
+    set textContent(v: string) { this.text = v; this.kids = []; }
+    append(...k: (El | string)[]) { for (const x of k) this.kids.push(typeof x === "string" ? Object.assign(new El(), { text: x }) : x); }
+    setAttribute(k: string, v: string) { this.attrs[k] = v; }
+    all(): El[] { return this.kids.flatMap((k) => [k, ...k.all()]); }
+    querySelectorAll(sel: string) { return this.all().filter((e) => e.className.split(" ").includes(sel.slice(1))); }
+    querySelector() { return new El(); }
+    focus() { focused = this; }
+    scrollIntoView() {}
+    contains() { return false; }
+    removeAttribute(k: string) { delete this.attrs[k]; }
+    dataset: Record<string, string> = {}; tabIndex = 0; classList = { add() {}, remove() {}, toggle() {} };
+    get childElementCount() { return this.kids.length; }
+  }
+  const ids = new Map<string, El>();
+  const document = { getElementById: (id: string) => ids.get(id) ?? ids.set(id, new El()).get(id), createElement: () => new El() };
+  class FakeDate extends Date {
+    constructor(...a: unknown[]) { if (a.length) super(...(a as [number])); else super(2026, 11, 1, 9); }
+  }
+  const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
+  let loads = 0;
+  const fetch = async () => { loads++; return { ok: true, json: async () => ({ slots: [at(3, 10), at(29, 10), at(29, 11)] }) }; };
+  const js = scripts(bookingPage(user, et))[0];
+  new Function("document", "fetch", "matchMedia", "Date", "ResizeObserver", "location", js)(document, fetch, () => ({ matches: false }), FakeDate, class { observe() {} }, { search: "" });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  await tick();
+  const $ = (id: string) => ids.get(id)!;
+  const day = (n: string) => $("grid").all().find((b) => b.text === n && b.className.split(" ").includes("day"))!;
+  assert.equal(day("3").attrs["aria-selected"], "true");
+  day("29").onclick!();
+  $("times").querySelectorAll(".slot")[1].onclick!();
+  assert.equal($("pick").hidden, true);
+  $("back").onclick!();
+  await tick();
+  assert.equal(loads, 1, "no second fetch");
+  assert.equal($("pick").hidden, false);
+  assert.equal(day("29").attrs["aria-selected"], "true");
+  assert.equal(focused, $("times").querySelectorAll(".slot")[1]);
+});
+
+test("each dashboard screen has exactly one main landmark", async () => {
+  const { readFileSync } = await import("node:fs");
+  const mains = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").match(/<main[\s>]/g)?.length ?? 0;
+  assert.equal(mains("../../web/auth/SignIn.tsx"), 1);
+  assert.equal(mains("../../web/auth/Welcome.tsx"), 1);
+  // The dashboard's main comes from SidebarInset, so the page itself adds none.
+  assert.equal(mains("../../web/ui/sidebar.tsx"), 1);
+  assert.equal(mains("../../web/Dashboard.tsx"), 0);
+});
+
+test("the guest month arrows are the shared chevron icon, not text glyphs", () => {
+  const html = bookingPage(user, et);
+  assert.match(html, /id="prev"[^>]*aria-label="Previous month"><svg class="icon"/);
+  assert.match(html, /id="next"[^>]*aria-label="Next month"><svg class="icon"/);
+  assert.doesNotMatch(html, /&#8249;|&#8250;|‹|›/);
+});
+
+test("guest pages, emails and the desktop start page keep radii on --radius and spacing on a 4px grid", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { buildMails } = await import("../mail/email.ts");
+  const b = { id: "b1", event_type_id: "et1", user_id: "u1", start_utc: Date.now() + 864e5, end_utc: Date.now() + 864e5 + 18e5, guest_name: "A", guest_email: "a@example.com", status: "confirmed", created_at: 0, answers: [] };
+  const desktop = readFileSync(new URL("../../apps/desktop/page/index.html", import.meta.url), "utf8");
+  const mail = buildMails("booked", { env: { APP_NAME: "booking" } as never, user: user as never, et: et as never, b: { ...b, origin: "https://x.test", ics_seq: 0 } as never })[0].html;
+  for (const html of [profilePage(user, [{ ...et, where: null }], ""), bookingPage(user, et), managePage(user, et, b, "t".repeat(32), null), desktop, mail]) {
+    assert.doesNotMatch(html, /--r-(sm|md): \d/, "radii come from --radius");
+    // 1-2px nudges are fine; any larger padding, margin or gap sits on the 4px grid.
+    for (const [rule, value] of html.matchAll(/(?:padding|margin|gap)[a-z-]*: ?([^;"}]+)/g))
+      for (const px of value.matchAll(/(\d+)px/g)) assert.ok(+px[1] <= 2 || +px[1] % 4 === 0, rule);
+  }
+  assert.doesNotMatch(desktop, /font-weight: 600; font-size: 13px/, "desktop labels match the shared field labels");
+});
+
+test("in dark mode cards sit above the grey page, and on phones the page has one ground", async () => {
+  const { readFileSync } = await import("node:fs");
+  const dark = readFileSync(new URL("./tokens.css", import.meta.url), "utf8").split("prefers-color-scheme: dark")[1];
+  const value = (name: string) => parseInt(dark.match(new RegExp(`--${name}: #([0-9a-f]{2})`))![1], 16);
+  assert.ok(value("card") > value("background"), "dark --card must be lighter than the page");
+  const phone = bookingPage(user, et).split("@media (max-width: 620px)")[1];
+  assert.match(phone, /body \{ background: var\(--background\); \}/);
+});
+
+test("guest pages carry their owner's logo and colours, and nobody else's", async () => {
+  const { brandStyle, THEME } = await import("./theme.ts");
+  const b = { id: "b1", event_type_id: "et1", user_id: "u1", start_utc: Date.now() + 864e5, end_utc: Date.now() + 864e5 + 18e5, guest_name: "A", guest_email: "a@example.com", status: "confirmed", created_at: 0, answers: [] };
+  const pages = (u: any) => [profilePage(u, [], ""), bookingPage(u, et), bookingPage(u, et, "", null, null, "once1"), bookingPage(u, et, "", null, { token: "t".repeat(32), start: b.start_utc }), managePage(u, et, b, "t".repeat(32), null)];
+  const mine = { ...user, name: 'Sam "S" <Lee>', logo_key: "logo-u1/abc", brand_color: "#8a2be2", open_color: "#ffd400", hide_app_name: 1 };
+  for (const html of pages(mine)) {
+    assert.match(html, /<img class="logo" src="\/photos\/logo-u1\/abc" alt="Sam &#34;S&#34; &#60;Lee&#62;">/);
+    assert.match(html, /<link rel="icon" href="\/photos\/logo-u1\/abc">/);
+    assert.doesNotMatch(html, /favicon\.svg/);
+    assert.ok(html.indexOf("--primary:#8a2be2") > html.indexOf("--primary: oklch"), "after the usual colours, so it wins");
+    assert.equal((html.match(/<style>/g) ?? []).length, 2);
+  }
+  for (const html of pages(user)) {
+    assert.doesNotMatch(html, /class="logo"|8a2be2|calendar\.svg/);
+    assert.match(html, /favicon\.svg/);
+    assert.equal((html.match(/<style>/g) ?? []).length, 1, "nothing set adds nothing");
+  }
+  assert.match(profilePage({ ...user, hide_app_name: 1 }, [], ""), /calendar\.svg/);
+  assert.equal(brandStyle({ ...user, brand_color: "red;}</style><script>" }), "", "a bad value never reaches the page");
+  assert.match(THEME, /--background: #1c1c1e/);
+  assert.doesNotMatch(brandStyle(mine), /--background/);
+});
+
+test("the terms and About both offer the source code from the one address", () => {
+  assert.match(termsPage({ APP_NAME: "booking" } as never), new RegExp(`<a href="${SOURCE_URL}">Source code</a>`));
+  assert.match(readFileSync(new URL("../../web/account/About.tsx", import.meta.url), "utf8"), /<a href=\{SOURCE_URL\}[^>]*>Source code</);
+});

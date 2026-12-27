@@ -1,0 +1,94 @@
+# Checks every pull request and every push to staging and main. Standard Linux runners only.
+name: Booking
+
+on:
+  pull_request:
+  push:
+    branches: [staging, main]
+    paths: ["**", "!*.md", "!.github/**", "!.githooks/**", ".github/workflows/booking.yml", ".github/workflows/booking-deploy.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: booking-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run check:unused
+      - run: npm test
+      - run: npm run build
+      # The whole app on Cloudflare's own local database, which is stricter than the one the tests use.
+      - run: npm run smoke
+      - run: npm run smoke:hosted
+
+  # The slot engine is Rust built to wasm. The built file is committed so the app runs without Rust;
+  # this rebuilds it with the pinned toolchain and fails if the committed copy doesn't match the source.
+  slot-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cd crates/slots && cargo fmt --check
+      - run: cd crates/slots && cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
+      - run: cd crates/slots && cargo test --locked
+      - run: sh tools/build-slots.sh
+      - run: git diff --exit-code -- server/slots/slots.wasm
+
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Built only when it changed, or when there's nothing to compare with, such as on a branch's first push.
+      - id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: git diff --quiet "$BASE" HEAD -- apps/desktop/src-tauri apps/desktop/page .github/workflows/booking.yml || echo "desktop=true" >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.desktop == 'true'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
+      - if: steps.changed.outputs.desktop == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+      - if: steps.changed.outputs.desktop == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
+      - if: steps.changed.outputs.desktop == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
+
+  # Known security advisories in any Rust dependency, for the slot engine and the desktop app.
+  rust-advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        id: audit
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-0.23.0-${{ runner.os }}
+      - if: steps.audit.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit --file crates/slots/Cargo.lock
+      # RUSTSEC-2026-0724 is in zbus, which only Linux builds use and we ship none. Drop this once Tauri's plugins allow zbus 6.9.
+      - run: cargo audit --file apps/desktop/src-tauri/Cargo.lock --ignore RUSTSEC-2026-0724

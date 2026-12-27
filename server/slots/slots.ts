@@ -1,0 +1,150 @@
+// Slot maths. The work happens in Rust (crates/slots/, built to server/slots/slots.wasm by tools/build-slots.sh);
+// this file passes numbers across and gives it timezone offsets from the platform's own timezone data.
+import engine from "./slots.wasm";
+
+export type Window = { weekday: number; startMin: number; endMin: number }; // weekday 0 = Sunday
+export type Busy = { start: number; end: number }; // UTC ms, end exclusive
+
+const formats = new Map<string, Intl.DateTimeFormat>();
+
+function readOffset(ms: number, tz: string): number {
+  let f = formats.get(tz);
+  // More than there are zones: a guest can spell one in any mix of capitals, and each spelling keeps about 21 KB.
+  if (!f && formats.size >= 500) formats.clear();
+  if (!f) formats.set(tz, f = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz, hourCycle: "h23",
+    year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+  }));
+  const parts = f.formatToParts(new Date(ms));
+  const p = (t: string) => Number(parts.find((x) => x.type === t)!.value);
+  const asUtc = Date.UTC(p("year"), p("month") - 1, p("day"), p("hour"), p("minute"), p("second"));
+  return asUtc - Math.floor(ms / 1000) * 1000;
+}
+
+const DAY = 86_400_000;
+const days = new Map<string, number | null>();
+/** Offset of `tz` from UTC at instant `ms`, in ms (Asia/Kolkata -> +19_800_000).
+ * Reading it is slow, so it's kept for each UTC day. On days the clocks change (null) each instant is read. */
+export function tzOffset(ms: number, tz: string): number {
+  const d = Math.floor(ms / DAY), key = `${tz} ${d}`;
+  let kept = days.get(key);
+  if (kept === undefined) {
+    const start = readOffset(d * DAY, tz);
+    kept = start === readOffset((d + 1) * DAY, tz) ? start : null;
+    if (days.size >= 5000) days.clear();
+    days.set(key, kept);
+  }
+  return kept ?? readOffset(ms, tz);
+}
+
+// Calls are synchronous, so the zone the engine asks about is whichever call is running.
+let zone = "UTC";
+const known = new Map<string, boolean>();
+const names = new TextDecoder();
+/** A named zone's offset for the calendar reader, or NaN when the platform doesn't know it. */
+function namedOffset(at: number, len: number, ms: number) {
+  const name = names.decode(new Uint8Array(wasm.memory.buffer, at, len));
+  if (!known.has(name)) {
+    if (known.size >= 500) known.clear();
+    try { new Intl.DateTimeFormat("en", { timeZone: name }); known.set(name, true); } catch { known.set(name, false); }
+  }
+  return known.get(name) ? total(ms, name, NaN) : NaN;
+}
+/** A throw would unwind through the engine with its buffer still borrowed and break every later call, so imports never throw. */
+function total(ms: number, tz: string, fallback: number) {
+  try { return tzOffset(ms, tz); } catch { return fallback; }
+}
+// Only instants past the platform's date range throw, and those are never inside an asked range, so 0 is safe for the owner.
+const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) => total(ms, zone, 0), tz_offset_in: namedOffset } }).exports as {
+  memory: WebAssembly.Memory;
+  buffer(len: number): number;
+  text_buffer(len: number): number;
+  open_slots(): number;
+  busy_in(): number;
+  held_events(): number;
+  local_day_of(ms: number): number;
+  utc_of_wall(wall: number): number;
+  broken_limit(start: number, now: number, minNotice: number, maxDaysAhead: number): number;
+};
+const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
+
+/** The layout version of crates/slots/src/wasm.rs; the engine refuses any other. */
+const VERSION = 3;
+const REFUSED = ["", "the layout version differs", "the request's length is wrong", "a value isn't a whole number", "a value is out of range"];
+const UNREAD = ["", "it isn't text", "a time can't be read", "a repeat rule can't be read", "a repeat runs too long"];
+
+/** Sends numbers to the engine, runs it, and reads back pairs. A negative answer is a refusal. */
+function call(numbers: number[], run: () => number, what: string): [number, number][] {
+  const ask = [VERSION, numbers.length + 2, ...numbers];
+  // Take the place first: making room can grow the engine's memory, which replaces any older view of it.
+  const at = wasm.buffer(ask.length);
+  new Float64Array(wasm.memory.buffer, at, ask.length).set(ask);
+  const n = run();
+  if (n < 0) {
+    const why = n <= -10 ? UNREAD[-n - 10] : REFUSED[-n];
+    throw new Error(`${what}: ${why ?? "code " + n}`);
+  }
+  const out = new Float64Array(wasm.memory.buffer, wasm.buffer(n * 2), n * 2);
+  return Array.from({ length: n }, (_, i) => [out[2 * i], out[2 * i + 1]]);
+}
+
+/** UTC ms for a wall-clock time (dayUtcMs = Date.UTC of the calendar date, plus minutes) in `tz`. */
+export const zonedToUtc = (wallAsUtc: number, tz: string): number => inZone(tz, () => wasm.utc_of_wall(wallAsUtc));
+
+/** The calendar date (as Date.UTC midnight) that instant `ms` falls on in `tz`. */
+export const localDay = (ms: number, tz: string): number => inZone(tz, () => wasm.local_day_of(ms));
+
+/** Per event type limits. Minutes, except maxDaysAhead (days, 0 = no limit). */
+export type Limits = { bufferBefore: number; bufferAfter: number; minNotice: number; maxDaysAhead: number };
+export const NO_LIMITS: Limits = { bufferBefore: 0, bufferAfter: 0, minNotice: 0, maxDaysAhead: 0 };
+
+const BROKEN = [null, "notice", "ahead"] as const;
+
+/** Why `start` breaks a limit, or null. Shared by slot listing and the booking check so both agree. */
+export function limitBroken(start: number, nowMs: number, tz: string, l: Limits): string | null {
+  return BROKEN[inZone(tz, () => wasm.broken_limit(start, nowMs, l.minNotice, l.maxDaysAhead))];
+}
+
+export type OpenAsk = {
+  windows: Window[]; tz: string; minutes: number;
+  fromMs: number; toMs: number; nowMs: number; busy: Busy[];
+  limits?: Limits;
+  overrides?: Map<string, { startMin: number; endMin: number }[]>; // "YYYY-MM-DD" -> that date's hours; [] = day off
+  /** Sessions per day for this event type, 0 = no limit, and guests per time. */
+  dailyCap?: number; seats?: number;
+  /** A booking being moved, whose own time counts as open. */
+  hole?: Busy | null;
+  /** Bookings already made with the owner; sameType ones are this event type's sessions. */
+  booked?: { sameType: boolean; start: number; end: number }[];
+};
+
+/** Open start times with the places left at each. Every rule lives in the engine (crates/slots/src/lib.rs). */
+export function openTimes(o: OpenAsk): { start: number; places: number }[] {
+  const l = o.limits ?? NO_LIMITS;
+  const booked = o.booked ?? [];
+  // The layout read_ask in crates/slots/src/wasm.rs reads, after the version and length.
+  const ask = [o.minutes, o.fromMs, o.toMs, o.nowMs, l.bufferBefore, l.bufferAfter, l.minNotice, l.maxDaysAhead, o.dailyCap ?? 0, o.seats ?? 1,
+    ...(o.hole ? [1, o.hole.start, o.hole.end] : [0]),
+    o.windows.length, ...o.windows.flatMap((w) => [w.weekday, w.startMin, w.endMin]),
+    o.overrides?.size ?? 0, ...[...(o.overrides ?? [])].flatMap(([day, rs]) => [Date.parse(day + "T00:00:00Z"), rs.length, ...rs.flatMap((r) => [r.startMin, r.endMin])]),
+    o.busy.length, ...o.busy.flatMap((b) => [b.start, b.end]),
+    booked.length, ...booked.flatMap((b) => [b.sameType ? 1 : 0, b.start, b.end])];
+  return inZone(o.tz, () => call(ask, wasm.open_slots, "the slot engine refused the request")).map(([start, places]) => ({ start, places }));
+}
+
+/** Open start times for one-to-one bookings with nothing else booked, as the base slot tests use. */
+export const slots = (o: OpenAsk): number[] => openTimes(o).map((x) => x.start);
+
+const utf8 = new TextEncoder();
+
+/** Busy ranges in calendar text that overlap fromMs to toMs. Repeats are expanded in the engine (crates/slots/src/ics.rs).
+ * An event that can't be read exactly holds all the time it may cover; `held` says how many there were. */
+export function calendarBusy(icsData: string, ownerTz: string, fromMs: number, toMs: number): { busy: Busy[]; held: number } {
+  const bytes = utf8.encode(icsData);
+  return inZone(ownerTz, () => {
+    const at = wasm.text_buffer(bytes.length); // first, as in call(): making room can replace the old view of memory
+    new Uint8Array(wasm.memory.buffer, at, bytes.length).set(bytes);
+    const busy = call([fromMs, toMs], wasm.busy_in, "the calendar couldn't be read").map(([start, end]) => ({ start, end }));
+    return { busy, held: wasm.held_events() };
+  });
+}

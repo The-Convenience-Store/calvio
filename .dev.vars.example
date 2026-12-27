@@ -1,0 +1,109 @@
+# Settings for local development. Copy to .dev.vars and fill in. Never commit .dev.vars.
+# When deployed, set each secret with: npx wrangler secret put NAME. Don't copy APP_URL from here: a deployed
+# server's APP_URL is its own public address (see docs/self-hosting.md).
+# These are the common ones. Every setting is described in docs/self-hosting.md.
+
+# Guests' reschedule and cancel links are made from this, unless LINK_KEY is set. On a deployed server it's also the
+# setup code, entered once on the first visit. A local server doesn't ask for it. Any long random string, e.g. from
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+OWNER_TOKEN=
+
+# This server's address. Sign-in links in emails use it, so a request with another Host header can't redirect them.
+APP_URL=http://localhost:8787
+
+# Optional. Who else may make an account: emails and @domains, comma separated. Empty: nobody else.
+# A local server (APP_URL on localhost, as above) lets anyone sign up; SIGNUP=allowlist keeps to this list.
+# ALLOWED_EMAILS=
+# SIGNUP=
+# Optional. Stops the daily anonymous install report (see docs/self-hosting.md, Install reports).
+# INSTALL_REPORTS=off
+# Optional. Sign in with GitHub. Callback URL: http://localhost:8787/auth/github/callback
+# GITHUB_CLIENT_ID=
+# GITHUB_CLIENT_SECRET=
+# Optional. A company login (OpenID Connect). Redirect URI: http://localhost:8787/auth/oidc/callback
+# OIDC_ISSUER=
+# OIDC_CLIENT_ID=
+# OIDC_CLIENT_SECRET=
+# OIDC_NAME=
+# 1 when the provider never sends email_verified (Microsoft Entra ID, ADFS).
+# OIDC_TRUST_EMAIL=
+# Optional. Cloudflare Access in front of the server: team domain and the application's AUD tag.
+# CF_ACCESS_TEAM_DOMAIN=
+# CF_ACCESS_AUD=
+
+# Optional. Makes guests' reschedule and cancel links. Without it, OWNER_TOKEN is used.
+# LINK_KEY=
+
+# Optional. Who runs this server, and where to send privacy questions. Shown on /privacy and /terms.
+# OPERATOR_NAME=
+# CONTACT_EMAIL=
+
+# Optional. Cloudflare Turnstile on the booking form, so scripts can't book with made-up emails. Set both to turn it on.
+# TURNSTILE_SITE_KEY=
+# TURNSTILE_SECRET=
+
+# Optional. Lets each owner on a shared server use their own web address. Needs APP_URL too. See docs/self-hosting.md.
+# CF_ZONE_ID=
+# CF_API_TOKEN=
+# CUSTOM_HOST_TARGET=
+
+# Your link handle when you set up the server, 3 to 30 lowercase letters, digits or dashes.
+# The seed data's demo owner uses demo.
+OWNER_HANDLE=demo
+
+# Encrypts stored Google, Microsoft, Zoom and Twilio tokens and CalDAV app passwords. 64 hex characters, e.g. from
+#   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+# Needed for Google Calendar, Outlook, CalDAV calendars, Zoom and text reminders.
+TOKEN_KEY=
+
+# Google Calendar and Google Meet. Create an OAuth client of type Web application in Google Cloud,
+# with the redirect URIs http://localhost:8787/oauth/google/callback and, for signing in with Google,
+# http://localhost:8787/auth/google/callback. Leave empty to run without Google.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# Outlook and Microsoft Teams. Register an app in Microsoft Entra, with the web redirect URI
+# http://localhost:8787/oauth/microsoft/callback. Leave empty to run without Microsoft.
+# MICROSOFT_TENANT is only for an app that lets in your own organisation alone.
+MICROSOFT_CLIENT_ID=
+MICROSOFT_CLIENT_SECRET=
+# MICROSOFT_TENANT=
+
+# Zoom meetings for each booking. Create a General App in the Zoom App Marketplace,
+# with the redirect URL http://localhost:8787/oauth/zoom/callback. Leave empty to run without Zoom.
+ZOOM_CLIENT_ID=
+ZOOM_CLIENT_SECRET=
+
+# Booking emails and reminders through Resend. Leave empty to run with emails off.
+# EMAIL_FROM is who emails come from, on a domain you've verified in Resend, e.g. Sam's bookings <bookings@yourdomain.com>
+RESEND_API_KEY=
+EMAIL_FROM=
+# Optional. Guest languages that are still drafts, turned on anyway. See docs/languages.md.
+# GUEST_LANGS=es,fr,de,pt
+# Optional. The signing secret of a Resend webhook pointed at /email/events, so owners hear when a guest's email doesn't arrive.
+# RESEND_WEBHOOK_SECRET=
+
+# For testing against a stand-in Google, Microsoft, Zoom, Resend, Twilio or Cloudflare only. Leave these unset.
+# GOOGLE_AUTH_URL=
+# GOOGLE_TOKEN_URL=
+# GOOGLE_REVOKE_URL=
+# GOOGLE_API_URL=
+# MICROSOFT_AUTH_URL=
+# MICROSOFT_TOKEN_URL=
+# MICROSOFT_API_URL=
+# ZOOM_OAUTH_URL=
+# ZOOM_API_URL=
+# RESEND_API_URL=
+# TWILIO_API_URL=
+# CF_API_URL=
+# DNS_URL=
+# Lets a CalDAV server use plain http://, for testing against a local server only.
+# CALDAV_ALLOW_HTTP=
+
+# The hosted version only: sign-in through the store's shared account service. Leave unset when self-hosting.
+# ACCOUNT_URL=
+# ACCOUNT_CLIENT_ID=
+# ACCOUNT_CLIENT_SECRET=
+
+# Optional. Where owners add the Zapier app, such as its invite link. See docs/zapier.md.
+ZAPIER_URL=

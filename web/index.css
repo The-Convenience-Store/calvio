@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "../server/pages/tokens.css";
+
+/* The kit's fonts from this server's own copy (web/public/fonts), the same files the guest pages use, so the browser fetches each once. */
+@font-face { font-family: "Inter Tight"; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/fonts/inter-tight-latin.woff2) format("woff2"); }
+@font-face { font-family: "Newsreader"; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/fonts/newsreader-display.woff2) format("woff2"); }
+
+/* Night mode follows the system and is soft grey. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+@theme inline {
+  --font-sans: var(--font);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+  /* Cards and controls sit flat on a hairline; only what floats keeps a shadow. */
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-muted: var(--brand-muted);
+  --color-canvas: var(--canvas);
+  --color-sun: var(--sun);
+  --color-sun-foreground: var(--sun-foreground);
+  --color-sun-soft: var(--sun-soft);
+  --color-sun-soft-foreground: var(--sun-soft-foreground);
+  --color-open: var(--open);
+  --color-open-foreground: var(--open-foreground);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  :root { color-scheme: light dark; }
+  * { @apply border-border outline-ring; }
+  body { @apply bg-background text-foreground font-sans antialiased; }
+  ::selection { background: var(--accent); color: var(--accent-foreground); }
+}
+
+/* Name what moves on hover instead of the components' transition-all. */
+[data-slot="button"], [data-slot="switch"], [data-slot="tabs-trigger"] { transition-property: color, background-color, border-color, box-shadow; }
+
+/* Settings: ruled rows, the title and help on the left and the controls on the right. */
+.settings [data-slot="card"] { border-width: 1px 0 0; border-radius: 0; background: none; padding: 32px 0; }
+.settings > :first-child [data-slot="card"]:first-of-type, .settings > [data-slot="card"]:first-child { border-top: 0; padding-top: 0; }
+.settings :is([data-slot="card-header"], [data-slot="card-content"]) { padding-inline: 0; }
+.settings [data-slot="card-header"] { align-content: start; }
+.settings [data-slot="card-title"] { line-height: 1.5; font-weight: 600; }
+@media (min-width: 1024px) {
+  .settings [data-slot="card"]:has(> [data-slot="card-header"]) { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 48px; }
+}

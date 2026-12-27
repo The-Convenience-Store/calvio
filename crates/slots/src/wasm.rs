@@ -1,0 +1,243 @@
+// The wasm boundary. Numbers cross as f64 (exact for millisecond times), lists through one shared buffer.
+// Every request starts with the layout version and its own length, and is checked whole before any work:
+// a request that doesn't match gets a negative error code, never a guess.
+#![allow(unsafe_code)]
+
+use crate::{Ask, Booked, Limits, Override, Window, Zone, ics, local_day, open_times, zoned_to_utc};
+use std::cell::RefCell;
+
+/// Bump with any change to the layouts below, in step with server/slots/slots.ts.
+pub const VERSION: i64 = 3;
+/// The widest search the Worker makes is 62 days; this leaves room and keeps any one call bounded.
+const MAX_SPAN: i64 = 800 * crate::DAY;
+/// Whole milliseconds an f64 holds exactly.
+const SAFE: f64 = 9_007_199_254_740_991.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Refused {
+    Version = 1,
+    Length = 2,
+    Number = 3,
+    Range = 4,
+}
+
+/// Reads whole numbers off the front of a request, refusing anything that isn't one.
+pub struct Reader<'a> {
+    rest: &'a [f64],
+}
+
+impl<'a> Reader<'a> {
+    /// Checks the version and that the request is exactly as long as it says.
+    pub fn open(buf: &'a [f64]) -> Result<Self, Refused> {
+        let mut r = Reader { rest: buf };
+        if r.num()? != VERSION {
+            return Err(Refused::Version);
+        }
+        if usize::try_from(r.num()?).ok() != Some(buf.len()) {
+            return Err(Refused::Length);
+        }
+        Ok(r)
+    }
+    pub fn num(&mut self) -> Result<i64, Refused> {
+        let (&x, rest) = self.rest.split_first().ok_or(Refused::Length)?;
+        self.rest = rest;
+        // In range and whole, so the cast below is exact.
+        if !(x.abs() <= SAFE && x.fract() == 0.0) {
+            return Err(Refused::Number);
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        Ok(x as i64)
+    }
+    pub fn within(&mut self, lo: i64, hi: i64) -> Result<i64, Refused> {
+        let v = self.num()?;
+        if (lo..=hi).contains(&v) { Ok(v) } else { Err(Refused::Range) }
+    }
+    /// A list's length, which can't claim more numbers than are left.
+    pub fn count(&mut self, each: usize) -> Result<usize, Refused> {
+        let n = usize::try_from(self.num()?).map_err(|_| Refused::Range)?;
+        if n.saturating_mul(each) > self.rest.len() { Err(Refused::Length) } else { Ok(n) }
+    }
+    pub fn done(&self) -> Result<(), Refused> {
+        if self.rest.is_empty() { Ok(()) } else { Err(Refused::Length) }
+    }
+}
+
+/// Reads an ask, laid out as
+/// version, length, minutes, from, to, now, `buffer_before`, `buffer_after`, `min_notice`, `max_days_ahead`, `daily_cap`, seats,
+/// hole (0, or 1 then start, end), then counted lists: windows (weekday, start, end), overrides (day, range count,
+/// then start, end for each range), busy (start, end), booked (same type 0 or 1, start, end).
+pub fn read_ask(buf: &[f64]) -> Result<Ask, Refused> {
+    let mut r = Reader::open(buf)?;
+    let minutes = r.within(1, 1440)?;
+    let (from, to, now) = (r.num()?, r.num()?, r.num()?);
+    if to < from || to - from > MAX_SPAN {
+        return Err(Refused::Range);
+    }
+    let limits = Limits {
+        buffer_before: r.within(0, 1440)?,
+        buffer_after: r.within(0, 1440)?,
+        min_notice: r.within(0, 1_000_000)?,
+        max_days_ahead: r.within(0, 100_000)?,
+    };
+    let (daily_cap, seats) = (r.within(0, 10_000)?, r.within(1, 10_000)?);
+    let hole = match r.within(0, 1)? {
+        1 => Some((r.num()?, r.num()?)),
+        _ => None,
+    };
+    let windows = (0..r.count(3)?)
+        .map(|_| {
+            let (weekday, start_min, end_min) = (r.within(0, 6)?, r.within(0, 1440)?, r.within(0, 1440)?);
+            Ok(Window { weekday, start_min, end_min })
+        })
+        .collect::<Result<_, Refused>>()?;
+    let overrides = (0..r.count(2)?)
+        .map(|_| {
+            let day = r.num()?;
+            let ranges = (0..r.count(2)?).map(|_| Ok((r.within(0, 1440)?, r.within(0, 1440)?))).collect::<Result<_, Refused>>()?;
+            Ok(Override { day, ranges })
+        })
+        .collect::<Result<_, Refused>>()?;
+    let busy = (0..r.count(2)?).map(|_| Ok((r.num()?, r.num()?))).collect::<Result<_, Refused>>()?;
+    let booked = (0..r.count(3)?).map(|_| Ok(Booked { same_type: r.within(0, 1)? == 1, start: r.num()?, end: r.num()? })).collect::<Result<_, Refused>>()?;
+    r.done()?;
+    Ok(Ask { minutes, from, to, now, limits, daily_cap, seats, windows, overrides, busy, hole, booked })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "host")]
+unsafe extern "C" {
+    /// The owner's timezone offset at `ms`.
+    fn tz_offset(ms: f64) -> f64;
+    /// A named timezone's offset at `ms`, or NaN when the platform doesn't know the name.
+    fn tz_offset_in(name: *const u8, len: usize, ms: f64) -> f64;
+}
+
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+mod host {
+    pub fn owner(ms: i64) -> i64 {
+        unsafe { super::tz_offset(ms as f64) as i64 }
+    }
+    pub fn named(name: &str, ms: i64) -> Option<i64> {
+        let v = unsafe { super::tz_offset_in(name.as_ptr(), name.len(), ms as f64) };
+        v.is_finite().then_some(v as i64)
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+mod host {
+    pub fn owner(_: i64) -> i64 {
+        0
+    }
+    pub fn named(_: &str, _: i64) -> Option<i64> {
+        None
+    }
+}
+
+struct Host;
+impl Zone for Host {
+    fn offset(&self, ms: i64) -> i64 {
+        host::owner(ms)
+    }
+}
+impl ics::Zones for Host {
+    fn owner(&self, ms: i64) -> i64 {
+        host::owner(ms)
+    }
+    fn named(&self, name: &str, ms: i64) -> Option<i64> {
+        host::named(name, ms)
+    }
+}
+
+thread_local! {
+    static BUF: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn answer(b: &mut Vec<f64>, pairs: impl Iterator<Item = (i64, i64)>) -> i32 {
+    b.clear();
+    for (x, y) in pairs {
+        b.extend([x as f64, y as f64]);
+    }
+    i32::try_from(b.len() / 2).unwrap_or(i32::MAX)
+}
+
+/// Makes room for `len` numbers and returns where the host writes them. Results come back in the same place.
+#[unsafe(no_mangle)]
+pub extern "C" fn buffer(len: usize) -> *mut f64 {
+    BUF.with_borrow_mut(|b| {
+        b.resize(len, 0.0);
+        b.as_mut_ptr()
+    })
+}
+
+/// Makes room for `len` bytes of calendar text.
+#[unsafe(no_mangle)]
+pub extern "C" fn text_buffer(len: usize) -> *mut u8 {
+    TEXT.with_borrow_mut(|b| {
+        b.resize(len, 0);
+        b.as_mut_ptr()
+    })
+}
+
+/// Reads an ask from the buffer and writes back (start, places left) pairs. Returns how many, or minus a `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn open_slots() -> i32 {
+    BUF.with_borrow_mut(|b| match read_ask(b) {
+        Ok(ask) => answer(b, open_times(&Host, &ask).into_iter().map(|o| (o.start, o.places))),
+        Err(e) => -(e as i32),
+    })
+}
+
+/// Reads the buffer (version, length, from, to) and the calendar text, and writes back busy (start, end) pairs.
+/// Returns how many, or minus a `Refused` code, or minus 10 plus an `ics::Unread` code. `held_events` then says how many
+/// events couldn't be read exactly and hold all the time they may cover.
+#[unsafe(no_mangle)]
+pub extern "C" fn busy_in() -> i32 {
+    BUF.with_borrow_mut(|b| {
+        let range = Reader::open(b).and_then(|mut r| {
+            let (from, to) = (r.num()?, r.num()?);
+            r.done()?;
+            if to < from || to - from > MAX_SPAN { Err(Refused::Range) } else { Ok((from, to)) }
+        });
+        let (from, to) = match range {
+            Ok(x) => x,
+            Err(e) => return -(e as i32),
+        };
+        let found = TEXT.with_borrow(|t| std::str::from_utf8(t).map_err(|_| ics::Unread::Text).map(|s| ics::busy(&Host, s, from, to)));
+        match found {
+            Ok((busy, held)) => {
+                HELD.set(u32::try_from(held).unwrap_or(u32::MAX));
+                answer(b, busy.into_iter())
+            }
+            Err(e) => -(10 + e as i32),
+        }
+    })
+}
+
+/// How many events the last `busy_in` couldn't read exactly and held all their possible time for instead.
+#[unsafe(no_mangle)]
+pub extern "C" fn held_events() -> u32 {
+    HELD.get()
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+#[unsafe(no_mangle)]
+pub extern "C" fn local_day_of(ms: f64) -> f64 {
+    local_day(&Host, ms as i64) as f64
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+#[unsafe(no_mangle)]
+pub extern "C" fn utc_of_wall(wall: f64) -> f64 {
+    zoned_to_utc(&Host, wall as i64) as f64
+}
+
+/// 0 when no limit is broken, else 1 notice, 2 too far ahead.
+#[allow(clippy::cast_possible_truncation)]
+#[unsafe(no_mangle)]
+pub extern "C" fn broken_limit(start: f64, now: f64, min_notice: f64, max_days_ahead: f64) -> u32 {
+    let l = Limits { min_notice: min_notice as i64, max_days_ahead: max_days_ahead as i64, ..Limits::default() };
+    crate::limit_broken(&Host, start as i64, now as i64, &l).map_or(0, |b| b as u32)
+}

@@ -1,0 +1,31 @@
+name: Bug report
+description: Something in Calvio doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a booking page
+        2. Pick a time
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where it happened
+      description: Your browser or the Mac app, and the version or commit of your copy.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: Please leave out guests' names, emails, booking links and anything private. For a security problem, follow SECURITY.md instead.

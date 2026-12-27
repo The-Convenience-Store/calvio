@@ -1,0 +1,9 @@
+#!/bin/sh
+# Looks for secrets in what's being committed. Never skip it with --no-verify.
+# Extra rules of your own can go in ~/.config/convenience-store/gitleaks.toml; without them gitleaks uses its defaults.
+set -eu
+command -v gitleaks >/dev/null 2>&1 || { echo "pre-commit: gitleaks isn't installed." >&2; exit 1; }
+CONFIG="${GITLEAKS_CONFIG:-$HOME/.config/convenience-store/gitleaks.toml}"
+set --
+[ ! -f "$CONFIG" ] || set -- --config "$CONFIG"
+gitleaks git --pre-commit --staged --redact --no-banner "$@" .

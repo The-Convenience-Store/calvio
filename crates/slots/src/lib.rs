@@ -1,0 +1,203 @@
+//! Open booking times. Weekly wall-clock hours in the owner's timezone become UTC start times,
+//! minus busy time, buffers, limits, group sessions and the daily cap. All times are UTC milliseconds.
+//!
+//! Timezone offsets come from the host (the Worker's own timezone data), so this crate carries no
+//! timezone database and gives exactly the answers the platform does.
+#![deny(unsafe_code)]
+// Date maths reads best with y, m, d and friends.
+#![allow(clippy::many_single_char_names, clippy::similar_names)]
+
+pub mod ics;
+mod wasm;
+
+pub const DAY: i64 = 86_400_000;
+pub const MIN: i64 = 60_000;
+
+/// Where to look up "how far is the owner's timezone from UTC at this instant". Swappable for tests.
+pub trait Zone {
+    fn offset(&self, ms: i64) -> i64;
+}
+
+/// UTC time of a wall-clock time (given as if it were UTC), checked twice across a daylight saving change.
+/// A wall time skipped by a clock jump maps to the later reading, so it never lands on the day before.
+pub fn zoned_to_utc(z: &impl Zone, wall: i64) -> i64 {
+    let first = wall - z.offset(wall);
+    let utc = wall - z.offset(first);
+    if utc + z.offset(utc) == wall { utc } else { utc.max(first) }
+}
+
+/// The calendar date (as UTC midnight) that instant `ms` falls on in the zone.
+pub fn local_day(z: &impl Zone, ms: i64) -> i64 {
+    let wall = ms + z.offset(ms);
+    wall - wall.rem_euclid(DAY)
+}
+
+/// Minutes, except `max_days_ahead` (days); 0 means no limit for it.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Limits {
+    pub buffer_before: i64,
+    pub buffer_after: i64,
+    pub min_notice: i64,
+    pub max_days_ahead: i64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Broken {
+    Notice = 1,
+    Ahead = 2,
+}
+
+/// Which limit `start` breaks, if any. Shared by slot listing and the booking check so both agree.
+pub fn limit_broken(z: &impl Zone, start: i64, now: i64, l: &Limits) -> Option<Broken> {
+    if start <= now + l.min_notice * MIN {
+        return Some(Broken::Notice);
+    }
+    if l.max_days_ahead != 0 && local_day(z, start) > local_day(z, now) + l.max_days_ahead * DAY {
+        return Some(Broken::Ahead);
+    }
+    None
+}
+
+#[derive(Clone, Debug)]
+pub struct Window {
+    pub weekday: i64, // 0 = Sunday
+    pub start_min: i64,
+    pub end_min: i64,
+}
+
+/// One date's own hours, replacing its weekly hours. No ranges means a day off.
+#[derive(Clone, Debug)]
+pub struct Override {
+    pub day: i64,
+    pub ranges: Vec<(i64, i64)>,
+}
+
+/// A booking already made with the owner. `same_type` ones are this event type's sessions.
+#[derive(Clone, Copy, Debug)]
+pub struct Booked {
+    pub same_type: bool,
+    pub start: i64,
+    pub end: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Ask {
+    pub minutes: i64,
+    pub from: i64,
+    pub to: i64,
+    pub now: i64,
+    pub limits: Limits,
+    /// Sessions per day for this event type; 0 means no limit.
+    pub daily_cap: i64,
+    /// Guests per time; 1 is one-to-one.
+    pub seats: i64,
+    pub windows: Vec<Window>,
+    pub overrides: Vec<Override>,
+    /// Busy times from the owner's outside calendars, end exclusive.
+    pub busy: Vec<(i64, i64)>,
+    /// A booking being moved: it still sits on the outside calendar, and its own event shouldn't count against itself.
+    pub hole: Option<(i64, i64)>,
+    pub booked: Vec<Booked>,
+}
+
+/// An open start time and the places left at it (1 for one-to-one).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Open {
+    pub start: i64,
+    pub places: i64,
+}
+
+/// A busy time with a hole cut out, as zero, one or two pieces.
+pub fn cut_out(b: (i64, i64), hole: (i64, i64)) -> impl Iterator<Item = (i64, i64)> {
+    let whole = hole.1 <= b.0 || hole.0 >= b.1;
+    let pieces = if whole { [Some(b), None] } else { [Some((b.0, hole.0)), Some((hole.1, b.1))] };
+    pieces.into_iter().flatten().filter(|&(s, e)| e > s)
+}
+
+/// Start times inside the hours that meet the limits and stay clear of `busy` with the buffers around them.
+pub fn base_slots(z: &impl Zone, a: &Ask, busy: &[(i64, i64)]) -> Vec<i64> {
+    let l = &a.limits;
+    let (dur, before, after) = (a.minutes * MIN, l.buffer_before * MIN, l.buffer_after * MIN);
+    let mut out = Vec::new();
+    let (first, last) = (local_day(z, a.from), local_day(z, a.to));
+    let mut day = first;
+    while day <= last {
+        let weekday = (day.div_euclid(DAY) + 4).rem_euclid(7);
+        let ranges: Vec<(i64, i64)> = match a.overrides.iter().find(|o| o.day == day) {
+            Some(o) => o.ranges.clone(),
+            None => a.windows.iter().filter(|w| w.weekday == weekday).map(|w| (w.start_min, w.end_min)).collect(),
+        };
+        for (start_min, end_min) in ranges {
+            let mut m = start_min;
+            while m + a.minutes <= end_min {
+                let wall = day + m * MIN;
+                let start = zoned_to_utc(z, wall);
+                let end = start + dur;
+                m += a.minutes;
+                // A wall time skipped by a spring-forward change doesn't exist that day.
+                if start + z.offset(start) != wall || start < a.from || end > a.to || limit_broken(z, start, a.now, l).is_some() {
+                    continue;
+                }
+                if busy.iter().any(|&(bs, be)| bs < end + after && be > start - before) {
+                    continue;
+                }
+                out.push(start);
+            }
+        }
+        day += DAY;
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Every rule in one place: hours, limits, outside busy times, other bookings with their buffers,
+/// group sessions that keep taking guests until full, and the daily cap, which counts sessions.
+pub fn open_times(z: &impl Zone, a: &Ask) -> Vec<Open> {
+    // This event type's bookings are sessions: a time keeps taking guests until its places are gone.
+    // Kept as a sorted list of (start, guests, end): smaller in wasm than a map, and there are only a few.
+    let mut sessions: Vec<(i64, i64, i64)> = Vec::new();
+    let mut same: Vec<&Booked> = a.booked.iter().filter(|b| b.same_type).collect();
+    same.sort_unstable_by_key(|b| b.start);
+    for b in same {
+        match sessions.last_mut() {
+            Some(s) if s.0 == b.start => (s.1, s.2) = (s.1 + 1, s.2.max(b.end)),
+            _ => sessions.push((b.start, 1, b.end)),
+        }
+    }
+    let mut busy: Vec<(i64, i64)> = a.busy.clone();
+    // Only entries wholly inside the moved booking are its own event. One that sticks out is another
+    // event, or one merged with it by the calendar, so it keeps blocking in full.
+    if let Some((hs, he)) = a.hole {
+        busy.retain(|&(bs, be)| bs < hs || be > he);
+    }
+    // A group session sits on the outside calendar as one event, which mustn't block its own free places.
+    if a.seats > 1 {
+        for &(s, _, end) in &sessions {
+            busy = busy.into_iter().flat_map(|b| cut_out(b, (s, end))).collect();
+        }
+    }
+    busy.extend(a.booked.iter().filter(|b| !b.same_type).map(|b| (b.start, b.end)));
+
+    let (before, after, dur) = (a.limits.buffer_before * MIN, a.limits.buffer_after * MIN, a.minutes * MIN);
+    let session_days: Vec<i64> = sessions.iter().map(|s| local_day(z, s.0)).collect();
+    base_slots(z, a, &busy)
+        .into_iter()
+        .filter_map(|s| {
+            if let Ok(i) = sessions.binary_search_by_key(&s, |x| x.0) {
+                let n = sessions[i].1;
+                return (n < a.seats).then_some(Open { start: s, places: a.seats - n });
+            }
+            // A session keeps its own buffers too, so both sides are padded.
+            if sessions.iter().any(|&(t, _, end)| t - before < s + dur + after && end + after > s - before) {
+                return None;
+            }
+            let day = local_day(z, s);
+            let full = a.daily_cap != 0 && i64::try_from(session_days.iter().filter(|&&d| d == day).count()).unwrap_or(i64::MAX) >= a.daily_cap;
+            (!full).then_some(Open { start: s, places: a.seats })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

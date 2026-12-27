@@ -1,0 +1,34 @@
+name: Task
+description: A piece of work we already agreed on.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What and why
+      description: The change, and what it makes better for someone using or building Calvio.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where in the code
+      description: Files or functions to start from.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: The order to do it in, if it isn't obvious.
+  - type: textarea
+    id: check
+    attributes:
+      label: How to check it
+      description: The exact commands, and what to see when it's right.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: A short list anyone can check.
+    validations:
+      required: true

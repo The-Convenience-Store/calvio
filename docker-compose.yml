@@ -1,0 +1,21 @@
+# Local dev runs in Linux because Windows Smart App Control blocks Cloudflare's workerd.exe.
+# Edits from the host do not reach file watchers inside the container, so the owner app is rebuilt by checking file times and Wrangler polls for changes.
+# Local only: nothing here talks to a Cloudflare account.
+services:
+  dev:
+    image: node:22
+    working_dir: /app
+    environment:
+      CI: "true"
+      WRANGLER_SEND_METRICS: "false"
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+      - wrangler_state:/app/.wrangler
+    ports:
+      - "127.0.0.1:8787:8787" # this machine only: APP_URL in .dev.vars makes the server local, so anyone who reached it could sign up
+    command: sh -c "npm ci --no-audit --no-fund && npm run db:migrate && npm run db:seed && npx vite build && (npm run watch:web > /dev/null 2>&1 &) && npx wrangler dev --test-scheduled --ip 0.0.0.0 --port 8787"
+volumes:
+  node_modules:
+  wrangler_state:
