@@ -104,7 +104,7 @@ export async function listPolls(env: Env, owner: User) {
       (SELECT start_utc FROM poll_options WHERE id = p.option_id) AS booked
     FROM polls p JOIN event_types e ON e.id = p.event_type_id WHERE p.user_id = ? ORDER BY p.created_at DESC, p.rowid DESC LIMIT 100`).bind(owner.id)
     .all<Poll & { event_title: string; votes: number; times: number; booked: number | null }>()).results;
-  return rows.map((p) => ({ id: p.id, title: p.title, url: url(env, p), status: p.status, event_title: p.event_title, times: p.times, votes: p.votes, booked: iso(p.booked), closes_at: iso(p.closes_at), created_at: iso(p.created_at) }));
+  return rows.map((p) => ({ id: p.id, title: p.title, url: url(env, p), status: p.status, event_title: p.event_title, times: p.times, votes: p.votes, hide_guests: Boolean(p.hide_guests), booked: iso(p.booked), closes_at: iso(p.closes_at), created_at: iso(p.created_at) }));
 }
 
 const tally = (options: Option[], votes: Vote[]) => options.map((o) => {

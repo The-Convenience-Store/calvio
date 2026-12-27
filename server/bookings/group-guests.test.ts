@@ -77,6 +77,37 @@ test("join, cancel and erase each send hide with the list", async () => {
   assert.deepEqual(w.said(), [false, false, false, false, false, false]);
 });
 
+test("every step after the host switched back still says hide: join, cancel, erase, retry", async () => {
+  const w = await world(), et = await w.type(true);
+  const cy = await w.book("Cy");
+  await w.book("Dana");
+  await w.hide(et.id, false);
+  const eleanor = await w.book("Eleanor");
+  // A group booking can't be moved, by the host or the guest.
+  await assert.rejects(w.call(w.u, "reschedule_booking", { id: eleanor, start: new Date(Date.parse(w.start) + DAY).toISOString(), confirm: true }), /can't be moved/);
+  await cancel(w, cy);
+  await w.call(w.u, "delete_guest_data", { email: "dana@example.com", bookings: 1, confirm: true });
+  const fran = await w.book("Francesca");
+  w.state.down = true;
+  await cancel(w, fran);
+  w.state.down = false;
+  await w.retry();
+  // Made, two joins, the cancel, erase's two, the last join, the retried cancel.
+  assert.deepEqual(w.said(), Array(8).fill(false));
+});
+
+test("someone who joined a hidden time after the switch stays hidden when the first guest has left", async () => {
+  const w = await world(), et = await w.type(true);
+  w.state.down = true;
+  const cy = await w.book("Cy");
+  await w.hide(et.id, false);
+  await w.book("Eleanor");
+  await cancel(w, cy);
+  w.state.down = false;
+  await w.retry();
+  assert.deepEqual(w.said(), [false]);
+});
+
 test("switching to hidden reaches a shown time at its next guest change", async () => {
   const w = await world(), et = await w.type(false);
   await w.book("Cy");
@@ -87,8 +118,10 @@ test("switching to hidden reaches a shown time at its next guest change", async 
 });
 
 test("a shown group never says anything about hiding", async () => {
-  const w = await world();
-  await w.type(false);
+  const w = await world(), et = await w.type(false);
+  const read = async () => (await w.call(w.u, "list_event_types"))[0].hide_guests;
+  assert.deepEqual([et.hide_guests, await read()], [false, false]);
+  assert.deepEqual([(await w.hide(et.id, true)).hide_guests, await read(), (await w.hide(et.id, false)).hide_guests], [true, true, false]);
   const cy = await w.book("Cy");
   await w.book("Dana");
   await cancel(w, cy);
@@ -105,6 +138,7 @@ for (const [name, pollHides, typeHides, want] of [
     const w = await world(), et = await w.type(typeHides);
     const poll = await w.call(w.u, "create_poll", { event_type_id: et.id, times: [w.start, new Date(Date.parse(w.start) + DAY).toISOString()], ...(pollHides ? { hide_guests: true } : {}) });
     assert.equal(poll.hide_guests, pollHides || typeHides);
+    assert.equal((await w.call(w.u, "list_polls"))[0].hide_guests, pollHides || typeHides);
     const token = poll.url.split("/poll/")[1];
     for (const [i, voter] of ["cy", "dana"].entries()) {
       const res = await w.req("/api/poll/" + token, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "10.1.0." + i },
@@ -124,7 +158,7 @@ test("Outlook is told to hide when asked, and nothing otherwise", async () => {
   const user = { name: "Ava", email: "ava@example.com" } as never, et = { title: "Group", seats: 3, description: "" } as never;
   const b = { id: "b1", start_utc: 0, end_utc: HOUR, guest_name: "Cy", guest_email: "cy@example.com", answers: [], location: null } as never;
   const outlook = outlookAccount(env, row), guests = [{ name: "Cy", email: "cy@example.com" }];
-  await outlook.createEvent(user, et, { ...(b as object), hide_guests: 1 } as never, "cal");
+  await outlook.createEvent(user, et, { ...(b as object), guests_hidden: 1 } as never, "cal");
   await outlook.setGuests!(user, "outlook:ev1", guests, false, true);
   await outlook.createEvent(user, et, b, "cal");
   await outlook.setGuests!(user, "outlook:ev1", guests);

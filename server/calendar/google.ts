@@ -197,7 +197,7 @@ export function googleAccount(env: Env, r: GoogleRow): Account {
           end: { dateTime: new Date(b.end_utc).toISOString() },
           attendees: [{ email: b.guest_email, displayName: b.guest_name }, ...(b.mates ?? []).map((m) => ({ email: m.email, displayName: m.name }))],
           // Only ever "hide": a change that leaves this out keeps a hidden event hidden.
-          ...(b.hide_guests ? { guestsCanSeeOtherGuests: false } : {}),
+          ...(b.guests_hidden ? { guestsCanSeeOtherGuests: false } : {}),
           ...(b.location?.kind === "google_meet" ? { conferenceData: { createRequest: { requestId: b.id, conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
       };
       const res = await api(env, r, events + query, { method: "POST", body: JSON.stringify({ id, ...event }) }).catch((e) => {

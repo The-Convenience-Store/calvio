@@ -228,7 +228,7 @@ export function outlookAccount(env: Env, r: OutlookRow): Account {
       const res = await graph(env, await accessToken(env, r), `/me/calendars/${encodeURIComponent(calendar)}/events`, {
         method: "POST",
         // Microsoft adds one event per transactionId, so a retry can't make a second.
-        body: JSON.stringify({ ...body(user, et, b), ...(b.hide_guests ? { hideAttendees: true } : {}), transactionId: b.id, ...(teams ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" } : {}) }),
+        body: JSON.stringify({ ...body(user, et, b), ...(b.guests_hidden ? { hideAttendees: true } : {}), transactionId: b.id, ...(teams ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" } : {}) }),
       });
       if (res.status === 404) throw new Refused("Outlook bookings calendar is gone");
       const ev = (await res.json()) as { id: string; start?: { dateTime: string }; onlineMeeting?: { joinUrl?: string } };
