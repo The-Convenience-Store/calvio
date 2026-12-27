@@ -36,7 +36,7 @@ async function shared(kind: "google" | "outlook", location?: object, seats = 1) 
   // Stored, or every check for it below would pass on nothing.
   assert.match(JSON.stringify(w.raw.prepare("SELECT answers FROM bookings").all()), /private reason/);
   if (seats === 1) await w.call(u, "update_event_type", { id: et.id, seats: 3 });
-  return { ...w, u, sent, book };
+  return { ...w, u, sent, book, et };
 }
 
 /** What the entry says after the last write of each field. */
@@ -64,6 +64,16 @@ for (const kind of ["google", "outlook"] as const) {
     await w.call(w.u, "delete_guest_data", { email: "gustavo@example.com", bookings: 1, confirm: true });
     assert.ok(w.sent.length > from);
     // As the entry was first made, then everything the erasing wrote.
+    clean(entry([...first, ...w.sent.slice(from)]));
+  });
+
+  test(`${kind}: erasing the first guest after the event went back to one place still rewrites the entry`, async () => {
+    const w = await shared(kind);
+    await w.book("Dana");
+    await w.call(w.u, "update_event_type", { id: w.et.id, seats: 1 });
+    const from = w.sent.length, first = w.sent.slice(0, 1);
+    await w.call(w.u, "delete_guest_data", { email: "gustavo@example.com", bookings: 1, confirm: true });
+    // An entry joined before shared words were written still says what it was made with.
     clean(entry([...first, ...w.sent.slice(from)]));
   });
 

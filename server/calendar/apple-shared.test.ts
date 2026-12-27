@@ -36,9 +36,10 @@ async function shared(location?: object) {
   const [path] = [...files.keys()], file = () => flat(files.get(path)!);
   assert.match(file(), /Gustavo.*private reason/s);
   // What a calendar app adds: its own alarm, with a description that isn't ours.
-  files.set(path, files.get(path)!.replace("END:VEVENT", "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminder\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nEND:VEVENT"));
+  files.set(path, files.get(path)!.replace("END:VEVENT", "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminder\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nX-ALT-DESC;FMTTYPE=text/html:<p>Gustavo wrote a private reason</p>\r\nX-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-TITLE=+1 555 0100:geo:0,0\r\nEND:VEVENT"));
+  const made = files.get(path)!;
   await w.call(u, "update_event_type", { id: et.id, seats: 3 });
-  return { ...w, u, book, file, puts, stale };
+  return { ...w, u, book, file, puts, stale, et, asMade: () => files.set(path, made) };
 }
 const clean = (file: string) => {
   assert.doesNotMatch(file, /Gustavo|private reason|555 0100|^ATTENDEE/im);
@@ -67,5 +68,15 @@ test("apple: an entry changed between the read and the write is read once more",
   const w = await shared();
   w.stale.times = 1;
   await w.book("Dana");
+  clean(w.file());
+});
+
+test("apple: erasing the first guest after the event went back to one place still rewrites the entry", async () => {
+  const w = await shared();
+  await w.book("Dana");
+  // An entry joined before shared words were written still says what it was made with.
+  w.asMade();
+  await w.call(w.u, "update_event_type", { id: w.et.id, seats: 1 });
+  await w.call(w.u, "delete_guest_data", { email: "gustavo@example.com", bookings: 1, confirm: true });
   clean(w.file());
 });
