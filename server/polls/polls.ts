@@ -14,7 +14,7 @@ const MAX_OPEN = 50, DAY = 86_400_000;
 const SPAN = 60 * DAY;
 
 export type Choice = "yes" | "maybe" | "no";
-export type Poll = { id: string; user_id: string; event_type_id: string; title: string; token: string; status: "open" | "booked" | "closed"; option_id: string | null; closes_at: number | null; created_at: number; closed_at: number | null };
+export type Poll = { hide_guests: number; id: string; user_id: string; event_type_id: string; title: string; token: string; status: "open" | "booked" | "closed"; option_id: string | null; closes_at: number | null; created_at: number; closed_at: number | null };
 export type Option = { id: string; poll_id: string; start_utc: number };
 type Vote = { id: string; poll_id: string; name: string; email: string; timezone: string | null; guest_lang: string | null; choices: Record<string, Choice>; created_at: number; updated_at: number };
 
@@ -74,7 +74,7 @@ function checkCloses(input: unknown) {
 const insertOption = (db: D1Database, pollId: string, start: number) =>
   db.prepare("INSERT OR IGNORE INTO poll_options (id, poll_id, start_utc) VALUES (?, ?, ?)").bind("opt_" + crypto.randomUUID(), pollId, start);
 
-export async function createPoll(env: Env, owner: User, a: { event_type_id?: unknown; times?: unknown; title?: unknown; closes_at?: unknown }) {
+export async function createPoll(env: Env, owner: User, a: { event_type_id?: unknown; times?: unknown; title?: unknown; closes_at?: unknown; hide_guests?: unknown }) {
   const et = await typeOf(env.DB, String(a.event_type_id ?? ""));
   need(et?.user_id === owner.id, "No such event type", 404);
   checkType(et);
@@ -82,8 +82,8 @@ export async function createPoll(env: Env, owner: User, a: { event_type_id?: unk
   const title = checkTitle(a.title ?? et.title), closes = checkCloses(a.closes_at);
   const starts = await checkTimes(env, owner, et, a.times);
   const id = "poll_" + crypto.randomUUID();
-  const made = await env.DB.prepare(`INSERT INTO polls (id, user_id, event_type_id, title, token, closes_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?
-    WHERE (SELECT COUNT(*) FROM polls WHERE user_id = ? AND status = 'open') < ?`).bind(id, owner.id, et.id, title, newToken(), closes, Date.now(), owner.id, MAX_OPEN).run();
+  const made = await env.DB.prepare(`INSERT INTO polls (id, user_id, event_type_id, title, token, closes_at, created_at, hide_guests) SELECT ?, ?, ?, ?, ?, ?, ?, ?
+    WHERE (SELECT COUNT(*) FROM polls WHERE user_id = ? AND status = 'open') < ?`).bind(id, owner.id, et.id, title, newToken(), closes, Date.now(), a.hide_guests || et.hide_guests ? 1 : 0, owner.id, MAX_OPEN).run();
   need(made.meta.changes === 1, `You have ${MAX_OPEN} open polls. Close some first.`);
   await env.DB.batch(starts.map((s) => insertOption(env.DB, id, s)));
   return getPoll(env, owner, id);
@@ -118,7 +118,7 @@ export async function getPoll(env: Env, owner: User, id: unknown) {
   const [et, options, votes] = await Promise.all([typeOf(env.DB, p.event_type_id), rowsOf<Option>(env.DB, OPTIONS, p.id), votesOf(env.DB, p.id)]);
   const free = p.status === "open" ? await freeTimes(env, owner, et!, options.map((o) => o.start_utc)) : null;
   return {
-    id: p.id, title: p.title, url: url(env, p), status: p.status, closes_at: iso(p.closes_at),
+    id: p.id, title: p.title, url: url(env, p), status: p.status, closes_at: iso(p.closes_at), hide_guests: Boolean(p.hide_guests),
     event_type: { id: et!.id, slug: et!.slug, title: et!.title, minutes: et!.minutes },
     // free is null when the poll is over, or the calendar couldn't be checked just now.
     options: tally(options, votes).map((o) => ({ id: o.id, start: iso(o.start_utc)!, yes: o.yes, maybe: o.maybe, no: o.no, free: free ? free.has(o.start_utc) : null, booked: o.id === p.option_id })),

@@ -118,6 +118,7 @@ const LIMITS = {
   hidden: { type: "boolean", description: "Leave it off the owner's public page. Its own link and single-use links still work." },
   lengths: { type: ["array", "null"], items: { type: "object", required: ["minutes"], properties: { minutes: int } }, description: "2 to 8 lengths for the guest to pick. The first is the usual one. Own event types with one guest per time only. null for one length" },
   guests_off: { type: "boolean", description: "True to stop guests adding colleagues to a booking" },
+  hide_guests: { type: "boolean", description: "Group event types: true so guests can't see each other's names and emails on the invite (Google and Outlook). A time booked while true stays hidden" },
   change_hours: { type: ["integer", "null"], description: "Guests can cancel or move until this many hours before the start, 1 to 720. null for any time before. The owner always can" },
   max_moves: { type: ["integer", "null"], description: "How often a guest can move one booking, 1 to 10. null for as often as they like. The owner's own moves don't count, and guests can still cancel" },
   confirm_hours: { type: ["integer", "null"], description: "Email guests this many hours before the start, 2 to 72, asking them to confirm they're coming. 24 suits most. null to not ask. Needs emails on (get_profile). Guests who already booked are asked too, unless they booked later than that." },
@@ -544,7 +545,7 @@ export const tools: Tool[] = [
   },
   {
     name: "create_poll", description: `Offer a group ${V.MIN_TIMES} to ${V.MAX_TIMES} open times of an event type, and get a link where each person says which work. The times aren't held. Take them from find_slots, within 60 days of each other. Event types that have required questions, or where the owner phones the guest can't be polled. closes_at stops answers early; otherwise they're taken until the last time passes. Give the url to the group, since nothing is emailed.`,
-    inputSchema: { type: "object", required: ["event_type_id", "times"], properties: { event_type_id: str, times: { type: "array", items: { type: "string", description: "UTC ISO start" }, minItems: V.MIN_TIMES, maxItems: V.MAX_TIMES }, title: { type: "string", description: "Defaults to the event type's title" }, closes_at: { type: "string", description: "ISO date-time" } } },
+    inputSchema: { type: "object", required: ["event_type_id", "times"], properties: { hide_guests: { type: "boolean", description: "True so the people invited can't see each other on the invite. Fixed once the poll is made" }, event_type_id: str, times: { type: "array", items: { type: "string", description: "UTC ISO start" }, minItems: V.MIN_TIMES, maxItems: V.MAX_TIMES }, title: { type: "string", description: "Defaults to the event type's title" }, closes_at: { type: "string", description: "ISO date-time" } } },
     run: (env, o, a) => V.createPoll(env, o, a),
   },
   {

@@ -1,0 +1,133 @@
+// A group's host can stop guests seeing each other. We only ever send "hide", and a time booked while hidden stays hidden.
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { DAY, HOUR, setup } from "../test/owner.fake.ts";
+import { retryCalendar } from "./booking.ts";
+import { ownerCalendar } from "../calendar/calendar.ts";
+import { seal } from "../calendar/google.ts";
+import { outlookAccount } from "../calendar/outlook.ts";
+
+const G = "https://g.test", realFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = realFetch; });
+
+/** An owner on Google, with what was sent to the calendar kept. `down` fails every write. */
+async function world() {
+  const w = setup({ TOKEN_KEY: "11".repeat(32), GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gs", GOOGLE_TOKEN_URL: G + "/token", GOOGLE_API_URL: G });
+  const sent: { method: string; body: any }[] = [], state = { down: false };
+  const before = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.origin !== G) return before(input, init);
+    if (url.pathname === "/token") return Response.json({ access_token: "a", expires_in: 3600 });
+    if (url.pathname === "/calendar/v3/freeBusy") return Response.json({ calendars: { primary: { busy: [] } } });
+    if (state.down) return new Response("no", { status: 500 });
+    sent.push({ method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
+    return Response.json({ id: "ev1" });
+  }) as typeof fetch;
+  const u = w.owner("ava");
+  w.insert("calendar_connections", { user_id: "ava", account_email: "ava@example.com", refresh_token_enc: await seal(w.env, "r"), access_expires: 0, created_at: 0 });
+  const start = new Date(Math.floor(Date.now() / DAY) * DAY + 3 * DAY + 10 * HOUR).toISOString();
+  const type = (hide: boolean) => w.call(u, "create_event_type", { slug: "group", title: "Group", minutes: 60, seats: 3, hide_guests: hide });
+  const hide = async (id: string, on: boolean) => w.call(u, "update_event_type", { id, hide_guests: on });
+  const book = async (name: string) => {
+    const res = await w.req("/api/book", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "10.0.0." + name.length },
+      body: JSON.stringify({ handle: "ava", slug: "group", start, name, email: name.toLowerCase() + "@example.com", timezone: "UTC" }) });
+    assert.equal(res.status, 201, await res.clone().text());
+    return ((await res.json()) as any).id as string;
+  };
+  const retry = () => retryCalendar(w.env.DB, ownerCalendar(w.env), Date.now() + DAY);
+  /** What each request with a guest list said about hiding it. */
+  const said = () => sent.filter((s) => s.body?.attendees).map((s) => s.body.guestsCanSeeOtherGuests);
+  return { ...w, u, start, type, hide, book, retry, sent, said, state };
+}
+const cancel = (w: Awaited<ReturnType<typeof world>>, id: string) => w.call(w.u, "cancel_booking", { id, confirm: true });
+
+test("a time booked while hidden stays hidden when its retry runs after the host switched back", async () => {
+  const w = await world(), et = await w.type(true);
+  w.state.down = true;
+  await w.book("Cy");
+  await w.hide(et.id, false);
+  w.state.down = false;
+  await w.retry();
+  assert.deepEqual(w.said(), [false]);
+});
+
+test("a second guest who joins after the switch, before the retry, gets it hidden too", async () => {
+  const w = await world(), et = await w.type(true);
+  w.state.down = true;
+  await w.book("Cy");
+  await w.hide(et.id, false);
+  w.state.down = false;
+  await w.book("Dana");
+  await w.retry();
+  assert.ok(w.said().length >= 2, "made by the join, then the first guest added");
+  assert.deepEqual([...new Set(w.said())], [false]);
+});
+
+test("join, cancel and erase each send hide with the list", async () => {
+  const w = await world();
+  await w.type(true);
+  const cy = await w.book("Cy");
+  await w.book("Dana");
+  await w.book("Eleanor");
+  await cancel(w, cy);
+  const done = await w.call(w.u, "delete_guest_data", { email: "dana@example.com", bookings: 1, confirm: true });
+  assert.ok(done);
+  // Made, two joins, the cancel, then erase's own cancel and its quiet tidy of the list.
+  assert.deepEqual(w.said(), [false, false, false, false, false, false]);
+});
+
+test("switching to hidden reaches a shown time at its next guest change", async () => {
+  const w = await world(), et = await w.type(false);
+  await w.book("Cy");
+  await w.book("Dana");
+  await w.hide(et.id, true);
+  await w.book("Eleanor");
+  assert.deepEqual(w.said(), [undefined, undefined, false]);
+});
+
+test("a shown group never says anything about hiding", async () => {
+  const w = await world();
+  await w.type(false);
+  const cy = await w.book("Cy");
+  await w.book("Dana");
+  await cancel(w, cy);
+  assert.deepEqual(w.said(), [undefined, undefined, undefined]);
+  assert.equal(w.sent.some((s) => s.body && "guestsCanSeeOtherGuests" in s.body), false);
+});
+
+for (const [name, pollHides, typeHides, want] of [
+  ["a poll that hides, on a type that shows", true, false, false],
+  ["a poll left as it is", false, false, undefined],
+  ["a poll on a type that hides", false, true, false],
+] as const) {
+  test(name, async () => {
+    const w = await world(), et = await w.type(typeHides);
+    const poll = await w.call(w.u, "create_poll", { event_type_id: et.id, times: [w.start, new Date(Date.parse(w.start) + DAY).toISOString()], ...(pollHides ? { hide_guests: true } : {}) });
+    assert.equal(poll.hide_guests, pollHides || typeHides);
+    const token = poll.url.split("/poll/")[1];
+    for (const [i, voter] of ["cy", "dana"].entries()) {
+      const res = await w.req("/api/poll/" + token, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "10.1.0." + i },
+        body: JSON.stringify({ name: voter, email: voter + "@example.com", timezone: "UTC", choices: { [poll.options[0].id]: "yes", [poll.options[1].id]: "no" } }) });
+      assert.equal(res.status, 201, await res.clone().text());
+    }
+    await w.call(w.u, "confirm_poll", { id: poll.id, option_id: poll.options[0].id, confirm: true });
+    assert.deepEqual(w.said(), [want, want]);
+  });
+}
+
+test("Outlook is told to hide when asked, and nothing otherwise", async () => {
+  const env = { TOKEN_KEY: "11".repeat(32) } as never;
+  const row = { access_token_enc: await seal(env, "t"), access_expires: Date.now() + HOUR } as never;
+  const sent: any[] = [];
+  globalThis.fetch = (async (_url: unknown, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); return Response.json({ id: "ev1" }, { status: 201 }); }) as typeof fetch;
+  const user = { name: "Ava", email: "ava@example.com" } as never, et = { title: "Group", seats: 3, description: "" } as never;
+  const b = { id: "b1", start_utc: 0, end_utc: HOUR, guest_name: "Cy", guest_email: "cy@example.com", answers: [], location: null } as never;
+  const outlook = outlookAccount(env, row), guests = [{ name: "Cy", email: "cy@example.com" }];
+  await outlook.createEvent(user, et, { ...(b as object), hide_guests: 1 } as never, "cal");
+  await outlook.setGuests!(user, "outlook:ev1", guests, false, true);
+  await outlook.createEvent(user, et, b, "cal");
+  await outlook.setGuests!(user, "outlook:ev1", guests);
+  assert.deepEqual(sent.map((s) => s.hideAttendees), [true, true, undefined, undefined]);
+  assert.equal("hideAttendees" in sent[2] || "hideAttendees" in sent[3], false);
+});

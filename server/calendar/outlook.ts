@@ -228,7 +228,7 @@ export function outlookAccount(env: Env, r: OutlookRow): Account {
       const res = await graph(env, await accessToken(env, r), `/me/calendars/${encodeURIComponent(calendar)}/events`, {
         method: "POST",
         // Microsoft adds one event per transactionId, so a retry can't make a second.
-        body: JSON.stringify({ ...body(user, et, b), transactionId: b.id, ...(teams ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" } : {}) }),
+        body: JSON.stringify({ ...body(user, et, b), ...(b.hide_guests ? { hideAttendees: true } : {}), transactionId: b.id, ...(teams ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" } : {}) }),
       });
       if (res.status === 404) throw new Refused("Outlook bookings calendar is gone");
       const ev = (await res.json()) as { id: string; start?: { dateTime: string }; onlineMeeting?: { joinUrl?: string } };
@@ -241,9 +241,9 @@ export function outlookAccount(env: Env, r: OutlookRow): Account {
       await graph(env, await accessToken(env, r), eventPath(ref), { method: "PATCH", body: JSON.stringify({
         start: { dateTime: new Date(startMs).toISOString().slice(0, 19), timeZone: "UTC" }, end: { dateTime: new Date(endMs).toISOString().slice(0, 19), timeZone: "UTC" } }) });
     },
-    async setGuests(_user, ref, guests) {
+    async setGuests(_user, ref, guests, _quiet, hide) {
       await graph(env, await accessToken(env, r), eventPath(ref), { method: "PATCH",
-        body: JSON.stringify({ attendees: guests.map((g) => ({ emailAddress: { address: g.email, name: g.name }, type: "required" })) }) });
+        body: JSON.stringify({ attendees: guests.map((g) => ({ emailAddress: { address: g.email, name: g.name }, type: "required" })), ...(hide ? { hideAttendees: true } : {}) }) });
     },
     async deleteEvent(_user, ref) {
       await graph(env, await accessToken(env, r), eventPath(ref), { method: "DELETE" });

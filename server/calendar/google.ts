@@ -196,6 +196,8 @@ export function googleAccount(env: Env, r: GoogleRow): Account {
           start: { dateTime: new Date(b.start_utc).toISOString() },
           end: { dateTime: new Date(b.end_utc).toISOString() },
           attendees: [{ email: b.guest_email, displayName: b.guest_name }, ...(b.mates ?? []).map((m) => ({ email: m.email, displayName: m.name }))],
+          // Only ever "hide": a change that leaves this out keeps a hidden event hidden.
+          ...(b.hide_guests ? { guestsCanSeeOtherGuests: false } : {}),
           ...(b.location?.kind === "google_meet" ? { conferenceData: { createRequest: { requestId: b.id, conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
       };
       const res = await api(env, r, events + query, { method: "POST", body: JSON.stringify({ id, ...event }) }).catch((e) => {
@@ -212,10 +214,10 @@ export function googleAccount(env: Env, r: GoogleRow): Account {
         body: JSON.stringify({ start: { dateTime: new Date(startMs).toISOString() }, end: { dateTime: new Date(endMs).toISOString() } }),
       });
     },
-    async setGuests(_user: User, eventId: string, guests: { name: string; email: string }[], quiet = false) {
+    async setGuests(_user: User, eventId: string, guests: { name: string; email: string }[], quiet = false, hide = false) {
       await api(env, r, `${eventPath(eventId)}?sendUpdates=${quiet ? "none" : "all"}`, {
         method: "PATCH",
-        body: JSON.stringify({ attendees: guests.map((g) => ({ email: g.email, displayName: g.name })) }),
+        body: JSON.stringify({ attendees: guests.map((g) => ({ email: g.email, displayName: g.name })), ...(hide ? { guestsCanSeeOtherGuests: false } : {}) }),
       });
     },
     async forgetEvent(b: Booking, calendar: string) {
