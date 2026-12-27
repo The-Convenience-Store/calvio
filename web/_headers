@@ -1,0 +1,10 @@
+/app/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/app/fonts/*
+  Cache-Control: public, max-age=86400
+/app/favicon.svg
+  Cache-Control: public, max-age=86400
+/app/calendar.svg
+  Cache-Control: public, max-age=86400
+/app/hero.svg
+  Cache-Control: public, max-age=86400

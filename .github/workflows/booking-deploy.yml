@@ -54,6 +54,8 @@ jobs:
           # Only staging needs these two: production's are in wrangler.toml.
           ACCOUNT_URL: ${{ secrets.ACCOUNT_URL }}
           APP_URL: ${{ secrets.APP_URL }}
+          # Optional: the cloud region nearest the database, like aws:eu-west-1. A booking asks the database many times in a row.
+          PLACEMENT_REGION: ${{ vars.PLACEMENT_REGION }}
         run: |
           # No path and no slash at the end: sign-in compares the first letter by letter, and links in emails start with the second.
           address() { [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && printf '%s\n' "$1" | grep -qE '^https://([a-z0-9-]+\.)+[a-z]+$'; }
@@ -68,6 +70,10 @@ jobs:
             $0 == env { inside = 1 } /^\[/ && $0 != env { inside = 0 }
             inside && $0 == "database_id = \"SET_BY_DEPLOY\"" { $0 = "database_id = \"" id "\""; inside = 0 } { print }' wrangler.toml | sed "s|^ACCOUNT_URL = \"SET_BY_DEPLOY\"|ACCOUNT_URL = \"$ACCOUNT_URL\"|; s|^APP_URL = \"SET_BY_DEPLOY\"|APP_URL = \"$APP_URL\"|" > wrangler.deploy.toml
           grep -q "$D1_DATABASE_ID" wrangler.deploy.toml
+          if [ -n "$PLACEMENT_REGION" ]; then
+            [ "$(printf '%s\n' "$PLACEMENT_REGION" | wc -l)" -eq 1 ] && printf '%s\n' "$PLACEMENT_REGION" | grep -qE '^(aws|gcp|azure):[a-z0-9-]+$' || { echo "::error::PLACEMENT_REGION must be one cloud region, like aws:eu-west-1."; exit 1; }
+            printf '\n[env.%s.placement]\nregion = "%s"\n' "$TARGET" "$PLACEMENT_REGION" >> wrangler.deploy.toml
+          fi
       - name: Check the database and the keys
         if: steps.ready.outputs.go == 'true'
         env:

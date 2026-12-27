@@ -279,6 +279,8 @@ async function route(req: Request, env: B.Env): Promise<Response> {
   // Owner screens
   if ((path.startsWith("/app/assets/") || path.startsWith("/app/fonts/") || ["/app/favicon.svg", "/app/calendar.svg", "/app/hero.svg"].includes(path)) && env.ASSETS) {
     const res = await env.ASSETS.fetch(req);
+    // An open page can ask for a file an update has replaced. Kept, that answer would still be there after going back to the old version.
+    if (res.status === 404) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
     if (!res.ok) return res;
     // Built files carry a hash of their content in the name, so they never change. Fonts, the icon and the sign-in art keep their names, so a day.
     const out = new Response(res.body, res);

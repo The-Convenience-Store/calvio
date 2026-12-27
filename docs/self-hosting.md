@@ -204,6 +204,13 @@ The same, step by step:
 
 Wrangler prints your app's address. Open it and enter the setup code (`OWNER_TOKEN`), your email and a password. That makes your owner account, once. Then set your name and timezone in **Settings**, and your working hours in **Hours**. To use your own domain, add it to the Worker in the Cloudflare dashboard.
 
+Your server runs near each visitor, but the database stays in one place, and a booking asks it many times in a row. If your guests are far from it, run the server beside it instead. `npx wrangler d1 info calvio` shows where it is, as `running_in_region`. Add the nearest region of a big cloud provider to `wrangler.toml`, then deploy again. For Singapore:
+
+```toml
+[placement]
+region = "aws:ap-southeast-1"
+```
+
 Don't run the seed against your deployed database. It's demo data.
 
 ## Google Calendar and Google Meet
