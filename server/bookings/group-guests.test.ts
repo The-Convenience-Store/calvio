@@ -165,3 +165,76 @@ test("Outlook is told to hide when asked, and nothing otherwise", async () => {
   assert.deepEqual(sent.map((s) => s.hideAttendees), [true, true, undefined, undefined]);
   assert.equal("hideAttendees" in sent[2] || "hideAttendees" in sent[3], false);
 });
+
+// What guests are told, only when it's true.
+const SEEN = "Other guests can see your name and email.";
+const POLL_SEEN = "Once it&#39;s booked, other guests can see your name and email.";
+const apple = (w: Awaited<ReturnType<typeof world>>) => {
+  w.raw.exec("DELETE FROM calendar_connections");
+  w.insert("caldav_connections", { user_id: "ava", server_url: "https://dav.test/", username: "ava", password_enc: "x", calendars: "[]", busy_urls: "[]", write_url: "https://dav.test/cal/", created_at: 0 });
+};
+const none = (w: Awaited<ReturnType<typeof world>>) => w.raw.exec("DELETE FROM calendar_connections");
+const outlook = (w: Awaited<ReturnType<typeof world>>) => {
+  w.raw.exec("DELETE FROM calendar_connections");
+  w.insert("outlook_connections", { user_id: "ava", account_email: "ava@example.com", refresh_token_enc: "x", write_id: "cal", created_at: 0 });
+};
+const text = async (w: Awaited<ReturnType<typeof world>>, path: string) => {
+  const res = await w.req(path);
+  assert.equal(res.status, 200, path + " " + (await res.clone().text()).replace(/<style[\s\S]*?<\/style>|<[^>]+>|\s+/g, " ").slice(-300));
+  return (await res.text()).replaceAll("&#39;", "'");
+};
+
+for (const [name, seats, hidden, calendar, shown] of [
+  ["a group on Google", 3, false, null, true],
+  ["a group on Outlook", 3, false, outlook, true],
+  ["a hidden group", 3, true, null, false],
+  ["one guest per time", 1, false, null, false],
+  ["a group on an Apple calendar", 3, false, apple, false],
+  ["a group with no calendar", 3, false, none, false],
+] as const) {
+  test(`the booking page ${shown ? "says" : "says nothing about"} who is seen: ${name}`, async () => {
+    const w = await world();
+    await w.call(w.u, "create_event_type", { slug: "group", title: "Group", minutes: 60, seats, hide_guests: hidden });
+    calendar?.(w);
+    const page = await text(w, "/ava/group");
+    assert.equal(page.includes(SEEN), shown);
+    if (shown) assert.ok(page.indexOf(SEEN) < page.indexOf('id="bookBtn"'), "above the Book button");
+  });
+}
+
+for (const [name, pollHides, typeHides, calendar, shown] of [
+  ["shown", false, false, null, true],
+  ["the poll hides", true, false, null, false],
+  ["the type hides", false, true, null, false],
+  ["no calendar", false, false, none, false],
+] as const) {
+  test(`the poll page ${shown ? "says" : "says nothing about"} who is seen: ${name}`, async () => {
+    const w = await world(), et = await w.type(typeHides);
+    const poll = await w.call(w.u, "create_poll", { event_type_id: et.id, hide_guests: pollHides, times: [w.start, new Date(Date.parse(w.start) + DAY).toISOString()] });
+    calendar?.(w);
+    const page = await text(w, new URL(poll.url, "https://book.test").pathname);
+    assert.equal(page.includes(POLL_SEEN.replace("&#39;", "'")), shown);
+    if (shown) assert.ok(page.indexOf("Once it's booked") < page.indexOf('id="send"'), "before the answer is sent");
+  });
+}
+
+test("both sentences come in the guest's language", async () => {
+  const w = await world();
+  w.env.GUEST_LANGS = "es fr de pt";
+  const et = await w.type(false);
+  const poll = await w.call(w.u, "create_poll", { event_type_id: et.id, times: [w.start, new Date(Date.parse(w.start) + DAY).toISOString()] });
+  for (const [lang, booking, polled] of [
+    ["es", "Los demás invitados pueden ver tu nombre y tu correo.", "Cuando se reserve, los demás invitados podrán ver tu nombre y tu correo."],
+    ["fr", "Les autres invités peuvent voir votre nom et votre adresse e-mail.", "Une fois la réservation faite, les autres invités pourront voir votre nom et votre adresse e-mail."],
+    ["de", "Andere Gäste können Ihren Namen und Ihre E-Mail-Adresse sehen.", "Sobald gebucht ist, können andere Gäste Ihren Namen und Ihre E-Mail-Adresse sehen."],
+    ["pt", "Outros convidados podem ver seu nome e e-mail.", "Depois da reserva, outros convidados poderão ver seu nome e e-mail."],
+  ]) {
+    assert.ok((await text(w, "/ava/group?lang=" + lang)).includes(booking), lang);
+    assert.ok((await text(w, new URL(poll.url, "https://book.test").pathname + "?lang=" + lang)).includes(polled), lang);
+  }
+});
+
+test("the privacy page says a host can hide guests from each other", async () => {
+  const w = await world();
+  assert.ok((await text(w, "/privacy")).includes("When a meeting has more than one guest, they can see each other's name and email there, unless the host has hidden them."));
+});

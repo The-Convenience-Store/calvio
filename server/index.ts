@@ -29,7 +29,7 @@ import { EMBED_HEADERS, EMBED_JS, embedPage } from "./pages/embed.ts";
 import { HTML_HEADERS, esc } from "./pages/theme.ts";
 import { nextUrl } from "./bookings/after.ts";
 import { STATE_COOKIE, finishConnect, googleConfigured, startConnect } from "./calendar/google.ts";
-import { livePlaces, ownerCalendar, readyPlaces } from "./calendar/calendar.ts";
+import { guestsSee, livePlaces, ownerCalendar, readyPlaces } from "./calendar/calendar.ts";
 import type { Kind } from "./calendar/connections.ts";
 import { OUTLOOK_STATE, finishOutlook, outlookConfigured, startOutlook } from "./calendar/outlook.ts";
 import { zapierApi } from "./hooks/zapier.ts";
@@ -794,7 +794,8 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (found.link.used_at) return html(theirs(found.user, () => notFoundPage(say("This link has been used"), say("It was for one booking. Ask {name} for a new link if you need another time.", { name: found.user.name }), say("Link used"), found.user)), 410, noStore);
     if (await paused(env, found.user, found.et)) return html(theirs(found.user, () => pausedPage(found.user)), 404, noStore);
     const [ready, texts, et] = await Promise.all([readyPlaces(env, found.user), X.offered(env, found.user, found.et), livePlaces(env, found.user, found.et)]);
-    return html(theirs(found.user, () => bookingPage(found.user, withAdding(env, et), url.origin, shownLocation(et, found.user, ready), null, found.link.token, emailOn(env), turnstileKey(env), null, null, null, false, texts)), 200, { ...noStore, ...withTurnstile(HTML_HEADERS, Boolean(turnstileKey(env))) });
+    const seen = et.seats > 1 && await guestsSee(env, found.user, et);
+    return html(theirs(found.user, () => bookingPage(found.user, { ...withAdding(env, et), guests_seen: seen }, url.origin, shownLocation(et, found.user, ready), null, found.link.token, emailOn(env), turnstileKey(env), null, null, null, false, texts)), 200, { ...noStore, ...withTurnstile(HTML_HEADERS, Boolean(turnstileKey(env))) });
   }
 
   // A poll about times, and /poll/<token>/<private part> to change one answer.
@@ -874,7 +875,8 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (await paused(env, user, et)) return guestPage(theirs(user, () => pausedPage(user)), url, false, 404);
     const from = url.searchParams.has("r") ? await responseFor(env, user, et.id, url.searchParams.get("r")) : null;
     const [ready, texts, live] = await Promise.all([readyPlaces(env, user), X.offered(env, user, et), livePlaces(env, user, et)]);
-    const page = guestPage(theirs(user, () => bookingPage(user, withAdding(env, live), url.origin, shownLocation(live, user, ready), null, null, emailOn(env), turnstileKey(env), from && prefill(from, et.questions), null, offers(env, et), takesWaiting(env, et), texts)), url, Boolean(turnstileKey(env)));
+    const seen = live.seats > 1 && await guestsSee(env, user, live);
+    const page = guestPage(theirs(user, () => bookingPage(user, { ...withAdding(env, live), guests_seen: seen }, url.origin, shownLocation(live, user, ready), null, null, emailOn(env), turnstileKey(env), from && prefill(from, et.questions), null, offers(env, et), takesWaiting(env, et), texts)), url, Boolean(turnstileKey(env)));
     // It holds the visitor's own answers, so no copy is kept and no other site is told its address.
     if (from) { page.headers.set("Cache-Control", "no-store"); page.headers.set("Referrer-Policy", "no-referrer"); }
     return page;

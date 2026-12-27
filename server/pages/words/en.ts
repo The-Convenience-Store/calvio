@@ -155,6 +155,8 @@ export const SENTENCES = [
   "Email",
   "Save changes",
   "Send answers",
+  "Other guests can see your name and email.",
+  "Once it's booked, other guests can see your name and email.",
   "Only {name} sees who answered. Answers are deleted 30 days after the poll closes.",
   "Your changes are saved.",
   "Your answers are in. {name} will pick a time.",

@@ -388,6 +388,10 @@ export const DE = words({
     "Ihre Termine",
   "Add your details":
     "Ihre Angaben",
+  "Other guests can see your name and email.":
+    "Andere Gäste können Ihren Namen und Ihre E-Mail-Adresse sehen.",
+  "Once it's booked, other guests can see your name and email.":
+    "Sobald gebucht ist, können andere Gäste Ihren Namen und Ihre E-Mail-Adresse sehen.",
   "The invite and joining details go here.":
     "Hierhin schicken wir die Einladung und alle Details.",
   "Where do you want to meet?":

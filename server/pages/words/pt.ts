@@ -388,6 +388,10 @@ export const PT = words({
     "Suas datas",
   "Add your details":
     "Seus dados",
+  "Other guests can see your name and email.":
+    "Outros convidados podem ver seu nome e e-mail.",
+  "Once it's booked, other guests can see your name and email.":
+    "Depois da reserva, outros convidados poderão ver seu nome e e-mail.",
   "The invite and joining details go here.":
     "O convite e os detalhes vão para este e-mail.",
   "Where do you want to meet?":

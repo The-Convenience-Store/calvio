@@ -41,6 +41,13 @@ function targets(conns: Conn[], user: User, choice: EventType["write_calendar"],
   return [...all.filter(links), ...all.filter((t) => !links(t))];
 }
 
+/** Whether an invite shows guests to each other: only Google and Outlook invite them, and not when the type hides them. */
+export async function guestsSee(env: Env, user: User, et: EventType) {
+  if (et.hide_guests) return false;
+  const first = targets(await load(env, user.id), user, et.write_calendar, et.location?.kind)[0];
+  return first !== undefined && first.c.kind !== "caldav";
+}
+
 /** Busy times come from every connected account. New events go where targets() says. Moves and removals go to the account that holds the event. */
 export function ownerCalendar(env: Env): Calendar {
   const holder = async (user: User, eventId: string, connection?: string | null) => {

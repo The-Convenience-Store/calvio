@@ -1,7 +1,7 @@
 // Polls: the owner offers a few open times, a group says which work, and the owner books one. Times aren't held in the meantime.
 import { bookPoll, EMAIL, hashToken, need, oddName, newToken, openSlots, UserError, type Env, type EventType, type User } from "../bookings/booking.ts";
 import { refuseBlocked } from "../bookings/blocked.ts";
-import { livePlaces, ownerCalendar } from "../calendar/calendar.ts";
+import { guestsSee, livePlaces, ownerCalendar } from "../calendar/calendar.ts";
 import { placesOf } from "../events/lengths.ts";
 import { linkKey, notify } from "../mail/email.ts";
 import { needLive, needRoom } from "../plan/plan.ts";
@@ -184,6 +184,7 @@ export async function confirmPoll(env: Env, owner: User, a: { id?: unknown; opti
 export type PollView = { poll: Poll; user: User; et: EventType; options: (Option & { yes: number; maybe: number; no: number; free: boolean })[];
   /** Whether answers are being taken. */ open: boolean;
   /** Whether the owner's calendar could be checked. */ checked: boolean;
+  /** Whether the people booked will see each other on the invite. */ seen: boolean;
   /** The answer this private link belongs to. */ mine: { name: string; email: string; choices: Record<string, Choice> } | null };
 
 const TOKEN = /^[A-Za-z0-9_-]{20,64}$/;
@@ -207,7 +208,8 @@ export async function viewPoll(env: Env, token: string, edit?: string): Promise<
   if (!user || !et || (edit !== undefined && !mine)) return null;
   const open = answering(poll, options) && live(et);
   const free = open ? await freeTimes(env, user, et, options.map((o) => o.start_utc)) : new Set<number>();
-  return { poll, user, et, open, checked: free !== null, mine: mine && { name: mine.name, email: mine.email, choices: mine.choices },
+  const seen = open && !poll.hide_guests && await guestsSee(env, user, et);
+  return { poll, user, et, open, seen, checked: free !== null, mine: mine && { name: mine.name, email: mine.email, choices: mine.choices },
     options: tally(options, votes).map((o) => ({ ...o, free: free ? free.has(o.start_utc) : o.start_utc > Date.now() })) };
 }
 

@@ -338,6 +338,7 @@ ${brandStyle(user)}</head>
     </div>
     ${turnstile ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}"></div>` : ""}
     <p class="err" id="err" role="alert" hidden></p>
+    ${v.seen ? `<p class="small">${say("Once it's booked, other guests can see your name and email.")}</p>` : ""}
     <button class="btn btn-primary" type="submit" id="send">${mine ? say("Save changes") : say("Send answers")}</button>
     <p class="small">${say("Only {name} sees who answered. Answers are deleted 30 days after the poll closes.", { name: owner })}</p>
   </form>
@@ -790,6 +791,7 @@ ${brandStyle(user)}</head>
     <div id="qs" class="qs"></div>
     ${turnstile ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}"></div>` : ""}
     ${et.change_hours ? `<p class="hint">${until(et.change_hours)}</p>` : ""}
+    ${et.guests_seen ? `<p class="small">${say("Other guests can see your name and email.")}</p>` : ""}
     <p class="err" id="err" role="alert"></p>
     <div class="row">
       <button class="btn btn-primary" type="submit" id="bookBtn">${esc(bookLabel)}</button>
@@ -1380,7 +1382,7 @@ export function privacyPage(env: Env): string {
   <p>Owners can keep private notes about their meetings. Only they and the AI tools they connect can read them. Ask the owner if you want to see or delete them.</p>
   <h2>Calendars</h2>
   <p>If an owner connects a calendar (Google, Microsoft or another, such as Apple's), ${app} reads when they're busy, so guests only see open times, and adds each booking to it with the guest's name, email and answers, and the place or phone number.</p>
-  <p>Google and Microsoft calendars also invite the guest. When a meeting has more than one guest, they can see each other's name and email there.</p>
+  <p>Google and Microsoft calendars also invite the guest. When a meeting has more than one guest, they can see each other's name and email there, unless the host has hidden them.</p>
   <p>Other events aren't kept or shown.</p>
   <p>The sign-in or app password is stored encrypted and deleted when the owner disconnects, and disconnecting Google also tells Google to cut our access.</p>
   <p>${app}'s use and transfer of information received from Google APIs to any other app will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. We don't use Google data for ads, don't sell it, and don't use it to train AI models.</p>
