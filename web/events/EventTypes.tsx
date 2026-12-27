@@ -33,6 +33,7 @@ import { WaitlistDialog, type Waiting } from "../bookings/Waitlist";
 import { Field, QuestionList, fromDraft, toDraft, type Draft } from "./Questions";
 import { AFTER_SUMMARY, AfterBookingFields, fromAfterDraft, toAfterDraft } from "./AfterBooking";
 import { Switch } from "@/ui/switch";
+import { SeeEachOther } from "./SeeEachOther";
 import { LOCKS, LOCK_KEYS, type Lock } from "../../server/shared/locks";
 import { KINDS, PLACES, sentLocation, copyText, guestSite, dur, limitText, names, type EventType, type Location, type Profile, type Question } from "../format";
 
@@ -349,6 +350,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   const [waitlist, setWaitlist] = useState(!!et?.waitlist);
   const [seats, setSeats] = useState(et && et.seats > 1 ? String(et.seats) : "");
   const [guestsOff, setGuestsOff] = useState(!!et?.guests_off);
+  const [hideGuests, setHideGuests] = useState(!!et?.hide_guests);
   const [confirm, setConfirm] = useState(et?.confirm_hours ? String(et.confirm_hours) : "none");
   const [release, setRelease] = useState(et?.release_hours ? String(et.release_hours) : "none");
   // The guest needs at least two hours between the email that asks and the deadline.
@@ -357,6 +359,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   const [warned, setWarned] = useState(false);
   const [after, setAfter] = useState(() => toAfterDraft(et?.after_booking));
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [listed, setListed] = useState(false);
   const wasGoing = et?.write_calendar ? et.write_calendar.connection_id + " " + et.write_calendar.calendar_id : "default";
   const [goes, setGoes] = useState(wasGoing);
   const places = destinations(accounts, et);
@@ -371,7 +374,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   const moveLimit = canRepeat ? moves : null;
   const [saving, setSaving] = useState(false);
   // Location only counts once the owner picks one: new forms switch to Google Meet on their own.
-  const snapshot = JSON.stringify([title, slug, minutes, lengths, description, locTouched.current && [loc, spots], qs, limits, change, moves, approval, hidden, seats, guestsOff, confirm, frees, after, goes, hosting, locks, every, most, waitlist]);
+  const snapshot = JSON.stringify([title, slug, minutes, lengths, description, locTouched.current && [loc, spots], qs, limits, change, moves, approval, hidden, seats, guestsOff, hideGuests, confirm, frees, after, goes, hosting, locks, every, most, waitlist]);
   const start = useRef(snapshot);
   dirty.current = snapshot !== start.current;
 
@@ -384,6 +387,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
       if (st.meet_ready && !locTouched.current) setSpots([{ kind: "google_meet" }]);
       setTeams(st.can_connect.outlook ? st.teams_ready : null);
       setAccounts(st.calendars);
+      setListed(true);
     }, () => {});
     act<{ connected: boolean; needs_reconnect?: boolean; }>("zoom_status").then((st) => { setZoom(st.connected && !st.needs_reconnect); }, () => {});
   }, []);
@@ -405,7 +409,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
       min_notice: Number(limits.min_notice || 0) * Number(limits.notice_unit), max_days_ahead: Number(limits.max_days_ahead || 0), daily_cap: Number(limits.daily_cap || 0), week_cap: Number(limits.week_cap || 0), month_cap: Number(limits.month_cap || 0),
       change_hours: change === null ? null : Number(change),
       max_moves: moveLimit === null ? null : Number(moveLimit),
-      requires_approval: approval, hidden, ...(me.colleague_guests === "on" ? { guests_off: guestsOff } : {}), seats: Number(seats || 1), repeats: every.length && canRepeat ? { every, max: Number(most) } : null, after_booking: fromAfterDraft(after),
+      requires_approval: approval, hidden, ...(me.colleague_guests === "on" ? { guests_off: guestsOff } : {}), seats: Number(seats || 1), hide_guests: hideGuests, repeats: every.length && canRepeat ? { every, max: Number(most) } : null, after_booking: fromAfterDraft(after),
       // Only a new choice is sent, as it's checked with the calendar.
       ...(goes !== wasGoing ? { write_calendar: goes === "default" ? null : { connection_id: goes.split(" ")[0], calendar_id: goes.slice(goes.indexOf(" ") + 1) } } : {}),
       ...(!team && (me.emails === "on" || !waitlist) ? { waitlist: waitlist && !(+seats > 1) } : {}),
@@ -621,6 +625,8 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
         <Section title="Who can book" summary={[+seats > 1 && "Up to " + seats + " guests", hidden && "Hidden", approval && (team ? "the host approves each booking" : "you approve each booking")].filter(Boolean).join(", ") || "Anyone with the link"} open={hidden || approval || +seats > 1}>
           {(!team || each) && <Fixed on={fixed("seats")}><NumField id="seats" label="Guests per time" hint="For workshops and classes. Leave empty for one guest. Guests share one calendar event and meeting." max={100} value={seats} onChange={(e) => setSeats(e.target.value)}
             disabled={own && !(+seats > 1) && (spots.length > 1 || lengths.length > 1)} /></Fixed>}
+          {/* A team's hosts have their own calendars, which this page doesn't know, so they get the switch. */}
+          {+seats > 1 && (team || listed) && <SeeEachOther invites={!!team || ["google", "outlook"].includes((goes === "default" ? first : picked)?.provider ?? "")} hide={hideGuests} onChange={setHideGuests} />}
           {me.colleague_guests === "on" && <Fixed on={fixed("limits")}><div className="flex items-start justify-between gap-4">
             <div className="grid gap-1">
               <Label htmlFor="guests_off">Guests can add others</Label>

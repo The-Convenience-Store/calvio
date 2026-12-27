@@ -23,6 +23,8 @@ export type EventType = {
   paused?: true;
   /** Guests can book it every so many weeks, up to max in one go. Null: one at a time. */
   repeats: { every: number[]; max: number } | null;
+  /** True when a group's guests are kept off one another's invite. */
+  hide_guests?: boolean;
   /** 1 when guests can ask to hear if a time opens up. */
   waitlist?: number;
   buffer_before: number; buffer_after: number; min_notice: number; max_days_ahead: number; daily_cap: number; week_cap: number; month_cap: number; /** Guests can cancel or move until this many hours before. Null: any time. */ change_hours: number | null; /** How often a guest can move one booking. Null: any number of times. */ max_moves?: number | null; requires_approval: number; hidden: number; seats: number; /** 1 when guests can't add colleagues to a booking. */ guests_off?: number;
