@@ -34,14 +34,23 @@ pub fn local_day(z: &impl Zone, ms: i64) -> i64 {
 
 /// The day, the week from Monday and the calendar month of the zone that `start` falls in, each as (from, to), end exclusive.
 pub fn periods(z: &impl Zone, start: i64) -> [(i64, i64); 3] {
-    let day = local_day(z, start);
+    wall_periods(local_day(z, start)).map(|p| utc_period(z, p))
+}
+
+/// The same three on the zone's own calendar, for a date given as UTC midnight.
+fn wall_periods(day: i64) -> [(i64, i64); 3] {
     let n = day.div_euclid(DAY);
     // Day 0 was a Thursday.
     let monday = day - (n + 3).rem_euclid(7) * DAY;
     let (y, m, _) = ics::civil_from_days(n);
     let (next_y, next_m) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
     let month = |y, m| ics::days_from_civil(y, m, 1) * DAY;
-    [(day, day + DAY), (monday, monday + 7 * DAY), (month(y, m), month(next_y, next_m))].map(|(from, to)| (zoned_to_utc(z, from), zoned_to_utc(z, to)))
+    [(day, day + DAY), (monday, monday + 7 * DAY), (month(y, m), month(next_y, next_m))]
+}
+
+/// Asks for the zone's offset several times, which crosses to the host, so only the periods needed are worked out.
+fn utc_period(z: &impl Zone, (from, to): (i64, i64)) -> (i64, i64) {
+    (zoned_to_utc(z, from), zoned_to_utc(z, to))
 }
 
 /// What the week and month caps leave of a list of open times.
@@ -68,17 +77,22 @@ pub struct RoomAsk {
 /// Takes the times in a full week or month off the list, and says which of them between `from` and `to` are full.
 pub fn in_room(z: &impl Zone, a: &RoomAsk) -> Room {
     let within = |s: i64, p: (i64, i64)| s >= p.0 && s < p.1;
-    let shut = |i: usize, p: (i64, i64)| a.caps[i] > 0 && i64::try_from(a.taken.iter().filter(|&&s| within(s, p)).count()).unwrap_or(i64::MAX) >= a.caps[i];
+    let shut = |i: usize, p: (i64, i64)| i64::try_from(a.taken.iter().filter(|&&s| within(s, p)).count()).unwrap_or(i64::MAX) >= a.caps[i];
     // A time already booked stays: a group session with places left takes more guests without taking more of the cap.
-    let open: Vec<i64> = a.open.iter().copied().filter(|&s| a.taken.contains(&s) || !(0..2).any(|i| shut(i, periods(z, s)[i + 1]))).collect();
+    // The week and month of a start, each only when it has a cap.
+    let bounds = |s: i64| {
+        let wall = wall_periods(local_day(z, s));
+        [0, 1].map(|i| (a.caps[i] > 0).then(|| utc_period(z, wall[i + 1])))
+    };
+    let open: Vec<i64> = a.open.iter().copied().filter(|&s| a.taken.contains(&s) || !bounds(s).into_iter().enumerate().any(|(i, p)| p.is_some_and(|p| shut(i, p)))).collect();
+    let booked: Vec<_> = a.taken.iter().map(|&s| bounds(s)).collect();
     // Only one with a booking in it can be full. A group session with places left still takes guests, so its week isn't
     // called full, and one outside the dates asked may still have places, so then nothing is said.
     let joinable = |p| a.seats > 1 && a.taken.iter().any(|&s| within(s, p) && (s >= a.to || (s < a.from && s > a.now)));
     let full = |i: usize| {
-        let mut days: Vec<i64> = a
-            .taken
+        let mut days: Vec<i64> = booked
             .iter()
-            .map(|&s| periods(z, s)[i + 1])
+            .filter_map(|b| b[i])
             .filter(|&p| p.0 < a.to && p.1 > a.from && shut(i, p) && !joinable(p) && !open.iter().any(|&s| within(s, p)))
             .map(|p| local_day(z, p.0))
             .collect();

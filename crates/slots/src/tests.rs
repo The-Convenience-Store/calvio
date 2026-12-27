@@ -134,6 +134,21 @@ fn a_full_week_or_month_takes_its_times_off_and_is_named() {
 }
 
 #[test]
+fn a_room_ask_reads_the_zone_once_per_start_and_only_for_the_caps_set() {
+    struct Counted(std::cell::Cell<usize>);
+    impl Zone for Counted {
+        fn offset(&self, _: i64) -> i64 {
+            self.0.set(self.0.get() + 1);
+            0
+        }
+    }
+    let z = Counted(std::cell::Cell::new(0));
+    in_room(&z, &RoomAsk { caps: [1, 0], seats: 1, from: MON, to: MON + 14 * DAY, now: 0, open: vec![at(10, 0), at(9, 0) + 7 * DAY], taken: vec![at(9, 0)] });
+    // Three starts, each a date and the two ends of one week, then the name of the one full week.
+    assert_eq!(z.0.get(), 3 * (1 + 2 * 3) + 1);
+}
+
+#[test]
 fn notice_and_days_ahead() {
     let l = Limits { min_notice: 60, max_days_ahead: 1, ..Limits::default() };
     assert_eq!(limit_broken(&Fixed(0), MON + 30 * MIN, MON, &l), Some(Broken::Notice));
