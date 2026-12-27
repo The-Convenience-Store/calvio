@@ -3130,18 +3130,39 @@ test("Platform: a delete another app holds back says why, or where to read why",
   assert.deepEqual(await answered({ status: "not_yet" }), [409, `Nothing was deleted. One of your apps needs something from you first. ${ACCOUNT}/account/delete says which.`]);
 });
 
+const allowing = (trialAvailable?: unknown) => () => Response.json({ plan: null, limits: {}, upgrade_url: null, trialAvailable });
+
 test("a hosted sign-in asks Platform to start the trial, and a Platform that can't still signs in", async () => {
+  entitlement = allowing(true);
   const { back } = await signIn();
   assert.equal(back.status, 200);
   assert.deepEqual(env.PLATFORM.trials, ["u_acc_1"]);
-  // Again each time: Platform gives one trial per person, and this way a failed first ask is made good.
+  // A trial still to be had is asked for again, so a failed first ask is made good.
   env.PLATFORM.startTrial = async () => { throw new Error("down"); };
   const real = console.error;
   console.error = () => {};
   try { assert.equal((await signIn()).back.status, 200); } finally { console.error = real; }
 });
 
+test("no trial is started for someone with a seat or a plan, or when Platform doesn't say one is available", async () => {
+  for (const said of [false, undefined, "true", 1]) {
+    entitlement = allowing(said);
+    assert.equal((await signIn()).back.status, 200);
+    assert.deepEqual(env.PLATFORM.trials, [], String(said));
+  }
+});
+
+test("an assistant connected before the first sign-in starts the trial, once, for a new owner", async () => {
+  entitlement = allowing(true);
+  env.PLATFORM.user = async () => ({ id: "u_acc_1", email: "sam@example.com", name: "Sam", emailVerified: true });
+  assert.ok(await P.assistantOwner(env, "u_acc_1"));
+  assert.deepEqual(env.PLATFORM.trials, ["u_acc_1"]);
+  assert.ok(await P.assistantOwner(env, "u_acc_1"));
+  assert.deepEqual(env.PLATFORM.trials, ["u_acc_1"]);
+});
+
 test("the new plan shows at once after a sign-in starts the trial", async () => {
+  entitlement = allowing(true);
   await signIn();
   env.DB.raw.prepare("UPDATE users SET plan_at = ?, plan_json = ?").run(Date.now(), JSON.stringify({ name: null, limits: { event_types: 0 }, upgrade_url: null }));
   await signIn();

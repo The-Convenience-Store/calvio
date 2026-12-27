@@ -222,14 +222,24 @@ export async function finishLogin(req: Request, env: Env): Promise<{ user: User;
     env.DB.prepare("INSERT INTO identities (provider, subject, user_id, email, email_verified, created_at) VALUES ('account', ?, ?, ?, 1, ?) ON CONFLICT (provider, subject) DO UPDATE SET user_id = excluded.user_id, email = excluded.email")
       .bind(person.sub, user.id, person.email, Date.now()),
   ]);
-  // Asked at every sign-in: Platform gives one trial per person, so this also makes good an ask that failed.
+  await offerTrial(env, person.sub, user.id);
+  return { user, desktop, from: { sub: claims.sub, sid: claims.sid, iat: claims.iat, refresh: await seal(env, got.refresh_token) } };
+}
+
+/**
+ * Starts the free trial where Platform says there is one to give: someone with a team seat would use theirs up.
+ * Asked at every sign-in, so a failed ask is made good at the next one.
+ */
+export async function offerTrial(env: Env, sub: string, userId: string) {
   try {
-    await inTime(env.PLATFORM!.startTrial(person.sub), 5_000);
-    await env.DB.prepare("UPDATE users SET plan_at = 0 WHERE id = ?").bind(user.id).run();
+    await inTime((async () => {
+      if ((await env.PLATFORM!.allowance(sub)).trialAvailable !== true) return;
+      await env.PLATFORM!.startTrial(sub);
+      await env.DB.prepare("UPDATE users SET plan_at = 0 WHERE id = ?").bind(userId).run();
+    })(), 5_000);
   } catch (e) {
     console.error("trial start failed", e);
   }
-  return { user, desktop, from: { sub: claims.sub, sid: claims.sid, iat: claims.iat, refresh: await seal(env, got.refresh_token) } };
 }
 
 /**

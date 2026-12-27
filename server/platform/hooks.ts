@@ -1,7 +1,7 @@
 // What Platform calls on the hosted app. hosted.ts exposes these over service bindings.
 import type { Env, User } from "../bookings/booking.ts";
 import { UserError } from "../bookings/booking.ts";
-import { ownerFor } from "../auth/auth.ts";
+import { offerTrial, ownerFor } from "../auth/auth.ts";
 import { deleteAccount, exportData, mayDelete as checkDelete } from "../account/account.ts";
 import { personOf } from "./platform.ts";
 
@@ -76,6 +76,8 @@ export async function assistantOwner(env: Env, sub: string | null): Promise<User
   if (!owner) {
     const person = await personOf(env, sub);
     owner = person && await ownerFor(env, person);
+    // Connected before ever signing in here, so no sign-in has started their trial.
+    if (owner) await offerTrial(env, sub, owner.id);
   }
   return owner && { ...owner, token_name: "AI assistant" };
 }
