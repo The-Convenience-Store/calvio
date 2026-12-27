@@ -9,7 +9,7 @@ import { changesClosed, closedWords, movesUsed, movesWords } from "./cutoff.ts";
 import { checkLengths, firstPlace, keptByLengths, picked, placesOf, withOtherPlaces, type Length } from "../events/lengths.ts";
 import { datesInAll, hoursId, openElsewhere } from "../events/hours.ts";
 import { refuseBlocked } from "./blocked.ts";
-import { bookingNote, checkLocation, checkPlaces, PHONE, type BookedLocation, type Location } from "../events/location.ts";
+import { bookingNote, calendarWhere, checkLocation, checkPlaces, PHONE, type BookedLocation, type Location } from "../events/location.ts";
 import { manageToken } from "../mail/email.ts";
 import type { AfterBooking } from "./after.ts";
 import { LOCKS, type Lock } from "../shared/locks.ts";
@@ -205,7 +205,7 @@ export type Calendar = {
   /** Removes a booking's event whose id was never heard, where it can be worked out from the booking. */
   forgetEvent?(user: User, et: EventType, b: Booking): Promise<void>;
   /** Replaces a group event's guest list, when guests join or leave. */
-  setGuests?(user: User, eventId: string, guests: { name: string; email: string }[], quiet?: boolean, hide?: boolean): Promise<void>;
+  setGuests?(user: User, eventId: string, guests: { name: string; email: string }[], quiet?: boolean, hide?: boolean, shared?: Shared): Promise<void>;
   /** Makes each Zoom booking's own meeting. */
   zoom?: Meetings;
 };
@@ -992,13 +992,24 @@ export async function guestsHidden(db: D1Database, eventTypeId: string, start: n
   return (await db.prepare(`SELECT ${timeHidden()} AS hidden`).bind(eventTypeId, eventTypeId, start).first<{ hidden: number }>())!.hidden === 1;
 }
 
+/** What a shared event's entry says, the same for everyone on it. `where` is left out to keep the place as it is. */
+export type Shared = { title: string; notes: string; where?: string; teams: boolean };
+/** Null for an event type with one place: its entry is one guest's own. */
+export async function sharedText(db: D1Database, eventTypeId: string, location: string | null): Promise<Shared | undefined> {
+  const et = await db.prepare("SELECT title, description, seats FROM event_types WHERE id = ?").bind(eventTypeId).first<{ title: string; description: string | null; seats: number }>();
+  if (!et || et.seats <= 1) return;
+  const l = location ? (JSON.parse(location) as BookedLocation) : null, teams = l?.kind === "teams";
+  // A call the owner makes has the guest's own number as its place.
+  return { title: et.title, notes: et.description ?? "", teams, where: teams ? undefined : l?.kind === "phone" && l.caller === "owner" ? "" : calendarWhere(l) ?? "" };
+}
+
 /** Sets a shared event's guests to everyone still booked on it. */
 async function shareGuests(db: D1Database, cal: Calendar, user: User, eventId: string) {
   if (!cal.setGuests) return;
-  const on = (await db.prepare("SELECT id, event_type_id, start_utc, guest_name AS name, guest_email AS email FROM bookings WHERE calendar_event_id = ? AND user_id = ? AND status = 'confirmed' ORDER BY created_at")
-    .bind(eventId, user.id).all<{ id: string; event_type_id: string; start_utc: number; name: string; email: string }>()).results;
+  const on = (await db.prepare("SELECT id, event_type_id, start_utc, location, guest_name AS name, guest_email AS email FROM bookings WHERE calendar_event_id = ? AND user_id = ? AND status = 'confirmed' ORDER BY created_at")
+    .bind(eventId, user.id).all<{ id: string; event_type_id: string; start_utc: number; location: string | null; name: string; email: string }>()).results;
   const first = on[0], hide = first ? await guestsHidden(db, first.event_type_id, first.start_utc) : false;
-  try { await cal.setGuests(user, eventId, on.map(({ name, email }) => ({ name, email })), false, hide); } catch (e) {
+  try { await cal.setGuests(user, eventId, on.map(({ name, email }) => ({ name, email })), false, hide, first && await sharedText(db, first.event_type_id, first.location)); } catch (e) {
     // By booking: an event's id holds its calendar's, often someone's email address.
     console.error("calendar guests not updated", on[0]?.id, e);
     const one = await db.prepare("SELECT id FROM bookings WHERE calendar_event_id = ? AND user_id = ? AND status = 'confirmed' LIMIT 1").bind(eventId, user.id).first<{ id: string }>();

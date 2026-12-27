@@ -158,6 +158,17 @@ async function warnOwner(env: Env, mailId: string, bookingId: string) {
 const enc = new TextEncoder();
 export const linkKey = (env: Env) => env.LINK_KEY || env.OWNER_TOKEN;
 export const manageToken = (key: string, bookingId: string) => derive(key, "manage:" + bookingId);
+
+/** The last line of a calendar invitation: the guest's own link. Null where anyone but the guest and the host reads the entry, since whoever has the link can cancel. */
+export async function inviteLine(env: Env, user: User, et: EventType, b: Booking) {
+  if (et.seats > 1 || b.poll_id || b.mates?.length) return null;
+  const key = linkKey(env), home = env.origin ?? (env.APP_URL && new URL(env.APP_URL).origin);
+  if (!key || !home) return null;
+  const url = `${await guestSite(env, user.id, home)}/manage/${await manageToken(key, b.id)}`;
+  return inLang(b.guest_lang, () => et.requires_approval || movesUsed(b) ? say("Cancel at {url}", { url }) : say("Move or cancel at {url}", { url }));
+}
+/** For an entry a second guest is about to read: the first one's link stops working there. */
+export const dropInviteLink = (text: string) => text.replace(/\/manage\/[\w-]{32}/g, "/manage/");
 /** The link that takes someone off a waitlist. */
 export const waitToken = (key: string, entryId: string) => derive(key, "wait:" + entryId);
 async function derive(key: string, what: string) {

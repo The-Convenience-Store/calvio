@@ -1,5 +1,5 @@
 // One guest's details, found and deleted when they ask. Bookings stay without them, so counts still add up.
-import { cancelBooking, EMAIL, guestsHidden, need, UserError, type Booking, type Env, type User } from "../bookings/booking.ts";
+import { cancelBooking, EMAIL, guestsHidden, sharedText, need, UserError, type Booking, type Env, type User } from "../bookings/booking.ts";
 import { ownerCalendar } from "../calendar/calendar.ts";
 import { PREFIX as CALDAV } from "../calendar/caldav.ts";
 import { emailOn, notify } from "../mail/email.ts";
@@ -106,7 +106,7 @@ async function clearCopies(env: Env, owner: User, rows: Row[], who: string, keep
       else try {
         if (!on[where]) throw new Error("not connected");
         const others = await mates("calendar_event_id", ref);
-        if (others.length) await cal.setGuests?.(owner, ref, others, true, await guestsHidden(env.DB, b.event_type_id, b.start_utc));
+        if (others.length) await cal.setGuests?.(owner, ref, others, true, await guestsHidden(env.DB, b.event_type_id, b.start_utc), await sharedText(env.DB, b.event_type_id, String(b.location ?? "null")));
         else await cal.deleteEvent(owner, ref, past);
       } catch (e) {
         console.error("calendar copy not removed", b.id, e);

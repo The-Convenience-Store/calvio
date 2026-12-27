@@ -1,10 +1,11 @@
 // Outlook and Microsoft 365 calendars: OAuth connect, encrypted tokens, busy times, and events with the guest invited.
 // Like Google, the server brings its own Microsoft Entra app (MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET), so the open version is never crippled.
 import type { Booking, Env, EventType, Room, User } from "../bookings/booking.ts";
-import { UserError } from "../bookings/booking.ts";
+import { UserError, type Shared } from "../bookings/booking.ts";
 import { needBusy, pick, RECONNECT, refusal, Refused, remove, rows, save, type Account } from "./connections.ts";
 import { bookingNote, calendarWhere } from "../events/location.ts";
 import { open, seal } from "../shared/seal.ts";
+import { dropInviteLink, inviteLine } from "../mail/email.ts";
 import { zonedToUtc } from "../slots/slots.ts";
 
 const SCOPES = "openid email offline_access User.Read Calendars.ReadWrite";
@@ -187,11 +188,11 @@ export function busyOf(events: Ev[], ownerTz: string) {
 
 /* Events */
 
-const body = (user: User, et: EventType, b: Booking) => ({
+const body = (user: User, et: EventType, b: Booking, last: string | null) => ({
   // A group event is shared, so its title and notes aren't about one guest.
   subject: et.seats > 1 ? et.title : `${et.title} with ${b.guest_name}`,
   body: { contentType: "text", content: (et.seats > 1 ? [et.description] : [bookingNote(b.location ?? null, user.name, b.guest_name), et.description,
-    ...b.answers.map((x) => x.question + "\n" + x.answer)]).filter(Boolean).join("\n\n") },
+    ...b.answers.map((x) => x.question + "\n" + x.answer), last]).filter(Boolean).join("\n\n") },
   ...(calendarWhere(b.location ?? null) ? { location: { displayName: calendarWhere(b.location ?? null) } } : {}),
   start: { dateTime: new Date(b.start_utc).toISOString().slice(0, 19), timeZone: "UTC" },
   end: { dateTime: new Date(b.end_utc).toISOString().slice(0, 19), timeZone: "UTC" },
@@ -228,7 +229,7 @@ export function outlookAccount(env: Env, r: OutlookRow): Account {
       const res = await graph(env, await accessToken(env, r), `/me/calendars/${encodeURIComponent(calendar)}/events`, {
         method: "POST",
         // Microsoft adds one event per transactionId, so a retry can't make a second.
-        body: JSON.stringify({ ...body(user, et, b), ...(b.guests_hidden ? { hideAttendees: true } : {}), transactionId: b.id, ...(teams ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" } : {}) }),
+        body: JSON.stringify({ ...body(user, et, b, await inviteLine(env, user, et, b)), ...(b.guests_hidden ? { hideAttendees: true } : {}), transactionId: b.id, ...(teams ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" } : {}) }),
       });
       if (res.status === 404) throw new Refused("Outlook bookings calendar is gone");
       const ev = (await res.json()) as { id: string; start?: { dateTime: string }; onlineMeeting?: { joinUrl?: string } };
@@ -241,9 +242,18 @@ export function outlookAccount(env: Env, r: OutlookRow): Account {
       await graph(env, await accessToken(env, r), eventPath(ref), { method: "PATCH", body: JSON.stringify({
         start: { dateTime: new Date(startMs).toISOString().slice(0, 19), timeZone: "UTC" }, end: { dateTime: new Date(endMs).toISOString().slice(0, 19), timeZone: "UTC" } }) });
     },
-    async setGuests(_user, ref, guests, _quiet, hide) {
-      await graph(env, await accessToken(env, r), eventPath(ref), { method: "PATCH",
-        body: JSON.stringify({ attendees: guests.map((g) => ({ emailAddress: { address: g.email, name: g.name }, type: "required" })), ...(hide ? { hideAttendees: true } : {}) }) });
+    async setGuests(_user, ref, guests, _quiet, hide, shared?: Shared) {
+      const token = await accessToken(env, r);
+      // As Google. A Teams body also holds the join block, so it goes back as it came with only the link broken.
+      let text: object = shared ? { subject: shared.title, body: { contentType: "text", content: shared.notes }, ...(shared.where === undefined ? {} : { location: { displayName: shared.where } }) } : {};
+      if (shared?.teams) {
+        const res = await graph(env, token, eventPath(ref) + "?$select=body");
+        if (!res.ok) throw new Error("Outlook event not read: " + res.status);
+        const had = ((await res.json()) as { body: { contentType: string; content: string } }).body;
+        text = { subject: shared.title, body: { contentType: had.contentType, content: dropInviteLink(had.content) } };
+      }
+      await graph(env, token, eventPath(ref), { method: "PATCH",
+        body: JSON.stringify({ attendees: guests.map((g) => ({ emailAddress: { address: g.email, name: g.name }, type: "required" })), ...(hide ? { hideAttendees: true } : {}), ...text }) });
     },
     async deleteEvent(_user, ref) {
       await graph(env, await accessToken(env, r), eventPath(ref), { method: "DELETE" });

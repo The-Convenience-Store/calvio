@@ -1,10 +1,11 @@
 // Google Calendar: OAuth connect, encrypted tokens, free/busy and event create/delete.
 // The user brings their own Google OAuth client (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET), so the open version is never crippled.
 import type { Booking, Env, EventType, Room, User } from "../bookings/booking.ts";
-import { UserError } from "../bookings/booking.ts";
+import { UserError, type Shared } from "../bookings/booking.ts";
 import { needBusy, pick, RECONNECT, refusal, Refused, remove, rows, save, type Account } from "./connections.ts";
 import { bookingNote, calendarWhere } from "../events/location.ts";
 import { open, seal } from "../shared/seal.ts";
+import { inviteLine } from "../mail/email.ts";
 
 export { open, seal };
 
@@ -191,7 +192,7 @@ export function googleAccount(env: Env, r: GoogleRow): Account {
       const event = {
           // A group event is shared, so its title and notes aren't about one guest.
           summary: et.seats > 1 ? et.title : `${et.title} with ${b.guest_name}`,
-          description: (et.seats > 1 ? [et.description] : [bookingNote(b.location ?? null, user.name, b.guest_name), et.description, ...b.answers.map((x) => x.question + "\n" + x.answer)]).filter(Boolean).join("\n\n"),
+          description: (et.seats > 1 ? [et.description] : [bookingNote(b.location ?? null, user.name, b.guest_name), et.description, ...b.answers.map((x) => x.question + "\n" + x.answer), await inviteLine(env, user, et, b)]).filter(Boolean).join("\n\n"),
           location: calendarWhere(b.location ?? null),
           start: { dateTime: new Date(b.start_utc).toISOString() },
           end: { dateTime: new Date(b.end_utc).toISOString() },
@@ -214,10 +215,12 @@ export function googleAccount(env: Env, r: GoogleRow): Account {
         body: JSON.stringify({ start: { dateTime: new Date(startMs).toISOString() }, end: { dateTime: new Date(endMs).toISOString() } }),
       });
     },
-    async setGuests(_user: User, eventId: string, guests: { name: string; email: string }[], quiet = false, hide = false) {
+    async setGuests(_user: User, eventId: string, guests: { name: string; email: string }[], quiet = false, hide = false, shared?: Shared) {
+      // A shared entry is written whole each time: it may have been made for one guest alone, before the event took more.
+      const text = shared ? { summary: shared.title, description: shared.notes, ...(shared.where === undefined ? {} : { location: shared.where }) } : {};
       await api(env, r, `${eventPath(eventId)}?sendUpdates=${quiet ? "none" : "all"}`, {
         method: "PATCH",
-        body: JSON.stringify({ attendees: guests.map((g) => ({ email: g.email, displayName: g.name })), ...(hide ? { guestsCanSeeOtherGuests: false } : {}) }),
+        body: JSON.stringify({ attendees: guests.map((g) => ({ email: g.email, displayName: g.name })), ...(hide ? { guestsCanSeeOtherGuests: false } : {}), ...text }),
       });
     },
     async forgetEvent(b: Booking, calendar: string) {
