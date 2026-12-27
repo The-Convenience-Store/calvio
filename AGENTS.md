@@ -44,6 +44,6 @@ npm run typecheck && npm run check:unused && npm test && npm run build
 ## Pull requests
 
 - Features need an issue with the `accepted` label first. Small fixes to typos, docs or tests don't.
-- Open it against `staging`. One change each, with a test that fails without it, titled with what it achieves in plain words.
+- Open it against `main`. One change each, with a test that fails without it, titled with what it achieves in plain words.
 - Link the issue, and follow the pull request template. Say what you didn't check. Update the docs if behaviour changed.
 - You are responsible for every line, whatever wrote it. Send only code you have read, run and can explain.

@@ -27,7 +27,7 @@ git config core.hooksPath .githooks
 
 ## Pull requests
 
-- Open it against the `staging` branch. `main` only moves when we release.
+- Open it against `main`.
 - One change per pull request, with a test that fails without it.
 - Title it with what it achieves, in plain words. For example, "Free the held time when Zoom is down".
 - Link the issue (`Closes #123`). Start with one or two sentences on what changes and why it matters, then what you checked and what you didn't. Commands and measurements go under Details.

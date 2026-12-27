@@ -61,7 +61,7 @@
 
 Pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and [AGENTS.md](AGENTS.md) if you use a coding agent. Contributors sign the [CLA](CLA.md) on their first pull request. Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
-Nothing merges into `staging` without Aayush's own yes. Only Aayush merges `staging` into `main`. Agents never merge without that yes, and never push straight to either branch: open a pull request and ask Aayush.
+Nothing merges into `main` without Aayush's own yes. Agents never merge without that yes: open a pull request and ask Aayush.
 
 ## Licence
 
