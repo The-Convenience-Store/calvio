@@ -537,7 +537,7 @@ $("leave").onclick = async () => {
 </script>`);
 
 /** move: the guest's token and current start, when the page reschedules a booking instead of making one. once: a single-use link's token, which the page books through so the event type's own link stays private. */
-export function bookingPage(user: User, et: EventType, origin = "", where: string | null = null, move: { token: string; start: number } | null = null, once: string | null = null, mail = true, turnstile: string | null = null, from: ReturnType<typeof prefill> | null = null, hosts: string | null = null, repeats: Repeats | null = null, waitlist = false, /** Calling codes a text reminder can go to. Null: guests aren't asked. */ texts: string[] | null = null): string {
+export function bookingPage(user: User, et: EventType, origin = "", where: string | null = null, move: { token: string; start: number; inPerson: boolean } | null = null, once: string | null = null, mail = true, turnstile: string | null = null, from: ReturnType<typeof prefill> | null = null, hosts: string | null = null, repeats: Repeats | null = null, waitlist = false, /** Calling codes a text reminder can go to. Null: guests aren't asked. */ texts: string[] | null = null): string {
   // waitlist: a guest who finds no time can ask to hear when one opens up.
   // repeats: how guests can book the same time again and again.
   const most = move ? 0 : repeats?.max ?? 0, steps = most > 1 ? repeats!.every : [];

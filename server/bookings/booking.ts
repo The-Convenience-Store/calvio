@@ -1124,12 +1124,15 @@ export async function markComing(db: D1Database, id: string, userId: string, sta
 
 /** Moves a booking to a new open time of the same event type, under the same rules, in one statement. A guest who picks the time is coming to it; an owner's move asks again.
  * to: another host of a team's event type takes it over, with a meeting and calendar event of their own. */
-export async function rescheduleBooking(db: D1Database, cal: Calendar, user: User, id: string, startIn: string | number, by: "owner" | "guest" = "owner", to?: { user: User; room?: Room }) {
+export async function rescheduleBooking(db: D1Database, cal: Calendar, user: User, id: string, startIn: string | number, by: "owner" | "guest" = "owner", to?: { user: User; room?: Room }, timezone?: unknown) {
   const cur = await db.prepare("SELECT * FROM bookings WHERE id = ? AND user_id = ? AND status = 'confirmed' AND end_utc > ?").bind(id, user.id, Date.now()).first<Booking>();
   need(cur, "No open booking with that id");
   if (by === "guest") need(!changesClosed(cur), closedWords(cur, user), 409);
   const et = await db.prepare("SELECT * FROM event_types WHERE id = ?").bind(cur.event_type_id).first<EventType>();
   need(et && (et as unknown as { active: number }).active, "This event type was deleted, so its bookings can't be moved. Cancel and book again.");
+  // As at booking: an unknown one is left out, and the booking keeps what it had.
+  let guestTz: string | null = null;
+  try { if (timezone) guestTz = checkTimezone(timezone); } catch { /* keep the booking's */ }
   const e = { ...parsed(et), minutes: (cur.end_utc - cur.start_utc) / 60_000 };
   need(typeFor(e, cur).seats <= 1, "Group bookings can't be moved. Cancel this one and book another time.");
   const start = typeof startIn === "number" ? startIn : Date.parse(startIn);
@@ -1142,12 +1145,12 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
   // What's already made is the old host's, so a new one starts without it.
   const had = parsed(cur), { meeting_id: zoomId, join_url: _, ...place } = had.location ?? ({} as Partial<BookedLocation>);
   const row = await db.prepare(
-    `UPDATE bookings SET start_utc = ?, end_utc = ?, confirmed_for = ?, release_at = NULL, scheduled_at = ?, change_hours = CASE WHEN ? THEN change_hours END, ics_seq = ics_seq + 1, user_id = ?${to ? ", calendar_event_id = NULL, calendar_connection = NULL, location = ?, meet_url = ?" : ""} WHERE id = ? AND user_id = ? AND status = 'confirmed'
+    `UPDATE bookings SET start_utc = ?, end_utc = ?, guest_tz = COALESCE(?, guest_tz), confirmed_for = ?, release_at = NULL, scheduled_at = ?, change_hours = CASE WHEN ? THEN change_hours END, ics_seq = ics_seq + 1, user_id = ?${to ? ", calendar_event_id = NULL, calendar_connection = NULL, location = ?, meet_url = ?" : ""} WHERE id = ? AND user_id = ? AND status = 'confirmed'
        AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types t ON t.id = x.event_type_id WHERE ${TAKES("x")} AND x.id <> ? AND x.status IN ('confirmed', 'pending')
          AND x.start_utc - t.buffer_before * 60000 < ? AND x.end_utc + t.buffer_after * 60000 > ?)
        AND ${caps.sql}
        AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?) RETURNING *`,
-  ).bind(start, end, by === "guest" ? start : null, Date.now(), by === "guest" ? 1 : 0, host.id, ...(to ? [had.location ? JSON.stringify(place) : null, had.location?.kind === "link" ? had.location.url : null] : []), id, user.id, busy, busy, id, end + e.buffer_after * 60_000, start - e.buffer_before * 60_000,
+  ).bind(start, end, guestTz, by === "guest" ? start : null, Date.now(), by === "guest" ? 1 : 0, host.id, ...(to ? [had.location ? JSON.stringify(place) : null, had.location?.kind === "link" ? had.location.url : null] : []), id, user.id, busy, busy, id, end + e.buffer_after * 60_000, start - e.buffer_before * 60_000,
     ...caps.binds, to?.room?.max ?? null, host.id, monthStart(host.timezone), to?.room?.max ?? null).first<Booking>();
   need(row, "That time was just taken");
   await guestRoom(db, cur.guest_email, 1);

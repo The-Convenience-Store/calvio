@@ -728,7 +728,7 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
       if (!open || changesClosed(b) || b.status === "pending" || et.seats > 1 || et.requires_approval) return redirect("/manage/" + encodeURIComponent(token));
       const hosts = et.mode === "round_robin" ? await E.takers(env, user, b.id) : null;
       // The place they booked, which needn't be the type's first.
-      return html(inLang(voice, () => bookingPage(host, et, url.origin, locationLabel(b.location ?? null, host.name) ?? (b.meet_url ? "Google Meet" : null), { token, start: b.start_utc }, null, emailOn(env) || calendarInvites(b), null, null, hosts && E.whoHosts({ et, hosts }))), 200, noStore);
+      return html(inLang(voice, () => bookingPage(host, et, url.origin, locationLabel(b.location ?? null, host.name) ?? (b.meet_url ? "Google Meet" : null), { token, start: b.start_utc, inPerson: b.location?.kind === "in_person" }, null, emailOn(env) || calendarInvites(b), null, null, hosts && E.whoHosts({ et, hosts }))), 200, noStore);
     }
     if (api && !open) return err(409, { cancelled: "This booking was already cancelled", declined: "This request was declined" }[b.status] ?? "This meeting has already happened");
     // Saying you're coming still works.
@@ -745,8 +745,8 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
       return Response.json({ slots: slots.filter((s) => s !== b.start_utc), timezone: user.timezone });
     }
     if (api && action === "reschedule" && req.method === "POST") {
-      const body = (await req.json().catch(() => null)) as { start?: string | number } | null;
-      const { moved, from } = await E.moveBooking(env, user, b.id, body?.start ?? "", "guest");
+      const body = (await req.json().catch(() => null)) as { start?: string | number; timezone?: unknown } | null;
+      const { moved, from } = await E.moveBooking(env, user, b.id, body?.start ?? "", "guest", body?.timezone);
       await notify(env, "moved", b.id, { by: "guest", origin: env.origin, from });
       return Response.json(moved);
     }
