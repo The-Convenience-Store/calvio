@@ -1431,7 +1431,7 @@ export function privacyPage(env: Env): string {
   <p>If you join a waitlist, we keep your name, email, timezone, page language and the days you chose until you book, leave or those days pass.</p>
   <p>Owners can keep private notes about their meetings. Only they and the AI tools they connect can read them. Ask the owner if you want to see or delete them.</p>
   <h2>Calendars</h2>
-  <p>If an owner connects a calendar (Google, Microsoft or another, such as Apple's), ${app} reads when they're busy, so guests only see open times, and adds each booking to it with the guest's name, email and answers, and the place or phone number.</p>
+  <p>If an owner connects a calendar (Google, Microsoft or another, such as Apple's), ${app} reads when they're busy, so guests only see open times, and adds each booking to it with the guest's name, email and answers, the place or phone number, and a link to change the booking.</p>
   <p>Google and Microsoft calendars also invite the guest. When a meeting has more than one guest, they can see each other's name and email there, unless the host has hidden them.</p>
   <p>Other events aren't kept or shown.</p>
   <p>The sign-in or app password is stored encrypted and deleted when the owner disconnects, and disconnecting Google also tells Google to cut our access.</p>
