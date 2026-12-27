@@ -75,3 +75,9 @@ test("the page that moves a phone call knows it isn't a video call", async () =>
   const page = await (await w.req(new URL(w.reply.manage_url, "http://x").pathname + "/reschedule")).text();
   assert.match(page, /"inPerson":false,"online":false/);
 });
+
+test("the page that moves an in-person meeting has the address, as the booked page does", async () => {
+  const w = await book(PLACE);
+  const page = await (await w.req(new URL(w.reply.manage_url, "http://x").pathname + "/reschedule")).text();
+  assert.match(page, /"place":"12 Sample Street"/);
+});

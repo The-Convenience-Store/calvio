@@ -185,7 +185,7 @@ test("fast month clicks show only the newest month's times", async () => {
 });
 
 // Run the booking page script on a fake January 2027, with each slots reply answered by hand.
-function runBookingPage(type: Record<string, unknown> = et as unknown as Record<string, unknown>, move: { token: string; start: number; inPerson?: boolean; online?: boolean } | null = null) {
+function runBookingPage(type: Record<string, unknown> = et as unknown as Record<string, unknown>, move: { token: string; start: number; inPerson?: boolean; online?: boolean; place?: string } | null = null) {
   const html = bookingPage(user, type as never, "", null, move);
   const js = scripts(html).at(-1)!;
   class El {
@@ -767,4 +767,11 @@ test("several meetings in person date the card by the guest's clock, as the list
   // There it's already the 14th.
   window.done!([first, first + 7 * 864e5], { place: "12 Sample Street", online: false, zone: "Pacific/Kiritimati" });
   assert.equal($("dN").textContent, String(new Date(first).getDate()));
+});
+
+test("in person, the calendar buttons are marked to be lightly filled", () => {
+  const { $, window } = runBookingPage(), at = Date.parse("2027-01-13T11:00:00Z");
+  window.done!([at], { place: "12 Sample Street", online: false, zone: "UTC" });
+  assert.equal($("doneAdd").dataset.soft, "1");
+  assert.match(bookingPage(user, et), /#doneAdd\[data-soft="1"\] \.btn \{ background: var\(--accent\)/);
 });

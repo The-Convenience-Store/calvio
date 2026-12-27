@@ -546,7 +546,7 @@ $("leave").onclick = async () => {
 </script>`);
 
 /** move: the guest's token and current start, when the page reschedules a booking instead of making one. once: a single-use link's token, which the page books through so the event type's own link stays private. */
-export function bookingPage(user: User, et: EventType, origin = "", where: string | null = null, move: { token: string; start: number; inPerson: boolean; online: boolean } | null = null, once: string | null = null, mail = true, turnstile: string | null = null, from: ReturnType<typeof prefill> | null = null, hosts: string | null = null, repeats: Repeats | null = null, waitlist = false, /** Calling codes a text reminder can go to. Null: guests aren't asked. */ texts: string[] | null = null): string {
+export function bookingPage(user: User, et: EventType, origin = "", where: string | null = null, move: { token: string; start: number; inPerson: boolean; online: boolean; place: string | null } | null = null, once: string | null = null, mail = true, turnstile: string | null = null, from: ReturnType<typeof prefill> | null = null, hosts: string | null = null, repeats: Repeats | null = null, waitlist = false, /** Calling codes a text reminder can go to. Null: guests aren't asked. */ texts: string[] | null = null): string {
   // waitlist: a guest who finds no time can ask to hear when one opens up.
   // repeats: how guests can book the same time again and again.
   const most = move ? 0 : repeats?.max ?? 0, steps = most > 1 ? repeats!.every : [];
@@ -570,7 +570,7 @@ export function bookingPage(user: User, et: EventType, origin = "", where: strin
   const until = (n: number) => asks || et.seats > 1 ? n === 1 ? say("You can cancel until 1 hour before.") : say("You can cancel until {n} hours before.", { n })
     : n === 1 ? say("You can cancel or move until 1 hour before.") : say("You can cancel or move until {n} hours before.", { n });
   const bookLabel = asks ? say("Send request") : say("Book meeting");
-  const data = JSON.stringify({ handle: once ? "" : user.handle, slug: once ? "" : et.slug, once, minutes: et.minutes, host: user.name, title: et.title, hostZone: user.timezone, where: move ? where : null, questions: move ? [] : et.questions, hour12: ampm(user), askPhone, move, bookLabel, mail, most, group: et.seats > 1, from: from?.id, given: from?.answers, waitlist, asks, texts: move ? null : texts, guests: addGuests, place: spots.length ? spots[0].kind : et.location?.kind ?? "" }).replace(/</g, "\\u003c");
+  const data = JSON.stringify({ handle: once ? "" : user.handle, slug: once ? "" : et.slug, once, minutes: et.minutes, host: user.name, title: et.title, hostZone: user.timezone, questions: move ? [] : et.questions, hour12: ampm(user), askPhone, move, bookLabel, mail, most, group: et.seats > 1, from: from?.id, given: from?.answers, waitlist, asks, texts: move ? null : texts, guests: addGuests, place: spots.length ? spots[0].kind : et.location?.kind ?? "" }).replace(/</g, "\\u003c");
   return inWords(`<!doctype html>
 <html lang="en">
 <head>
@@ -694,6 +694,8 @@ ${OPT_CSS}  .qs textarea { resize: vertical; }
   .done .acts .btn { justify-content: center; }
   .done .adds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .done .adds .btn { justify-content: center; padding-inline: 8px; }
+  /* In person there is nothing to join, so these are the page's buttons. */
+  #doneAdd[data-soft="1"] .btn { background: var(--accent); color: var(--accent-foreground); border-color: transparent; }
   .done .date .n { font-size: var(--text-6xl); color: var(--primary); }
   .done .date .w, .done .date strong { font-size: var(--text-base); }
 
@@ -1184,6 +1186,7 @@ function finished(text, starts, card = {}) {
   $("doneWhat").textContent = cfg.title;
   $("doneTimes").replaceChildren(...doneTimes(starts, zone));
   $("donePlace").textContent = card.place || ""; $("donePlaceRow").hidden = !card.place; $("doneVideo").hidden = !card.online; $("donePin").hidden = card.online;
+  $("doneAdd").dataset.soft = card.zone ? "1" : "";
   $("doneWith").textContent = say("With {name}", { name: cfg.host });
   $("doneText").textContent = text; $("doneText").hidden = !text;
   document.querySelector(".book").classList.add("fin"); document.querySelector(".about").hidden = true; $("form").hidden = true; $("done").hidden = false;
@@ -1203,7 +1206,7 @@ $("form").onsubmit = async (e) => {
     btn.disabled = false; btn.textContent = say("Move booking");
     if (!r.ok) { $("err").textContent = body.error || say("The change did not go through. Try again."); return; }
     if (body.host) cfg.host = body.host;
-    finished(cfg.mail ? say("Your calendar invite moves too.") : "", undefined, { place: cfg.where, online: cfg.move.online, zone: cfg.move.inPerson ? cfg.hostZone : undefined });
+    finished(cfg.mail ? say("Your calendar invite moves too.") : "", undefined, { place: cfg.move.place, online: cfg.move.online, zone: cfg.move.inPerson ? cfg.hostZone : undefined });
     const a = document.createElement("a"); a.href = keep("/manage/" + cfg.move.token); a.className = "btn btn-primary"; a.textContent = say("Back to your booking");
     $("doneActs").replaceChildren(a);
     $("doneActs").before($("doneText"));
