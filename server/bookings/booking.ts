@@ -53,8 +53,6 @@ export type Env = {
   OPERATOR_NAME?: string; CONTACT_EMAIL?: string;
   /** Days to keep a routing form's answers from people who never booked. Unset: 180. */
   FORM_RETENTION_DAYS?: string;
-  /** "on" lets guests add colleagues. Off until the privacy words are approved. */
-  COLLEAGUE_GUESTS?: string;
   /** Cloudflare Turnstile on the public booking form. Both set turns it on. */
   TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string;
   /** Owners' own web addresses (domains.ts), through Cloudflare custom hostnames. All three set, with APP_URL, turns them on.

@@ -9,7 +9,7 @@ import { act } from "../api";
 import type { Profile } from "../format";
 
 type Meeting = { start: string; event_title: string; status: string; upcoming: boolean };
-type Found = { email: string; waitlists: number; bookings: number; upcoming: number; meetings: Meeting[]; emails: number; notes: number; poll_answers: number; form_answers: number; past_in_calendars: string[]; elsewhere: string[] };
+type Found = { email: string; waitlists: number; /** Bookings they were only added to as a colleague. */ added_to?: number; bookings: number; upcoming: number; meetings: Meeting[]; emails: number; notes: number; poll_answers: number; form_answers: number; past_in_calendars: string[]; elsewhere: string[] };
 type ByHand = { start: string; event_title: string; where: string };
 type Gone = { deleted: true; bookings: number; cancelled: number; poll_answers: number; form_answers: number; by_hand: ByHand[]; elsewhere: string[]; remaining: number };
 type Changed = Found & { deleted: false; status: string };
@@ -57,7 +57,7 @@ export function GuestData({ me, open, onClose }: { me: Profile; open: boolean; o
     setBusy(false);
   };
 
-  const nothing = found && !found.bookings && !found.poll_answers && !found.form_answers && !found.waitlists;
+  const nothing = found && !found.bookings && !found.poll_answers && !found.form_answers && !found.waitlists && !found.added_to;
   const coming = found?.meetings.filter((m) => m.upcoming).reverse() ?? [];
   const extras = found ? [found.emails && many(found.emails, "email"), found.notes && many(found.notes, "private note"), found.poll_answers && many(found.poll_answers, "poll answer"), found.form_answers && many(found.form_answers, "filled in form"), found.waitlists && (found.waitlists === 1 ? "their place on a waitlist" : "their places on waitlists")].filter(Boolean) as string[] : [];
 
@@ -68,7 +68,7 @@ export function GuestData({ me, open, onClose }: { me: Profile; open: boolean; o
           <>
             <DialogHeader>
               <DialogTitle>Guest deleted</DialogTitle>
-              <DialogDescription>{gone.bookings ? `${many(gone.bookings, "booking")} no longer ${gone.bookings === 1 ? "says" : "say"} who the guest was.` : gone.poll_answers ? "Their poll answers are gone." : gone.form_answers ? "Their form answers are gone." : "They're off your waitlists."}{gone.cancelled ? ` ${many(gone.cancelled, "upcoming meeting was", "upcoming meetings were")} cancelled.` : ""}</DialogDescription>
+              <DialogDescription>{gone.bookings ? `${many(gone.bookings, "booking")} no longer ${gone.bookings === 1 ? "says" : "say"} who the guest was.` : gone.poll_answers ? "Their poll answers are gone." : gone.form_answers ? "Their form answers are gone." : found?.waitlists ? "They're off your waitlists." : ""}{gone.cancelled ? ` ${many(gone.cancelled, "upcoming meeting was", "upcoming meetings were")} cancelled.` : ""}</DialogDescription>
             </DialogHeader>
             <div className="space-y-5">
               {gone.by_hand.length > 0 && <section className="space-y-2">

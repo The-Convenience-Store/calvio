@@ -1,12 +1,13 @@
 // The colleagues a guest adds to their booking.
 import { isBlocked } from "./blocked.ts";
 import { EMAIL, hashToken, need, overLimit, type Env, type EventType, type User } from "./booking.ts";
+import { emailOn } from "../mail/email.ts";
 import type { Location } from "../events/location.ts";
 
 const COLLEAGUES = 10, ADDED_PER_DAY = 5;
 
-/** Guests can add colleagues here at all. It stays off until the server says so. */
-export const colleaguesOn = (env: Env) => env.COLLEAGUE_GUESTS === "on";
+/** Guests can add colleagues here at all. Only where this server sends email, since that's how a colleague hears of it. */
+export const colleaguesOn = (env: Env) => emailOn(env);
 
 /** The event type for its booking page, with guests_off set whenever adding wouldn't work. With several places, the page leaves out phone calls itself. */
 export const withAdding = (env: Env, et: EventType): EventType =>

@@ -46,7 +46,7 @@ test("an address ending in a dot is refused, so it can't get round a block", asy
 });
 
 test("when everyone must be free, any host's block counts, for the guest and their colleagues", async () => {
-  const s = await team({ COLLEAGUE_GUESTS: "on" });
+  const s = await team({ RESEND_API_KEY: "re_test", EMAIL_FROM: "Booking <hi@example.com>" });
   await s.make({ mode: "collective" });
   await s.call(s.cy, "block_guest", { value: "robin@example.com", confirm: true });
   const [start] = await s.slots();

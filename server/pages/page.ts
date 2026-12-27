@@ -3,6 +3,7 @@ import { changesClosed } from "../bookings/cutoff.ts";
 import { picked } from "../events/lengths.ts";
 import { locationLabel, type Location } from "../events/location.ts";
 import { asksGuest, type Booking, type Env, type EventType, type Repeats, type User } from "../bookings/booking.ts";
+import { colleaguesOn } from "../bookings/colleagues.ts";
 import type { restOf, runOf } from "../bookings/series.ts";
 import { THEME, brandStyle, esc, icon, marks, tabIcon } from "./theme.ts";
 import { LANGS, ampm, dated, now, resay, say, scriptWords } from "./words.ts";
@@ -1343,7 +1344,8 @@ export function privacyPage(env: Env): string {
   <p>We also keep whether you said you're coming, the reason if it's cancelled, a mark if the owner says you missed it, copies of the emails we send you and whether they arrived.</p>
   <p>We use these to run the booking: its emails, the owner's calendar and video meeting, and the tools the owner connects.</p>
   <p>It's seen by the owner, anyone else hosting the meeting, team admins for that team's bookings, any AI assistant the owner connects and any service the owner sends bookings to.</p>
-  <p>The owner may send you their own emails about a booking, such as a follow-up.</p>
+  <p>The owner may send you their own emails about a booking, such as a follow-up.</p>${colleaguesOn(env) ? `
+  <p>A guest can add colleagues to a booking by email. We keep those addresses with the booking, only to email them about that meeting. The host sees them, and so do the host's team and any AI assistant they connect. To have yours removed, ask the host; the booking stays.</p>` : ""}
   <p>If you give a mobile number and tick the box for a text reminder, we keep the number, when you agreed and the words you agreed to. The number and the reminder go to Twilio, the owner's text provider, which sends it. Reply STOP to a text and no more are sent. We keep that you said stop, so it holds.</p>
   <p>When you answer a poll about times, we keep your name, email, timezone and answers for the owner to see. They're deleted 30 days after the poll closes.</p>
   <p>When you fill in an owner's form, we keep your answers for the owner to see. If you book from it, they're kept with the booking. If you don't, they're deleted after ${keepDays(env)} days.</p>

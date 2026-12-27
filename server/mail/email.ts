@@ -455,6 +455,8 @@ async function warnLimit(env: Env, user: User, bookingId: string, origin: string
 const MAX_TRIES = 30, MAX_REFUSED = 6, MAX_WAIT_MIN = 60;
 
 /** The last mails of a closed account or a deleted guest leave no copy behind. */
+/** A colleague's id ends in their address, which stays out of the log. */
+const logged = (id: string) => id.replace(/:with:.*/, ":with");
 const cleanUp = (env: Env, id: string) => env.DB.prepare("DELETE FROM emails WHERE id = ? AND status IN ('sent', 'failed') AND NOT EXISTS (SELECT 1 FROM bookings WHERE id = emails.booking_id AND erased_at IS NULL)").bind(id);
 
 /** Sends what's due. Rows are claimed first, so two runs at once never send the same email. */
@@ -500,11 +502,11 @@ export async function flush(env: Env, send: Sender = resend(env), limit = 20, st
       sent++;
       // It went out: a failed mark leaves the row claimed, never pending, and a later retry reuses the key so the provider drops it.
       await env.DB.batch([env.DB.prepare("UPDATE emails SET status = 'sent', sent_at = ?, error = NULL, provider_id = ? WHERE id = ?").bind(Date.now(), providerId ?? null, r.id), cleanUp(env, r.id)])
-        .catch((e) => console.error("email sent but not marked", r.id, e));
+        .catch((e) => console.error("email sent but not marked", logged(r.id), e));
       continue;
     } catch (e) {
       const tries = r.attempts + 1, over = tries >= (/Resend (400|422)/.test(String(e)) ? MAX_REFUSED : MAX_TRIES);
-      console.error("email not sent", r.id, "try", tries, e);
+      console.error("email not sent", logged(r.id), "try", tries, e);
       await env.DB.prepare("UPDATE emails SET status = ?, attempts = ?, next_at = ?, error = ? WHERE id = ?")
         .bind(over ? "failed" : "pending", tries, Date.now() + Math.min(2 ** tries, MAX_WAIT_MIN) * 60_000, String(e).slice(0, 300), r.id).run();
       if (over) await warnOwner(env, r.id, r.booking_id);
