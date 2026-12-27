@@ -16,6 +16,7 @@ import {
 } from "@/ui/alert-dialog";
 import { act } from "../api";
 import { NotReady, SETTINGS } from "../ui/self-host";
+import { GoogleCalendarLogo, OutlookLogo } from "../ui/calendar-logos";
 import { calendarName, calendarsOf, type Account, type Calendars as All } from "./use-setup";
 
 const KIND = {
@@ -66,7 +67,7 @@ export function Calendars() {
             <DropdownMenuContent align="end">
               {KINDS.filter((k) => all.can_connect[k]).map((k) => k === "caldav"
                 ? <DropdownMenuItem key={k} onSelect={newLogin}>{KIND[k].name}</DropdownMenuItem>
-                : <DropdownMenuItem key={k} asChild><a href={KIND[k].start}>{KIND[k].name}</a></DropdownMenuItem>)}
+                : <DropdownMenuItem key={k} asChild><a href={KIND[k].start}>{k === "google" ? <GoogleCalendarLogo /> : <OutlookLogo />}{KIND[k].name}</a></DropdownMenuItem>)}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -100,7 +101,7 @@ export function Calendars() {
                 </div>
                 <div className="flex flex-wrap gap-2 sm:shrink-0">
                   {c.needs_reconnect
-                    ? c.provider === "caldav" ? <Button onClick={() => setLogin({ server_url: c.server!, username: c.account ?? "" })}>Reconnect</Button> : <Button asChild><a href={k.start}>Reconnect</a></Button>
+                    ? c.provider === "caldav" ? <Button onClick={() => setLogin({ server_url: c.server!, username: c.account ?? "" })}>Reconnect</Button> : <Button asChild><a href={k.start}>{c.provider === "google" ? <GoogleCalendarLogo /> : <OutlookLogo />}Reconnect</a></Button>
                     : <>
                         {!c.gets_new_bookings && c.new_events_calendar && <Button variant="outline" onClick={() => makeDefault(c)} aria-label={`Make ${titleOf(c)} the default`}>Make default</Button>}
                         <Button variant="outline" onClick={() => setChoosing(c)} aria-label={`Choose calendars for ${titleOf(c)}`}>Choose calendars</Button>
