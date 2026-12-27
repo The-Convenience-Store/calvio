@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { Input } from "@/ui/input";
+import { LinkField } from "@/ui/LinkField";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/ui/sheet";
 import { Textarea } from "@/ui/textarea";
@@ -74,11 +75,8 @@ export function FormEditor({ form, events, me, dirty, onCancel, onDone }: { form
               onChange={(e) => { setTitle(e.target.value); if (!slugTouched.current) setSlug(slugOf(e.target.value)); }} />
           </Field>
           <Field label="Link" id="form-slug">
-            <div className="flex rounded-md border shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring">
-              <span className="flex max-w-[60%] items-center border-r bg-muted px-3 text-sm text-muted-foreground"><span className="truncate">{location.host}/{me.handle}/form/</span></span>
-              <input id="form-slug" required pattern="[a-z0-9][a-z0-9\-]{0,40}" title="Lowercase letters, digits and dashes" value={slug}
-                onChange={(e) => { slugTouched.current = true; setSlug(e.target.value); }} className="h-9 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none" />
-            </div>
+            <LinkField id="form-slug" prefix={location.host + "/" + me.handle + "/form/"} required pattern="[a-z0-9][a-z0-9\-]{0,40}" title="Lowercase letters, digits and dashes" value={slug}
+              onChange={(e) => { slugTouched.current = true; setSlug(e.target.value); }} />
           </Field>
         </div>
 

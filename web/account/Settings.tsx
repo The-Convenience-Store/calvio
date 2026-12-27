@@ -9,6 +9,7 @@ import { Button } from "@/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
 import { Checkbox } from "@/ui/checkbox";
 import { Input } from "@/ui/input";
+import { LinkField } from "@/ui/LinkField";
 import { Label } from "@/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
@@ -135,11 +136,8 @@ export function Settings({ me, onChange }: { me: Profile; onChange: (p: Profile)
         <CardContent className="grid gap-4">
           <div className="grid gap-2">
             <Label htmlFor="handle">Handle</Label>
-            <div className="flex rounded-md shadow-xs">
-              <span className="inline-flex items-center rounded-l-md border border-r-0 bg-muted px-3 text-sm text-muted-foreground">{location.host}/</span>
-              <Input id="handle" className="rounded-l-none" required minLength={3} maxLength={30} pattern="[a-z0-9][a-z0-9\-]{1,28}[a-z0-9]"
-                title="3 to 30 lowercase letters, digits or dashes" value={p.handle} onChange={(e) => set("handle")(e.target.value.toLowerCase())} aria-describedby="handle-hint" />
-            </div>
+            <LinkField id="handle" prefix={location.host + "/"} required minLength={3} maxLength={30} pattern="[a-z0-9][a-z0-9\-]{1,28}[a-z0-9]"
+              title="3 to 30 lowercase letters, digits or dashes" value={p.handle} onChange={(e) => set("handle")(e.target.value.toLowerCase())} aria-describedby="handle-hint" />
             <p id="handle-hint" className="text-xs text-muted-foreground">Your booking links start with this. Old links keep working if you change it.</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">

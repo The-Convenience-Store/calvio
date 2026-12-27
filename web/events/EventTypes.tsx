@@ -11,6 +11,7 @@ import { Checkbox } from "@/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/ui/dropdown-menu";
 import { Input } from "@/ui/input";
+import { LinkField } from "@/ui/LinkField";
 import { Label } from "@/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
@@ -451,12 +452,8 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
         </div>
 
         <Field label="Link" id="slug" hint={!each ? undefined : et ? "Used for people you add. Everyone who has it keeps their own link." : "Everyone gets it under their own address."}>
-          <div className="flex rounded-md border shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring">
-            <span className="flex items-center truncate border-r bg-muted px-3 text-sm text-muted-foreground">{location.host}{each ? "/…" : team ? (team.path ?? "/team/…") : "/" + me.handle}/</span>
-            <input id="slug" required pattern="[a-z0-9][a-z0-9\-]{0,40}" title="Lowercase letters, digits and dashes" value={slug}
-              onChange={(e) => { slugTouched.current = true; setSlug(e.target.value); }}
-              className="h-9 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none" />
-          </div>
+          <LinkField id="slug" prefix={location.host + (each ? "/…" : team ? (team.path ?? "/team/…") : "/" + me.handle) + "/"} required pattern="[a-z0-9][a-z0-9\-]{0,40}" title="Lowercase letters, digits and dashes" value={slug}
+            onChange={(e) => { slugTouched.current = true; setSlug(e.target.value); }} />
         </Field>
 
         {team && <HostPicker teamId={team.team_id} known={wasHosted?.hosts ?? []} isNew={!et} value={hosting} onChange={setHosting} />}

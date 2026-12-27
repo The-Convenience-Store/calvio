@@ -8,6 +8,7 @@ import { Toaster } from "@/ui/sonner";
 import { act, config } from "../api";
 import type { Profile } from "../format";
 import { HeroArt } from "../ui/HeroArt";
+import { LinkField } from "@/ui/LinkField";
 import { copy } from "../ui/copy";
 import { SetupSteps, useSetup } from "./Setup";
 
@@ -51,10 +52,7 @@ export function Welcome({ me, onDone }: { me: Profile; onDone: () => void }) {
             </div>
             <div className="grid gap-2">
               <Label htmlFor="handle">Your link</Label>
-              <div className="flex items-center rounded-md border border-input shadow-xs dark:bg-input/30 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring">
-                <span className="pl-3 text-sm text-muted-foreground">{location.host}/</span>
-                <Input id="handle" required value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} className="border-0 pl-0.5 shadow-none focus-visible:ring-0 dark:bg-transparent" />
-              </div>
+              <LinkField id="handle" prefix={location.host + "/"} required value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="welcome-tz">Timezone</Label>
