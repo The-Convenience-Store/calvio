@@ -168,6 +168,7 @@ Your AI can bring your event types and hours across from another booking tool, h
 | `sign_out_all_devices` | Signs you out on every browser and desktop app. Agent tokens keep working. **Asks first.** |
 | `quick_start` | First-run setup in one step. Confirms your link and timezone, opens Monday to Friday 9 to 5, and makes a 30 minute meeting. |
 | `finish_setup` | Ends first-run setup, with or without connecting Google Calendar. |
+| `getting_started` | The getting started list on Today and what is done on it. `hide` removes it. |
 | `mark_link_shared` | Notes that a link was copied to be sent. Guest pages stay out of search engines until then. |
 | `add_meeting_note` | Adds a private note to a booking: prep, an agenda, what was agreed. Only you see notes; guests never do. |
 | `list_meeting_notes` | Lists a booking's private notes. |

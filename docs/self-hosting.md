@@ -148,7 +148,7 @@ npm install
 npm run setup:cloud
 ```
 
-It signs you in to Cloudflare in the browser, makes the database and photo storage, generates the keys, deploys, and prints your address and setup code. Run it again any time to update the server. Then `npm run setup:google` gives the server your Google client (see [Google Calendar and Google Meet](#google-calendar-and-google-meet)). The dashboard's **Finish setup** list shows what's left.
+It signs you in to Cloudflare in the browser, makes the database and photo storage, generates the keys, deploys, and prints your address and setup code. Run it again any time to update the server. Then `npm run setup:google` gives the server your Google client (see [Google Calendar and Google Meet](#google-calendar-and-google-meet)). The **Getting started** list on Today and **Settings**, **Calendars** show what's left.
 
 The same, step by step:
 

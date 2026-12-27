@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Check, Copy, Video } from "lucide-react";
 import { Button } from "@/ui/button";
@@ -14,7 +14,7 @@ const who = (b: Booking) => (b.group && b.group.guests > 1 ? b.group.guests + " 
 const waitingOn = (l: Booking[]) => l.filter(waitsForYou);
 
 /** What the owner needs first: the next meeting, requests waiting for an answer, then what comes later. */
-export function Home({ me, onWaiting }: { me: Profile; onWaiting: (n: number) => void }) {
+export function Home({ me, onWaiting, started }: { me: Profile; onWaiting: (n: number) => void; started?: ReactNode }) {
   const [list, setList] = useState<Booking[] | null>(null);
   const [now, setNow] = useState(Date.now);
 
@@ -37,12 +37,14 @@ export function Home({ me, onWaiting }: { me: Profile; onWaiting: (n: number) =>
   const seen = new Set<string>(); // a group session is one row, however many guests share it
   const waiting = waitingOn(list), ahead = list.filter((x) => x.end_utc > now && (x.status === "confirmed" || x.status === "pending") && (!x.group || !seen.has(x.event_slug + x.start_utc) && !!seen.add(x.event_slug + x.start_utc)));
   const next = ahead.find((x) => x.status === "confirmed"), later = ahead.filter((x) => x !== next).slice(0, 6);
-  if (!ahead.length && !waiting.length) return <Quiet me={me} />;
+  if (!ahead.length && !waiting.length) // The same columns as with a meeting ahead, so the list keeps its width when the first booking arrives.
+  return started ? <div className="grid gap-x-10 lg:grid-cols-[minmax(0,1fr)_17rem]">{started}</div> : <Quiet me={me} />;
 
   return (
     <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
       <div className="grid content-start gap-8">
         {next && <Next b={next} now={now} time={time} day={day} tz={tz} />}
+        {started}
         {waiting.length > 0 && (
           <section aria-labelledby="waiting" className="grid gap-3">
             <h2 id="waiting" className="font-semibold">Needs you<span className="sr-only">, {waiting.length}</span></h2>

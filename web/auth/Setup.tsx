@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CalendarPlus, Check, Circle } from "lucide-react";
 import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialog";
+import { Dialog, DialogContent } from "@/ui/dialog";
 import type { Calendars } from "../calendar/use-setup";
 import { act, config, inDesktop } from "../api";
 import { CloudSteps, GoogleGuide } from "../ui/self-host";
@@ -25,8 +25,7 @@ export function useSetup(me: Profile | null) {
     reminders: inDesktop || !!me?.notify_minutes && typeof Notification !== "undefined" && Notification.permission === "granted",
   }));
   useEffect(() => { if (me) load(); }, [me?.notify_minutes]);
-  const left = state ? [!!config.local, !state.calendar.connected || !!state.calendar.needs_reconnect, !state.places, !state.reminders].filter(Boolean).length : 0;
-  return { state, left, reload: load };
+  return { state };
 }
 
 function Step({ done, title, children }: { done: boolean; title: string; children?: React.ReactNode }) {
@@ -68,32 +67,6 @@ export function SetupSteps({ state, onGo }: { state: State; onGo: (section: stri
       <Dialog open={guide} onOpenChange={setGuide}>
         <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
           <GoogleGuide />
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
-const SEEN = "setup-seen";
-
-/** "N steps left" next to the page title. Opens by itself once per browser, on the first visit with steps left. */
-export function SetupButton({ me }: { me: Profile }) {
-  const { state, left, reload } = useSetup(me);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (state && left && !localStorage.getItem(SEEN)) { localStorage.setItem(SEEN, "1"); setOpen(true); }
-  }, [state, left]);
-  if (!state || !left) return null;
-  return (
-    <>
-      <Button variant="outline" onClick={() => { reload(); setOpen(true); }}>Finish setup, {left} left</Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Finish setting up</DialogTitle>
-            <DialogDescription>A few things so bookings just work. You can come back here any time.</DialogDescription>
-          </DialogHeader>
-          <SetupSteps state={state} onGo={(section) => { location.hash = section; setOpen(false); }} />
         </DialogContent>
       </Dialog>
     </>
