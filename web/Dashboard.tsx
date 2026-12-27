@@ -11,7 +11,7 @@ import {
 import { Toaster } from "@/ui/sonner";
 import { act, config, inDesktop } from "./api";
 import { LoadFailed } from "./ui/ErrorBoundary";
-import { setGuestSite, waitsForYou, type Profile } from "./format";
+import { loadOwner, waitsForYou, type Profile } from "./format";
 import { Skeleton } from "@/ui/skeleton";
 import { SetupButton } from "./auth/Setup";
 import { dueReminders, groupKey, keepSent, sentKey, type Upcoming } from "./ui/reminders";
@@ -59,9 +59,7 @@ export function Dashboard() {
   const [waiting, setWaiting] = useState(0); // requests the owner hasn't answered
   const heading = useRef<HTMLHeadingElement>(null);
 
-  // Their own web address first, so the links made from the profile already use it.
-  const loadMe = () => { setFailed(false);
-    act<{ domain?: { status: string; url: string } | null }>("get_custom_domain").then((s) => setGuestSite(s.domain), () => {}).then(() => act<Profile>("get_profile")).then(setMe, () => setFailed(true)); };
+  const loadMe = () => { setFailed(false); loadOwner<Profile>(act).then(setMe, () => setFailed(true)); };
   useEffect(() => {
     // Move focus to the new section's heading so screen readers announce the change.
     const onHash = () => { setSection(current()); heading.current?.focus(); };
