@@ -98,7 +98,7 @@ export function ownerCalendar(env: Env): Calendar {
     },
     moveEvent: async (user, id, startMs, endMs) => { await (await holder(user, id))?.moveEvent(user, id, startMs, endMs); },
     deleteEvent: async (user, id, quiet, connection) => { await (await holder(user, id, connection))?.deleteEvent(user, id, quiet); },
-    // CalDAV events carry no guest list, so there's nothing to update there.
+    // CalDAV events carry no guest list: only a shared entry's words change there.
     setGuests: async (user, id, guests, quiet, hide, shared) => { await (await holder(user, id))?.setGuests?.(user, id, guests, quiet, hide, shared); },
   };
 }

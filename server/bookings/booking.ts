@@ -994,10 +994,12 @@ export async function guestsHidden(db: D1Database, eventTypeId: string, start: n
 
 /** What a shared event's entry says, the same for everyone on it. `where` is left out to keep the place as it is. */
 export type Shared = { title: string; notes: string; where?: string; teams: boolean };
-/** Null for an event type with one place: its entry is one guest's own. */
-export async function sharedText(db: D1Database, eventTypeId: string, location: string | null): Promise<Shared | undefined> {
-  const et = await db.prepare("SELECT title, description, seats FROM event_types WHERE id = ?").bind(eventTypeId).first<{ title: string; description: string | null; seats: number }>();
-  if (!et || et.seats <= 1) return;
+/** Null for one guest's own entry. Once others have been on it, the shared words are written, however many places the type has now. */
+export async function sharedText(db: D1Database, user: User, eventId: string, eventTypeId: string, location: string | null): Promise<Shared | undefined> {
+  const et = await db.prepare(`SELECT title, description, seats,
+    (SELECT COUNT(*) FROM bookings WHERE user_id = ? AND calendar_event_id = ?) AS on_it FROM event_types WHERE id = ?`)
+    .bind(user.id, eventId, eventTypeId).first<{ title: string; description: string | null; seats: number; on_it: number }>();
+  if (!et || (et.seats <= 1 && et.on_it <= 1)) return;
   const l = location ? (JSON.parse(location) as BookedLocation) : null, teams = l?.kind === "teams";
   return { title: et.title, notes: et.description ?? "", teams, where: teams ? undefined : sharedWhere(l) ?? "" };
 }
@@ -1008,7 +1010,7 @@ async function shareGuests(db: D1Database, cal: Calendar, user: User, eventId: s
   const on = (await db.prepare("SELECT id, event_type_id, start_utc, location, guest_name AS name, guest_email AS email FROM bookings WHERE calendar_event_id = ? AND user_id = ? AND status = 'confirmed' ORDER BY created_at")
     .bind(eventId, user.id).all<{ id: string; event_type_id: string; start_utc: number; location: string | null; name: string; email: string }>()).results;
   const first = on[0], hide = first ? await guestsHidden(db, first.event_type_id, first.start_utc) : false;
-  try { await cal.setGuests(user, eventId, on.map(({ name, email }) => ({ name, email })), false, hide, first && await sharedText(db, first.event_type_id, first.location)); } catch (e) {
+  try { await cal.setGuests(user, eventId, on.map(({ name, email }) => ({ name, email })), false, hide, first && await sharedText(db, user, eventId, first.event_type_id, first.location)); } catch (e) {
     // By booking: an event's id holds its calendar's, often someone's email address.
     console.error("calendar guests not updated", on[0]?.id, e);
     const one = await db.prepare("SELECT id FROM bookings WHERE calendar_event_id = ? AND user_id = ? AND status = 'confirmed' LIMIT 1").bind(eventId, user.id).first<{ id: string }>();

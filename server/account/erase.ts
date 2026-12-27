@@ -106,7 +106,7 @@ async function clearCopies(env: Env, owner: User, rows: Row[], who: string, keep
       else try {
         if (!on[where]) throw new Error("not connected");
         const others = await mates("calendar_event_id", ref);
-        if (others.length) await cal.setGuests?.(owner, ref, others, true, await guestsHidden(env.DB, b.event_type_id, b.start_utc), await sharedText(env.DB, b.event_type_id, String(b.location ?? "null")));
+        if (others.length) await cal.setGuests?.(owner, ref, others, true, await guestsHidden(env.DB, b.event_type_id, b.start_utc), await sharedText(env.DB, owner, ref, b.event_type_id, String(b.location ?? "null")));
         else await cal.deleteEvent(owner, ref, past);
       } catch (e) {
         console.error("calendar copy not removed", b.id, e);
