@@ -20,8 +20,8 @@ export const platformFake = (account: string, user: (id: string) => object | nul
   async allowance(sub: string) {
     const res = await fetch(account + "/entitlements", { method: "POST", body: new URLSearchParams({ sub }) });
     if (!res.ok) throw new Error(`Platform answered ${res.status}`);
-    const got = (await res.json()) as { plan: { name: string } | null; limits: Record<string, number>; trialAvailable?: unknown };
-    return { plan: got.plan?.name.toLowerCase() ?? "none", limits: this.whole ? { ...WHOLE, ...got.limits } : got.limits, trialAvailable: got.trialAvailable };
+    const got = (await res.json()) as { plan: { name: string } | null; limits: Record<string, number>; trialAvailable?: unknown; status?: string; period?: { start: string; end: string } };
+    return { status: got.status, period: got.period, plan: got.plan?.name.toLowerCase() ?? "none", limits: this.whole ? { ...WHOLE, ...got.limits } : got.limits, trialAvailable: got.trialAvailable };
   },
   user: async (id: string) => user(id),
   asked: [] as string[],

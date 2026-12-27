@@ -3184,3 +3184,15 @@ test("the plan report links to managing the plan and the team's seats", async ()
   const report = ((await (await b.call("POST", "/api/action", { json: { tool: "get_plan", args: {} }, origin: ORIGIN })).json()) as any).result;
   assert.deepEqual([report.manage_url, report.team_url], [ACCOUNT + "/billing/portal?app=booking", ACCOUNT + "/account/team?app=booking"]);
 });
+
+test("get_plan says a plan is on trial and when it ends, and copes with an answer kept before that", async () => {
+  const end = "2027-01-09T18:30:00.000Z";
+  entitlement = () => Response.json({ plan: { name: "Medium" }, limits: {}, status: "trialing", period: { start: "2026-12-26T18:30:00.000Z", end } });
+  const o = await busyOwner("u_plan_trial", "Tia");
+  env.DB.raw.prepare("UPDATE users SET plan_at = 0 WHERE id = ?").run(o.id);
+  const report = (await o.act("get_plan")).result;
+  assert.deepEqual([report.status, report.period_end], ["trialing", end]);
+  env.DB.raw.prepare("UPDATE users SET plan_json = ?, plan_at = ? WHERE id = ?").run(JSON.stringify({ name: "Medium", limits: {}, upgrade_url: null }), Date.now(), o.id);
+  const old = (await o.act("get_plan")).result;
+  assert.deepEqual([old.plan, old.status, old.period_end], ["Medium", undefined, undefined]);
+});

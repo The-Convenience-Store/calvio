@@ -290,7 +290,7 @@ export const tools: Tool[] = [
     },
   },
   {
-    name: "get_plan", description: "Get the owner's plan on this server, what it allows, how much of each limit they use, where to upgrade, and a warning when this month's bookings are nearly or all used. paused counts the event types over the limit, which take no new bookings until the plan allows more. refresh: true asks again now, for just after the plan changed. Self-hosted servers have no plans or limits.",
+    name: "get_plan", description: "Get the owner's plan on this server, what it allows, how much of each limit they use, where to upgrade, and a warning when this month's bookings are nearly or all used. status 'trialing' means a free trial, which ends at period_end. paused counts the event types over the limit, which take no new bookings until the plan allows more. refresh: true asks again now, for just after the plan changed. Self-hosted servers have no plans or limits.",
     inputSchema: { type: "object", properties: { refresh: { type: "boolean" } } },
     run: (env, o, a) => planReport(env, o, a.refresh === true),
   },
