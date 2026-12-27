@@ -9,6 +9,7 @@ import { esc } from "../pages/theme.ts";
 import { ampm, dated, inLang, isLang, now, say, withLang } from "../pages/words.ts";
 import { PREFIX as OUTLOOK } from "../calendar/outlook.ts";
 import { queueHooks } from "../hooks/webhooks.ts";
+import { movesUsed } from "../bookings/cutoff.ts";
 
 export type Mail = {
   to: string; subject: string; text: string; html: string; replyTo?: string;
@@ -220,8 +221,8 @@ function mailsIn(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" | "with" 
   const guestTz = b.guest_tz || user.timezone;
   const answers = b.answers.length ? [{ heading: say("Answers"), lines: b.answers.flatMap((a) => [a.question, "  " + a.answer]) }] : [];
   const site = c.site ?? origin, manageUrl = site + "/manage/" + MANAGE;
-  // Guests can't move these themselves: the owner approves each time, or others share it.
-  const fixed = Boolean(et.requires_approval) || et.seats > 1;
+  // Guests can't move these themselves: the owner approves each time, others share it, or their moves are used up.
+  const shared = Boolean(et.requires_approval) || et.seats > 1, fixed = shared || movesUsed(b);
   const change = fixed ? say("Cancel") : say("Move or cancel"), changeAt = () => fixed ? say("Cancel at {url}", { url: manageUrl }) : say("Move or cancel at {url}", { url: manageUrl });
   // A request isn't a meeting yet: the place and the link wait for the owner's approval.
   const guestWhere = kind === "requested" || kind === "handed" ? null : guestDetail(b.location ?? null, user.name) ?? (b.meet_url ? "Google Meet" : null);
@@ -259,7 +260,7 @@ function mailsIn(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" | "with" 
     if (!ended && !timed(kind)) blocks.push(...answers);
     if (kind === "declined") blocks.push(...reason);
     if (ended) blocks.push({ heading: say("Book again"), lines: [], link: { label: say("Book a new time"), url: withLang(site + "/" + (et.page ?? user.handle)) } });
-    if (withManage) blocks.push({ heading: say("Need to change it?"), lines: [fixed ? say("You can cancel from your booking page, then book another time.") : say("You can move or cancel from your booking page.")], link: { label: change, url: manageUrl } });
+    if (withManage) blocks.push({ heading: say("Need to change it?"), lines: [shared ? say("You can cancel from your booking page, then book another time.") : fixed ? say("You can cancel from the same page.") : say("You can move or cancel from your booking page.")], link: { label: change, url: manageUrl } });
     mails.push({ who: "guest", to: b.guest_email, subject, replyTo: user.email || undefined, ...render(title, intro, blocks, say("Sent for {name}. Reply to reach them.", { name: user.name }), brand), ...(c.asOwner ? { fromName: user.name } : {}), ics: icsMethod && cal(icsMethod, true) });
   };
   const owner = (subject: string, title: string, intro: string, icsMethod?: "REQUEST" | "CANCEL", extra: Block[] = []) => {
@@ -454,9 +455,9 @@ async function warnLimit(env: Env, user: User, bookingId: string, origin: string
 // Mail it refuses outright (a bad address, say) won't get better, so that stops early and the owner hears sooner.
 const MAX_TRIES = 30, MAX_REFUSED = 6, MAX_WAIT_MIN = 60;
 
-/** The last mails of a closed account or a deleted guest leave no copy behind. */
 /** A colleague's id ends in their address, which stays out of the log. */
 const logged = (id: string) => id.replace(/:with:.*/, ":with");
+/** The last mails of a closed account or a deleted guest leave no copy behind. */
 const cleanUp = (env: Env, id: string) => env.DB.prepare("DELETE FROM emails WHERE id = ? AND status IN ('sent', 'failed') AND NOT EXISTS (SELECT 1 FROM bookings WHERE id = emails.booking_id AND erased_at IS NULL)").bind(id);
 
 /** Sends what's due. Rows are claimed first, so two runs at once never send the same email. */

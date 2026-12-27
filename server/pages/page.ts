@@ -1,5 +1,5 @@
 // Public booking page. Colours and type come from theme.ts, so the brand kit lands in one place.
-import { changesClosed } from "../bookings/cutoff.ts";
+import { changesClosed, movesUsed } from "../bookings/cutoff.ts";
 import { picked } from "../events/lengths.ts";
 import { locationLabel, type Location } from "../events/location.ts";
 import { asksGuest, type Booking, type Env, type EventType, type Repeats, type User } from "../bookings/booking.ts";
@@ -131,6 +131,7 @@ export function managePage(user: User, et: EventType, b: Booking, token: string,
   const until = !closed ? "" : noMove
     ? h === 1 ? say("You could cancel until 1 hour before. To change it now, write to {name} at {email}.", who) : say("You could cancel until {n} hours before. To change it now, write to {name} at {email}.", { n: h!, ...who })
     : h === 1 ? say("You could move or cancel until 1 hour before. To change it now, write to {name} at {email}.", who) : say("You could move or cancel until {n} hours before. To change it now, write to {name} at {email}.", { n: h!, ...who });
+  const used = !closed && !noMove && state === "open" && movesUsed(b);
   const asks = state === "open" && asksGuest(b, et), coming = state === "open" && et.confirm_hours != null && b.confirmed_for === b.start_utc;
   const after = b.status === "confirmed" ? et.after_booking : null, note = after?.kind === "message" ? after : null;
   const data = JSON.stringify({ token, start: b.start_utc, end: b.end_utc, hour12: ampm(user), run: run?.map((r) => r.start_utc) }).replace(/</g, "\\u003c");
@@ -187,9 +188,10 @@ ${brandStyle(user)}</head>
     : `${state === "pending" ? `<p class="note wait">${say("Waiting for {name} to confirm.", { name: owner })}${mail ? " " + say("You'll get an email either way.") : ""}</p>` : et.requires_approval ? `<p class="note">${say("{name} approves each time. To change it, cancel this booking and ask for another.", { name: owner })}</p>` : ""}${asks ? `<p class="note">${say("Are you coming? {name} would like to know.", { name: owner })}${b.release_at ? " " + say("If you don't answer, this meeting may be cancelled.") : ""}</p>` : coming ? `<p class="note">${say("You're coming. {name} can see that.", { name: owner })}</p>` : ""}<p class="err" id="yesErr" role="alert" hidden></p><div class="acts" id="acts">
     ${asks ? `<button class="btn btn-primary" type="button" id="yes">${say("Yes, I'm coming")}</button>` : ""}
     ${state === "open" && b.meet_url && /^https:[/][/]/.test(b.meet_url) ? `<a class="btn${asks ? "" : " btn-primary"}" href="${esc(b.meet_url)}" target="_blank" rel="noopener">${say("Join meeting")}</a>` : ""}
-    ${closed || state === "pending" || noMove ? "" : `<a class="btn${b.meet_url || asks ? "" : " btn-primary"}" href="/manage/${esc(token)}/reschedule">${say("Move")}</a>`}
+    ${closed || used || state === "pending" || noMove ? "" : `<a class="btn${b.meet_url || asks ? "" : " btn-primary"}" href="/manage/${esc(token)}/reschedule">${say("Move")}</a>`}
     ${closed ? "" : `<button class="btn btn-quiet btn-danger" type="button" id="cancelOpen">${state === "pending" ? say("Withdraw request") : say("Cancel booking")}</button>`}
   </div>
+  ${used ? `<p class="note">${say("You've moved this booking as often as you can. To move it again, write to {name} at {email}. You can still cancel.", who)}</p>` : ""}
   ${closed ? `<p class="note"><strong>${say("Changes are closed.")}</strong> ${until}</p>` : `<form class="cancel" id="cancel" hidden>
     ${later ? `<div class="qs"><fieldset><legend>${say("What to cancel")}</legend>
       <label class="opt"><input type="radio" name="rest" value="" checked>${say("Just this meeting")}</label>

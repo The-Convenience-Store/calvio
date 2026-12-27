@@ -1,6 +1,6 @@
 import { picked } from "./events/lengths.ts";
 import { addedTo, colleaguesOn, withAdding } from "./bookings/colleagues.ts";
-import { changesClosed, closedWords } from "./bookings/cutoff.ts";
+import { changesClosed, closedWords, movesUsed, movesWords } from "./bookings/cutoff.ts";
 import * as B from "./bookings/booking.ts";
 import { calendarRoom, guestRoom, liveEventTypes, needLive, needRoom } from "./plan/plan.ts";
 import * as A from "./auth/auth.ts";
@@ -725,7 +725,7 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
       return html(inLang(voice, () => managePage(host, et, { ...b, guests }, token, guestDetail(b.location ?? null, host.name) ?? (b.meet_url ? "Google Meet" : null), emailOn(env), run, rest)), 200, noStore);
     }
     if (!api && req.method === "GET" && action === "reschedule") {
-      if (!open || changesClosed(b) || b.status === "pending" || et.seats > 1 || et.requires_approval) return redirect("/manage/" + encodeURIComponent(token));
+      if (!open || changesClosed(b) || movesUsed(b) || b.status === "pending" || et.seats > 1 || et.requires_approval) return redirect("/manage/" + encodeURIComponent(token));
       const hosts = et.mode === "round_robin" ? await E.takers(env, user, b.id) : null;
       // The place they booked, which needn't be the type's first.
       return html(inLang(voice, () => bookingPage(host, et, url.origin, locationLabel(b.location ?? null, host.name) ?? (b.meet_url ? "Google Meet" : null), { token, start: b.start_utc, inPerson: b.location?.kind === "in_person" }, null, emailOn(env) || calendarInvites(b), null, null, hosts && E.whoHosts({ et, hosts }))), 200, noStore);
@@ -733,6 +733,7 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (api && !open) return err(409, { cancelled: "This booking was already cancelled", declined: "This request was declined" }[b.status] ?? "This meeting has already happened");
     // Saying you're coming still works.
     if (api && action !== "confirm" && changesClosed(b)) return err(409, inLang(voice, () => resay(closedWords(b, user, et))));
+    if (api && (action === "slots" || action === "reschedule") && movesUsed(b)) return err(409, inLang(voice, () => resay(movesWords(user))));
     if (api && b.status === "pending" && action !== "cancel") return err(409, `Wait for ${user.name} to confirm before moving it`);
     if (api && action === "reschedule" && et.requires_approval) return err(409, `${user.name} approves each time. Cancel this booking, then ask for another time.`);
     // They changed the language on the page, so what they get from here on is in it too.

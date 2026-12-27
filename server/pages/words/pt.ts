@@ -684,6 +684,8 @@ export const PT = words({
     "Você podia cancelar até {n} horas antes. Para mudar agora, escreva para {name} em {email}.",
   "You could move or cancel until {n} hours before. To change it now, write to {name} at {email}.":
     "Você podia remarcar ou cancelar até {n} horas antes. Para mudar agora, escreva para {name} em {email}.",
+  "You've moved this booking as often as you can. To move it again, write to {name} at {email}. You can still cancel.":
+    "Você já remarcou esta reserva o máximo de vezes. Para remarcar de novo, escreva para {name} em {email}. Você ainda pode cancelar.",
   "In person":
     "Presencial",
   "Pick one of the lengths offered":

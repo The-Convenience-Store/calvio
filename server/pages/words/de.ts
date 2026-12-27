@@ -684,6 +684,8 @@ export const DE = words({
     "Absagen war bis {n} Stunden vorher möglich. Um jetzt etwas zu ändern, schreiben Sie {name} an {email}.",
   "You could move or cancel until {n} hours before. To change it now, write to {name} at {email}.":
     "Verschieben oder absagen war bis {n} Stunden vorher möglich. Um jetzt etwas zu ändern, schreiben Sie {name} an {email}.",
+  "You've moved this booking as often as you can. To move it again, write to {name} at {email}. You can still cancel.":
+    "Sie haben diesen Termin so oft verschoben wie möglich. Um ihn noch einmal zu verschieben, schreiben Sie {name} an {email}. Absagen können Sie weiterhin.",
   "In person":
     "Vor Ort",
   "Pick one of the lengths offered":

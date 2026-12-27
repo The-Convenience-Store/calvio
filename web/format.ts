@@ -25,7 +25,7 @@ export type EventType = {
   repeats: { every: number[]; max: number } | null;
   /** 1 when guests can ask to hear if a time opens up. */
   waitlist?: number;
-  buffer_before: number; buffer_after: number; min_notice: number; max_days_ahead: number; daily_cap: number; week_cap: number; month_cap: number; /** Guests can cancel or move until this many hours before. Null: any time. */ change_hours: number | null; requires_approval: number; hidden: number; seats: number; /** 1 when guests can't add colleagues to a booking. */ guests_off?: number;
+  buffer_before: number; buffer_after: number; min_notice: number; max_days_ahead: number; daily_cap: number; week_cap: number; month_cap: number; /** Guests can cancel or move until this many hours before. Null: any time. */ change_hours: number | null; /** How often a guest can move one booking. Null: any number of times. */ max_moves?: number | null; requires_approval: number; hidden: number; seats: number; /** 1 when guests can't add colleagues to a booking. */ guests_off?: number;
   /** Hours before the start that guests are asked to confirm. Null: not asked. */
   confirm_hours: number | null;
   /** Hours before the start that an unconfirmed booking is cancelled. Null: never. */

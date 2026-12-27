@@ -35,7 +35,7 @@ export async function exportData(env: Env, owner: User) {
     availability: await all(env, "SELECT weekday, start_min, end_min FROM availability WHERE user_id = ? ORDER BY weekday, start_min", owner.id),
     date_overrides: await all(env, "SELECT date, start_min, end_min FROM date_overrides WHERE user_id = ? ORDER BY date, start_min", owner.id),
     bookings: json(await all(env, `SELECT id, event_type_id, start_utc, end_utc, guest_name, guest_email, guest_tz, guest_lang, answers, location, meet_url,
-      status, cancelled_by, cancel_reason, created_at, confirmed_for, no_show_at, poll_id, series_id, series_no, change_hours, utm, ${EMAIL_DELIVERY} FROM bookings b WHERE user_id = ? ORDER BY start_utc`, owner.id), "answers", "location", "utm"),
+      status, cancelled_by, cancel_reason, created_at, confirmed_for, no_show_at, poll_id, series_id, series_no, change_hours, moves_left, utm, ${EMAIL_DELIVERY} FROM bookings b WHERE user_id = ? ORDER BY start_utc`, owner.id), "answers", "location", "utm"),
     repeating_bookings: await all(env, "SELECT id, event_type_id, every_weeks, count, created_at FROM booking_series WHERE user_id = ? ORDER BY created_at", owner.id),
     waitlist: await listWaitlist(env, owner),
     meeting_notes: await allNotes(env, owner),

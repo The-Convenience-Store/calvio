@@ -350,6 +350,7 @@ export const ERRORS = [
   "You could cancel until 1 hour before. To change it now, write to {name} at {email}.",
   "You could cancel until {n} hours before. To change it now, write to {name} at {email}.",
   "You could move or cancel until {n} hours before. To change it now, write to {name} at {email}.",
+  "You've moved this booking as often as you can. To move it again, write to {name} at {email}. You can still cancel.",
   "Pick all that fit.",
   "Pick at least one.",
   'Pick from the choices for "{question}"',

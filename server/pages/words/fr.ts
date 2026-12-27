@@ -684,6 +684,8 @@ export const FR = words({
     "Vous pouviez annuler jusqu’à {n} heures avant. Pour modifier maintenant, écrivez à {name} à {email}.",
   "You could move or cancel until {n} hours before. To change it now, write to {name} at {email}.":
     "Vous pouviez déplacer ou annuler jusqu’à {n} heures avant. Pour modifier maintenant, écrivez à {name} à {email}.",
+  "You've moved this booking as often as you can. To move it again, write to {name} at {email}. You can still cancel.":
+    "Vous avez déplacé ce rendez-vous autant de fois que possible. Pour le déplacer encore, écrivez à {name} à {email}. Vous pouvez toujours annuler.",
   "In person":
     "En personne",
   "Pick one of the lengths offered":

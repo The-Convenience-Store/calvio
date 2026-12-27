@@ -342,6 +342,8 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   /** Hours before the start, or null for any time. */
   const [change, setChange] = useState<string | null>(et?.change_hours ? String(et.change_hours) : null);
   const changeText = change === null ? "Any time before" : change === "1" ? "1 hour before" : `${change || 0} hours before`;
+  /** How often a guest can move one booking, or null for any number of times. */
+  const [moves, setMoves] = useState<string | null>(et?.max_moves ? String(et.max_moves) : null);
   const [approval, setApproval] = useState(!!et?.requires_approval);
   const [hidden, setHidden] = useState(!!et?.hidden);
   const [waitlist, setWaitlist] = useState(!!et?.waitlist);
@@ -365,9 +367,11 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
     meets("teams") && { provider: "outlook", text: "Teams links only come from Outlook, so these bookings go on your Outlook calendar." }].filter((n) => !!n);
   // All of a run is booked at once, for one guest, with one person.
   const canRepeat = !approval && !(+seats > 1);
+  // Guests can't move a request or a shared time, so there is nothing to limit.
+  const moveLimit = canRepeat ? moves : null;
   const [saving, setSaving] = useState(false);
   // Location only counts once the owner picks one: new forms switch to Google Meet on their own.
-  const snapshot = JSON.stringify([title, slug, minutes, lengths, description, locTouched.current && [loc, spots], qs, limits, change, approval, hidden, seats, guestsOff, confirm, frees, after, goes, hosting, locks, every, most, waitlist]);
+  const snapshot = JSON.stringify([title, slug, minutes, lengths, description, locTouched.current && [loc, spots], qs, limits, change, moves, approval, hidden, seats, guestsOff, confirm, frees, after, goes, hosting, locks, every, most, waitlist]);
   const start = useRef(snapshot);
   dirty.current = snapshot !== start.current;
 
@@ -400,6 +404,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
       buffer_before: Number(limits.buffer_before || 0), buffer_after: Number(limits.buffer_after || 0),
       min_notice: Number(limits.min_notice || 0) * Number(limits.notice_unit), max_days_ahead: Number(limits.max_days_ahead || 0), daily_cap: Number(limits.daily_cap || 0), week_cap: Number(limits.week_cap || 0), month_cap: Number(limits.month_cap || 0),
       change_hours: change === null ? null : Number(change),
+      max_moves: moveLimit === null ? null : Number(moveLimit),
       requires_approval: approval, hidden, ...(me.colleague_guests === "on" ? { guests_off: guestsOff } : {}), seats: Number(seats || 1), repeats: every.length && canRepeat ? { every, max: Number(most) } : null, after_booking: fromAfterDraft(after),
       // Only a new choice is sent, as it's checked with the calendar.
       ...(goes !== wasGoing ? { write_calendar: goes === "default" ? null : { connection_id: goes.split(" ")[0], calendar_id: goes.slice(goes.indexOf(" ") + 1) } } : {}),
@@ -547,7 +552,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
           </div>
         </Section>
 
-        <Section title="Late changes" summary={changeText} open={change !== null} fixed={fixed("limits")}>
+        <Section title="Late changes" summary={changeText} open={change !== null || moveLimit !== null} fixed={fixed("limits")}>
           <Field label="Guests can cancel or move until" id="change" hint={team ? "After that, only the host can" : "After that, only you can"}>
             <Select value={change === null ? "any" : "hours"} onValueChange={(v) => setChange(v === "any" ? null : change ?? "24")}>
               <SelectTrigger id="change" className="w-full"><SelectValue>{changeText}</SelectValue></SelectTrigger>
@@ -555,6 +560,13 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
             </Select>
             {change !== null && <Input type="number" min={1} max={720} required inputMode="numeric" aria-label="Hours before" value={change} onChange={(e) => setChange(e.target.value)} />}
           </Field>
+          {canRepeat && <Field label="Guests can move a booking" id="moves">
+            <Select value={moves === null ? "any" : "times"} onValueChange={(v) => setMoves(v === "any" ? null : moves ?? "2")}>
+              <SelectTrigger id="moves" className="w-full"><SelectValue>{moves === null ? "As often as they like" : "A number of times"}</SelectValue></SelectTrigger>
+              <SelectContent><SelectItem value="any">As often as they like</SelectItem><SelectItem value="times">A number of times</SelectItem></SelectContent>
+            </Select>
+            {moves !== null && <Input type="number" min={1} max={10} required inputMode="numeric" aria-label="Number of times" value={moves} onChange={(e) => setMoves(e.target.value)} />}
+          </Field>}
         </Section>
 
         {(!team || each) && <Section title="Repeat bookings" summary={every.length && canRepeat ? `Up to ${most} meetings in one go` : "One meeting at a time"} open={every.length > 0} fixed={fixed("repeats")}>

@@ -255,3 +255,13 @@ test("one failing background step doesn't stop the ones after it", async () => {
   } finally { globalThis.fetch = realFetch; }
   assert.deepEqual(s.mails("bk_1", "remind1").map(([to]) => to), ["g@example.com"]);
 });
+
+test("a guest with no moves left is offered cancelling only", () => {
+  for (const kind of ["moved", "confirm"] as const) {
+    const [g] = buildMails(kind, { env, user, et: { ...et, seats: 1 }, b: { ...b, moves_left: 0 }, by: "guest" });
+    assert.match(g.text, /You can cancel from the same page\./, kind);
+    assert.doesNotMatch(g.text + (g.ics?.body ?? ""), /Move or cancel|pick another time|You can move/, kind);
+  }
+  const [g] = buildMails("moved", { env, user, et: { ...et, seats: 1 }, b: { ...b, moves_left: 1 }, by: "guest" });
+  assert.match(g.text, /You can move or cancel from your booking page\./);
+});
