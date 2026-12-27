@@ -133,7 +133,7 @@ test("reloads at the same moment write once", async () => {
   await s.times(); // the day's salt is made before counting starts
   const before = s.changes();
   await Promise.all(Array.from({ length: 20 }, () => s.visit()));
-  assert.equal(s.changes() - before, 2, "one reload row and one total");
+  assert.equal(s.changes() - before, 3, "one reload row, one place taken and one total");
 });
 
 test("the account export asks the database no more often for 60 event types than for one", async () => {
@@ -150,6 +150,39 @@ test("the account export asks the database no more often for 60 event types than
   assert.equal(many.asked, one.asked);
   const line = { total: 3, picked_time: 2, booked: 1, no_free_time: 0, sources: [{ kind: "site", name: "a.example", visits: 3, picked_time: 2, booked: 1 }] };
   assert.deepEqual(many.got.visits, [first, "et_0", "et_1"].map((event_type_id) => ({ event_type_id, ...line })));
+});
+
+/** Answers every read late, so calls made together have all looked before any of them writes. */
+const lateReads = (db: any) => {
+  const real = db.prepare, late = (st: any): any => ({ ...st, bind: (...a: unknown[]) => late(st.bind(...a)), first: async () => { await new Promise((r) => setTimeout(r, 5)); return st.first(); } });
+  db.prepare = (sql: string) => late(real(sql));
+};
+
+test("50 new visits at once with the number at 5 count 5", async () => {
+  const s = await host({}, { VISITS_A_DAY: "5" });
+  await s.times();
+  lateReads(s.env.DB);
+  await Promise.all(Array.from({ length: 50 }, (_, n) => s.visit({}, `203.0.113.${n}`)));
+  assert.equal(s.rows().reduce((n, r) => n + r.visits, 0), 5);
+});
+
+test("a repeat never reads the day's rows", async () => {
+  const s = await host();
+  await s.visit();
+  const real = s.env.DB.prepare, asked: string[] = [];
+  s.env.DB.prepare = (sql: string) => (asked.push(sql), real(sql));
+  await s.visit();
+  assert.ok(asked.length);
+  assert.deepEqual(asked.filter((q) => /\bFROM visits\b/.test(q)), []);
+  assert.equal(s.raw.prepare("SELECT n FROM visit_days").get()!.n, 1);
+});
+
+test("a booking through a one-time link isn't counted", async () => {
+  const s = await host(), [start] = await s.times();
+  const link = await s.run("create_single_use_link", { event_type_id: (await s.run("list_event_types"))[0].id });
+  const booked = await s.post("/api/book", { once: link.token, start, name: "Gia", email: "gia@example.com", seen: {} });
+  assert.equal(booked.status, 201);
+  assert.deepEqual(s.rows(), []);
 });
 
 test("only JSON is taken", async () => {
@@ -178,7 +211,7 @@ test("past the day's number nothing is written, a booking still works, and the d
   const s = await host({}, { VISITS_A_DAY: "2" }), [start] = await s.times();
   await s.visit({}, "203.0.113.1");
   await s.visit({}, "203.0.113.2");
-  const kept = () => JSON.stringify([s.rows(), s.raw.prepare("SELECT key, n, at FROM rate_limits WHERE key LIKE 'seen:%' OR key LIKE 'visit:%' ORDER BY key").all()]);
+  const kept = () => JSON.stringify([s.rows(), s.raw.prepare("SELECT key, n, at FROM rate_limits WHERE key LIKE 'seen:%' OR key LIKE 'visit:%' ORDER BY key").all(), s.raw.prepare("SELECT * FROM visit_days").all()]);
   const before = kept();
   await s.visit({}, "203.0.113.3");
   await s.picked({}, "203.0.113.1");
@@ -190,10 +223,11 @@ test("past the day's number nothing is written, a booking still works, and the d
 });
 
 test("VISITS_A_DAY off counts past the default, and unset stops at 2,500", async () => {
-  for (const [env, counted] of [[{}, 2500], [{ VISITS_A_DAY: "off" }, 2501]] as const) {
+  for (const [env, counted] of [[{}, 1], [{ VISITS_A_DAY: "off" }, 2]] as const) {
     const s = await host({}, env);
-    s.insert("visits", { event_type_id: "et_other", day: Math.floor(Date.now() / DAY), kind: "direct", source: "", visits: 2500 });
-    await s.visit();
+    s.insert("visit_days", { day: Math.floor(Date.now() / DAY), n: 2499 });
+    await s.visit({}, "203.0.113.1");
+    await s.visit({}, "203.0.113.2");
     assert.equal(s.rows().reduce((n, r) => n + r.visits, 0), counted);
   }
 });
@@ -234,10 +268,12 @@ test("totals are kept 100 days and go with the account", async () => {
   const old = (day: number) => s.insert("visits", { event_type_id: id, day, kind: "direct", source: "", visits: 1 });
   old(today - 101);
   old(today - 100);
+  for (const day of [today - 101, today]) s.raw.prepare("INSERT OR REPLACE INTO visit_days (day, n) VALUES (?, 1)").run(day);
   await pruneVisits(s.env.DB, today * DAY + 3_600_000);
   assert.equal(s.rows().length, 2);
   await pruneVisits(s.env.DB, today * DAY);
   assert.equal(s.rows().length, 1);
+  assert.equal(s.raw.prepare("SELECT COUNT(*) AS n FROM visit_days WHERE day < ?").get(today - 100)!.n, 0);
   await deleteAccount(s.env, s.ava);
   assert.equal(s.rows().length, 0);
 });

@@ -25,7 +25,7 @@ export const TABLES = {
   },
   none: ["auth_states", "availability", "blocked_guests", "booking_hosts", "booking_series", "caldav_connections", "calendar_connections", "connect_states", "custom_domains", "date_overrides", "desktop_codes", "event_type_hosts", "event_types", "forms", "gone_subs", "guest_erasures",
     "held_handles", "identities", "install", "ip_salts", "managed_types", "mcp_tokens", "meeting_locks", "old_handles", "outlook_connections", "passkeys", "passwords", "poll_options", "polls", "sms_connections", "sessions",
-    "team_invites", "team_log", "team_members", "team_pages", "team_rules", "team_suspended", "teams", "telemetry_emails", "telemetry_installs", "unlinked_identities", "update_emails", "users", "visits", "webhooks", "workflows", "zoom_connections"],
+    "team_invites", "team_log", "team_members", "team_pages", "team_rules", "team_suspended", "teams", "telemetry_emails", "telemetry_installs", "unlinked_identities", "update_emails", "users", "visits", "visit_days", "webhooks", "workflows", "zoom_connections"],
 };
 
 /** Bookings handled in one call, upcoming first. Each can take several calls to Google and Zoom, and a request may only make so many. */

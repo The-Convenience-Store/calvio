@@ -8,5 +8,11 @@ CREATE TABLE visits (
   no_time INTEGER NOT NULL DEFAULT 0, -- visits that saw no free time in the next 7 days
   picked INTEGER NOT NULL DEFAULT 0,
   booked INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (day, event_type_id, kind, source) -- day first: the server's total for a day is read before anything is written
+  PRIMARY KEY (day, event_type_id, kind, source)
 ) WITHOUT ROWID;
+
+-- New visits counted on the whole server, one row a day. It stops counting at a set number.
+CREATE TABLE visit_days (
+  day INTEGER PRIMARY KEY,
+  n INTEGER NOT NULL
+);
