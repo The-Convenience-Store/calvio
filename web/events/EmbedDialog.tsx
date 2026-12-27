@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { copy } from "../ui/copy";
+import { copy, linkShared } from "../ui/copy";
 import { brandTokens } from "../../server/pages/brand";
 import { Copy } from "lucide-react";
 import { Button } from "@/ui/button";
@@ -40,7 +40,7 @@ export function EmbedDialog({ path, what, color, open, onOpenChange }: { path: s
               <TabsContent key={s.id} value={s.id} className="grid min-w-0 gap-3">
                 <p className="text-sm text-muted-foreground">{s.hint}</p>
                 <pre className="overflow-x-auto rounded-md border bg-muted p-3 text-xs"><code>{code}</code></pre>
-                <Button variant="outline" className="justify-self-start" onClick={() => copy(code, "Code copied")}>
+                <Button variant="outline" className="justify-self-start" onClick={() => copy(code, "Code copied").then((ok) => { if (ok) linkShared(); })}>
                   <Copy />Copy code
                 </Button>
               </TabsContent>

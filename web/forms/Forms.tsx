@@ -15,7 +15,7 @@ import { cn } from "@/ui/utils";
 import { act } from "../api";
 import type { EventType, Profile } from "../format";
 import { EmptyState } from "../ui/HeroArt";
-import { copy } from "../ui/copy";
+import { copy, linkShared } from "../ui/copy";
 import { csv } from "../ui/csv";
 import { EmbedDialog } from "../events/EmbedDialog";
 import { FormEditor, type RoutingForm } from "./FormEditor";
@@ -84,7 +84,7 @@ export function Forms({ me }: { me: Profile }) {
                 <p className="text-sm"><span className="font-medium">{f.this_month.responses === 1 ? "1 answer" : f.this_month.responses + " answers"} this month</span>
                   {!!f.this_month.responses && <span className="block text-muted-foreground">{f.this_month.booked} booked, {Math.round((100 * f.this_month.booked) / f.this_month.responses)}%</span>}</p>
                 <div className="flex items-center gap-1">
-                  <Button size="sm" variant="outline" className="text-foreground" onClick={() => copy(f.url, "Link copied")} aria-label={"Copy link to " + f.title}><Copy />Copy link</Button>
+                  <Button size="sm" variant="outline" className="text-foreground" onClick={() => copy(f.url, "Link copied").then((ok) => { if (ok) linkShared(); })} aria-label={"Copy link to " + f.title}><Copy />Copy link</Button>
                   <Button variant="ghost" size="sm" onClick={() => setReading(f)} aria-label={"Answers to " + f.title}>Answers</Button>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={"More for " + f.title}><MoreHorizontal /></Button></DropdownMenuTrigger>

@@ -78,8 +78,8 @@ export async function findTeam(env: Env, handle: string): Promise<TeamPage | nul
   return p && { ...p, owner: (await userById(env, p.owner_id))! };
 }
 
-/** The team in place of a person, for pages made for one. The owner's logo and colours are the team's. */
-export const asHost = (t: TeamPage): User => ({ ...t.owner, name: t.name, handle: "team/" + t.handle, welcome: "", photo_key: null });
+/** The team in place of a person, for pages made for one. The owner's logo and colours are the team's. A team is made on purpose, so search engines may list it whether or not its owner has copied a link. */
+export const asHost = (t: TeamPage): User => ({ ...t.owner, name: t.name, handle: "team/" + t.handle, welcome: "", photo_key: null, shared_at: 1 });
 
 /** The event types a guest can pick on the team's page. */
 export async function openTypes(env: Env, t: TeamPage) {

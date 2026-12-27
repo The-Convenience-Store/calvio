@@ -5,6 +5,7 @@ import { Button } from "@/ui/button";
 import { Skeleton } from "@/ui/skeleton";
 import { cn } from "@/ui/utils";
 import { act } from "../api";
+import { linkShared } from "../ui/copy";
 import { guestSite, copyText, waitsForYou, type Profile } from "../format";
 import { place } from "../ui/week";
 import { untold, type Booking } from "./Bookings";
@@ -110,7 +111,7 @@ function useCopy(text: string) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     if (!(await copyText(text))) return void toast.error("The link wasn't copied. Copy it from Event types.");
-    setCopied(true); toast.success("Link copied"); setTimeout(() => setCopied(false), 1500);
+    linkShared(); setCopied(true); toast.success("Link copied"); setTimeout(() => setCopied(false), 1500);
   };
   return { copied, copy };
 }

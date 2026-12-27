@@ -26,7 +26,7 @@ import { act } from "../api";
 import { emailOff } from "../ui/self-host";
 import { calendarName, calendarsOf, type Account, type Calendars } from "../calendar/use-setup";
 import { EmptyState } from "../ui/HeroArt";
-import { copy } from "../ui/copy";
+import { copy, linkShared } from "../ui/copy";
 import { SeePlans, usePlan } from "../account/PlanCard";
 import { EmbedDialog } from "./EmbedDialog";
 import { AddressForm, HostPicker, type Hosting, type TeamEvents, type TeamType } from "../teams/TeamHosts";
@@ -256,6 +256,7 @@ function EventRow({ et, path, color, hosts, waiting = 0, onWaiting, onEdit, onDe
   const limits = limitText(et);
   const copyLink = async () => {
     if (!url || !(await copy(url, "Link copied"))) return;
+    linkShared();
     setCopied(true); setTimeout(() => setCopied(false), 1500);
   };
   const facts = [

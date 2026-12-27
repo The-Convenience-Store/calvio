@@ -24,7 +24,7 @@ import { bookRun, cancelRun, finishRun, listRuns, planRun, restOf, rulesFor } fr
 import { zapierStatus } from "../hooks/zapier.ts";
 import { listTokens, revokeToken, signOutEverywhere } from "../auth/auth.ts";
 import { deleteAccount, exportData, HOLD_DAYS } from "../account/account.ts";
-import { finishSetup, quickStart } from "../account/setup.ts";
+import { finishSetup, markShared, quickStart } from "../account/setup.ts";
 import * as N from "./notes.ts";
 import { insights } from "../insights/insights.ts";
 import { aDay } from "../insights/visits.ts";
@@ -943,6 +943,11 @@ export const tools: Tool[] = [
     name: "finish_setup", description: "End first-run setup, after quick_start, with or without connecting Google Calendar.",
     inputSchema: { type: "object", properties: {} },
     run: (env, o) => finishSetup(env, o),
+  },
+  {
+    name: "mark_link_shared", description: "Note that the owner copied their page or an event type link to send it. Search engines may list their pages from then on.",
+    inputSchema: { type: "object", properties: {} },
+    run: (env, o) => markShared(env, o),
   },
   {
     name: "add_meeting_note",

@@ -20,6 +20,7 @@ function shareTags(origin: string, path: string, title: string, description: str
   const tag = (k: string, v: string) => `<meta property="${k}" content="${esc(v)}">`;
   return [
     `<title>${esc(title)}</title>`,
+    user.shared_at ? "" : `<meta name="robots" content="noindex">`,
     `<meta name="description" content="${esc(description)}">`,
     tag("og:title", title), tag("og:description", description), tag("og:type", "website"), tag("og:url", origin + path),
     user.photo_key ? tag("og:image", origin + "/photos/" + user.photo_key) : "",

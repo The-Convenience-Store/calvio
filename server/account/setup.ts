@@ -17,6 +17,12 @@ export async function quickStart(env: Env, owner: User & { setup_step?: number }
   return { link: `${siteOf(env)}/${p.handle}/${et.slug}`, handle: p.handle, timezone: p.timezone, event_type: et.title, hours: "Monday to Friday, 9 to 5" };
 }
 
+/** The owner copied a link to their page, so search engines may list it from now on. Only the first time is kept. */
+export async function markShared(env: Env, owner: User) {
+  await env.DB.prepare("UPDATE users SET shared_at = ?1 WHERE id = ?2 AND shared_at IS NULL").bind(Date.now(), owner.id).run();
+  return { shared: true };
+}
+
 /** Ends first-run setup, with or without the calendar step. */
 export async function finishSetup(env: Env, owner: User) {
   await env.DB.prepare("UPDATE users SET setup_step = 2 WHERE id = ?").bind(owner.id).run();
