@@ -71,7 +71,7 @@ export const setGuestSite = (d?: { status: string; url: string } | null) => { ow
 
 /** The signed-in owner. Their own web address is set first, so the links made from the profile already use it. */
 export const loadOwner = <P>(act: (name: string) => Promise<any>): Promise<P> =>
-  act("get_custom_domain").then((s) => setGuestSite(s.domain), () => {}).then(() => act("get_profile"));
+  Promise.all([act("get_custom_domain").then((s) => setGuestSite(s.domain), () => {}), act("get_profile")]).then(([, me]) => me);
 
 // Minutes after midnight, as the time inputs use them.
 export const toTime = (m: number) => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
