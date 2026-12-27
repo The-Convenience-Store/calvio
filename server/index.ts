@@ -636,9 +636,11 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (!req.headers.get("content-type")?.startsWith("application/json")) return err(415, "Send JSON");
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     if (body && typeof body === "object") later(env, async () => {
-      const slug = String(body.slug ?? ""), team = teamHandle(body.handle) ? await E.findTeamEvent(env, teamHandle(body.handle)!, slug) : null;
-      const { user, et } = team ? { user: team.team.owner, et: team.et } : await B.findPublic(env.DB, String(body.handle ?? ""), slug);
-      await countStep(env, req, ip, linkOf(user, et), body);
+      const slug = String(body.slug ?? ""), team = teamHandle(body.handle);
+      // A link that isn't there is nobody's fault to fix, and anyone can ask for one, so it isn't logged.
+      const found = await (team ? E.findTeamEvent(env, team, slug).then((f) => ({ user: f.team.owner, et: f.et })) : B.findPublic(env.DB, String(body.handle ?? ""), slug))
+        .catch((e) => { if (e instanceof B.UserError && e.status === 404) return null; throw e; });
+      if (found) await countStep(env, req, ip, linkOf(found.user, found.et), body);
     });
     return new Response(null, { status: 204 });
   }

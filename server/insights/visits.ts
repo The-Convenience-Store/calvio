@@ -99,9 +99,12 @@ export async function visitReport(db: D1Database, types: { id: string; min_notic
   for (const r of rows) named.set(r.kind + " " + r.source, [...named.get(r.kind + " " + r.source) ?? [], r]);
   for (const list of named.values()) {
     const { kind: was, source } = list[0]!, kind = was === "tag" && sum(list, "visits") < TAG_FROM ? "other" : was, name = kind === "tag" || kind === "site" ? source : null;
-    const at = shown.get(kind + " " + name) ?? { kind, name, list: [] };
+    // One line for a name, whether the page saw it as a site or a link carried it.
+    // A space can't be in a name, so direct and other never meet a source called that.
+    const as = name ?? " " + kind, at = shown.get(as) ?? { kind, name, list: [] };
+    if (kind === "site") at.kind = kind;
     at.list.push(...list);
-    shown.set(kind + " " + name, at);
+    shown.set(as, at);
   }
   // The days counting stopped on, worked out from the totals. The number is the server's, whoever's links were asked for.
   const full = most === Infinity || !most ? [] : (await db.prepare("SELECT day FROM visits WHERE day BETWEEN ? AND ? GROUP BY day HAVING SUM(visits) >= ? ORDER BY day").bind(from / DAY, to / DAY, most).all<{ day: number }>()).results;

@@ -54,6 +54,6 @@ export async function insights(db: D1Database, user: User, a: { from?: unknown; 
     popular_times: [...times].map(([k, meetings]) => ({ weekday: Math.floor(k / 24), hour: k % 24, meetings })).sort((x, y) => y.meetings - x.meetings || x.weekday - y.weekday || x.hour - y.hour),
     // Ones nobody booked are listed too, unless they're deleted.
     event_types: types.map((t) => ({ id: t.id, title: t.title, deleted: !t.active, bookings: sum((r) => r.event_type_id === t.id && booked(r)), cancelled: sum((r) => r.event_type_id === t.id && cancelled(r)), no_shows: sum((r) => r.event_type_id === t.id && missed(r)), visits: visits.of(t.id) }))
-      .filter((t) => !t.deleted || t.bookings || t.visits.total).sort((x, y) => y.bookings - x.bookings || x.title.localeCompare(y.title)),
+      .filter((t) => !t.deleted || t.bookings).sort((x, y) => y.bookings - x.bookings || x.title.localeCompare(y.title)),
   };
 }

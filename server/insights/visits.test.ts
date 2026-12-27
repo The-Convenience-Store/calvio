@@ -92,6 +92,31 @@ test("with 7 days or more of minimum notice there's no number", async () => {
   assert.equal(got.event_types[0].visits.no_free_time, null);
 });
 
+test("a name seen as a site and as a tag shows once; a tag under 5 still goes to Other", async () => {
+  const s = await host();
+  await s.visit({ site: "linkedin.com" }, "203.0.113.200");
+  await s.visit({ site: "news.example.com" }, "203.0.113.201");
+  await s.visit({ tag: "news.example.com" }, "203.0.113.202");
+  for (let n = 0; n < 5; n++) await s.visit({ tag: "linkedin.com" }, `198.51.100.${n}`);
+  assert.deepEqual((await s.seen()).sources.map((x: any) => [x.kind, x.name, x.visits]), [["site", "linkedin.com", 6], ["site", "news.example.com", 1], ["other", null, 1]]);
+});
+
+test("a message for a link that isn't there logs nothing", async (t) => {
+  const s = await host(), errors = t.mock.method(console, "error", () => {});
+  assert.equal((await s.visit({ slug: "nope" })).status, 204);
+  assert.equal((await s.visit({ handle: "nobody" })).status, 204);
+  assert.equal((await s.visit({ handle: "team/nope" })).status, 204);
+  assert.equal(errors.mock.callCount(), 0);
+});
+
+test("a deleted type with visits and no bookings isn't listed", async () => {
+  const s = await host();
+  await s.visit();
+  const id = (await s.run("list_event_types"))[0].id as string;
+  s.raw.prepare("UPDATE event_types SET active = 0 WHERE id = ?").run(id);
+  assert.deepEqual((await s.run("get_insights")).event_types, []);
+});
+
 test("only JSON is taken", async () => {
   const s = await host();
   const form = await s.send("/api/visit", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ handle: "ava", slug: "coach" }) });
