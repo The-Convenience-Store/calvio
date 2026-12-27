@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { CalendarPlus, Check, Circle } from "lucide-react";
+import { Check, Circle } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Dialog, DialogContent } from "@/ui/dialog";
 import type { Calendars } from "../calendar/use-setup";
 import { act, config, inDesktop } from "../api";
 import { CloudSteps, GoogleGuide } from "../ui/self-host";
+import { GoogleCalendarLogo } from "../ui/calendar-logos";
 import type { EventType, Profile } from "../format";
 
 type Calendar = { configured: boolean; connected: boolean; needs_reconnect?: boolean };
@@ -52,7 +53,7 @@ export function SetupSteps({ state, onGo }: { state: State; onGo: (section: stri
         <Step done={state.calendar.connected && !state.calendar.needs_reconnect} title={state.calendar.needs_reconnect ? "Reconnect Google Calendar" : "Connect Google Calendar"}>
           <p className="text-sm text-muted-foreground">Busy times get blocked, bookings land on your calendar and Google Meet links are made for you.</p>
           {state.calendar.configured
-            ? <Button asChild variant="outline" className="justify-self-start"><a href="/oauth/google/start"><CalendarPlus />Connect Google Calendar</a></Button>
+            ? <Button asChild variant="outline" className="justify-self-start"><a href="/oauth/google/start"><GoogleCalendarLogo />Connect Google Calendar</a></Button>
             : config.hosted ? <p className="text-sm">Google Calendar isn't ready yet.</p>
             : <Button variant="outline" className="justify-self-start" onClick={() => setGuide(true)}>Set up Google Calendar</Button>}
         </Step>

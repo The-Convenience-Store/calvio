@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
-import { Check, CalendarPlus, Globe, Pencil, Plus, Trash2, TriangleAlert, X } from "lucide-react";
+import { Check, CalendarPlus, Pencil, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Calendar } from "@/ui/calendar";
 import { Card } from "@/ui/card";
@@ -11,6 +11,7 @@ import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { Textarea } from "@/ui/textarea";
+import { TimezonePicker } from "@/ui/TimezonePicker";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/ui/alert-dialog";
@@ -43,7 +44,7 @@ export function Availability({ me }: { me: Profile }) {
   return (
     <div className="grid gap-8">
       <Calendars />
-      <WeeklyHours />
+      <WeeklyHours me={me} />
       <Dates me={me} />
     </div>
   );
@@ -53,7 +54,7 @@ export function Availability({ me }: { me: Profile }) {
 const snapshot = (tz: string, week: Record<number, Win[]>) =>
   JSON.stringify([tz, ORDER.map((d) => week[d] ?? []).map((ws) => ws.map((w) => [w.startMin, w.endMin]))]);
 
-function WeeklyHours() {
+function WeeklyHours({ me }: { me: Profile }) {
   const [tz, setTz] = useState<string | null>(null);
   const [week, setWeek] = useState<Record<number, Win[]>>({});
   const [saving, setSaving] = useState(false);
@@ -83,15 +84,13 @@ function WeeklyHours() {
   return (
     <Card className="gap-0 rounded-none border-x-0 border-b-0 bg-transparent p-0 pt-3">
       <form onSubmit={save}>
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b py-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b py-5">
           <div className="grid gap-0.5">
             <h2 className="text-lg font-medium">Weekly hours</h2>
             <p className="text-sm text-muted-foreground">The hours you take meetings, each week.</p>
           </div>
           <div className="grid w-full gap-2 sm:w-64">
-            <Label htmlFor="tz" className="flex items-center gap-1.5"><Globe className="size-3.5" />Timezone</Label>
-            <Input id="tz" list="zones" required value={tz} onChange={(e) => setTz(e.target.value)} />
-            <datalist id="zones">{Intl.supportedValuesOf("timeZone").map((z) => <option key={z} value={z} />)}</datalist>
+            <TimezonePicker id="tz" value={tz} onChange={setTz} hour12={me.time_format !== "24h"} />
           </div>
         </div>
         <ul className="divide-y">

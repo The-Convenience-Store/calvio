@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Code, Upload } from "lucide-react";
 import {
@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/
 import { Checkbox } from "@/ui/checkbox";
 import { Input } from "@/ui/input";
 import { LinkField } from "@/ui/LinkField";
+import { TimezonePicker } from "@/ui/TimezonePicker";
 import { Label } from "@/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
@@ -39,7 +40,6 @@ export function Settings({ me, onChange }: { me: Profile; onChange: (p: Profile)
   const [saving, setSaving] = useState(false);
   const [embedding, setEmbedding] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const zones = useMemo(() => Intl.supportedValuesOf?.("timeZone") ?? [], []);
   const set = (k: keyof Profile) => (v: unknown) => setP((x) => ({ ...x, [k]: v }));
   // The minutes picked last, so turning reminders off and on again keeps them.
   const [lead, setLead] = useState(me.notify_minutes || 10);
@@ -169,11 +169,7 @@ export function Settings({ me, onChange }: { me: Profile; onChange: (p: Profile)
       <Card>
         <CardHeader><CardTitle>Time</CardTitle><CardDescription>How times show for you.</CardDescription></CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="grid content-start gap-2">
-            <Label htmlFor="timezone">Timezone</Label>
-            <Input id="timezone" list="settings-zones" required value={p.timezone ?? ""} onChange={field("timezone")} />
-            <datalist id="settings-zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
-          </div>
+          <TimezonePicker id="timezone" value={p.timezone ?? ""} onChange={set("timezone")} hour12={p.time_format !== "24h"} />
           <div className="grid content-start gap-2">
             <Label>Time format</Label>
             <RadioGroup value={p.time_format ?? "12h"} onValueChange={set("time_format")} aria-label="Time format">

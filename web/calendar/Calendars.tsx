@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Plus, TriangleAlert } from "lucide-react";
+import { Plus, TriangleAlert, CalendarDays } from "lucide-react";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
@@ -14,6 +14,7 @@ import { Textarea } from "@/ui/textarea";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/ui/alert-dialog";
+import { GoogleCalendarLogo, OutlookLogo } from "../ui/calendar-logos";
 import { act, config } from "../api";
 import { CloudSteps, GoogleGuide, NotReady, SETTINGS } from "../ui/self-host";
 import { calendarName, calendarsOf, type Account, type Calendars as All } from "./use-setup";
@@ -65,8 +66,8 @@ export function Calendars() {
             <DropdownMenuTrigger asChild><Button variant={all.calendars.length ? "outline" : "default"}><Plus />Add calendar</Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {KINDS.filter((k) => all.can_connect[k]).map((k) => k === "caldav"
-                ? <DropdownMenuItem key={k} onSelect={newLogin}>{KIND[k].name}</DropdownMenuItem>
-                : <DropdownMenuItem key={k} asChild><a href={KIND[k].start}>{KIND[k].name}</a></DropdownMenuItem>)}
+                ? <DropdownMenuItem key={k} onSelect={newLogin}><CalendarDays className="size-5" aria-hidden />{KIND[k].name}</DropdownMenuItem>
+                : <DropdownMenuItem key={k} asChild><a href={KIND[k].start}>{k === "google" ? <GoogleCalendarLogo /> : <OutlookLogo />}{KIND[k].name}</a></DropdownMenuItem>)}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
