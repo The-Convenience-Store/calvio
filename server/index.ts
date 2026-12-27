@@ -20,6 +20,7 @@ import { findInvite, inTeam, tidyInvites } from "./teams/teams.ts";
 import { findForm, prefill, responseFor, submitForm, tidyForms } from "./forms/forms.ts";
 import { userByHandle } from "./account/profile.ts";
 import { guestDetail, locationLabel } from "./events/location.ts";
+import { addLinks, card } from "./pages/booked.ts";
 import { readText } from "./calendar/caldav.ts";
 import { calendarInvites, deliveryEvent, emailOn, flush, linkKey, manageToken, notify, queueReminders, queueMissed } from "./mail/email.ts";
 import { releaseUnconfirmed } from "./bookings/release.ts";
@@ -674,7 +675,7 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
       const list = await finishRun(env, run.id), invited = emailOn(env) || list.some(calendarInvites), b = list.find((x) => x.id === first.id);
       return Response.json({ id: first.id, ...(body.guests?.length ? { guests: await addedTo(env.DB, first.id) } : {}), starts: run.bookings.map((x) => x.start), start: first.start, end: first.end, invited, ...afterBooked(et, first.start, invited),
         // Each meeting has its own link unless they all happen at the same one.
-        where: b && theirs(user, () => guestDetail(b.location ?? null, user.name)), link: b && list.every((x) => x.meet_url === b.meet_url) ? b.meet_url ?? null : null, manage_url: url.origin + "/manage/" + await manageToken(linkKey(env)!, first.id) }, { status: 201 });
+        where: b && theirs(user, () => guestDetail(b.location ?? null, user.name)), card: b && theirs(user, () => card(b, user)), link: b && list.every((x) => x.meet_url === b.meet_url) ? b.meet_url ?? null : null, manage_url: url.origin + "/manage/" + await manageToken(linkKey(env)!, first.id) }, { status: 201 });
     }
     const team = teamHandle(body.handle) ? await E.findTeamEvent(env, teamHandle(body.handle)!, String(body.slug ?? "")) : null, got = team && await E.bookTeam(env, team, body, true);
     const { user, et, b }: { user: B.User; et: B.EventType; b: Awaited<ReturnType<typeof B.book>> } = got ? { user: got.host, et: team!.et, b: got.b } : body.once
@@ -693,6 +694,8 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     return Response.json({ id: b.id, ...(body.guests?.length ? { guests: await addedTo(env.DB, b.id) } : {}), pending: b.status === "pending", start: b.start_utc, end: b.end_utc, invited, ...(team ? { host: theirs(user, () => B.nameList([user, ...(got!.mates)].map((u) => u.name))) } : {}),
       ...(b.status === "confirmed" ? afterBooked(et, b.start_utc, invited) : {}),
       // A request shows no place or link until the owner approves it.
+      card: theirs(user, () => b.status === "pending" ? { ...card(b, user), place: locationLabel(b.location ?? null, user.name), zone: b.location?.kind === "in_person" ? user.timezone : undefined } : card(b, user)),
+      ...(b.status === "confirmed" && !invited ? { add: theirs(user, () => addLinks(b, et, user, env.APP_NAME, url.origin)) } : {}),
       where: b.status === "pending" ? null : theirs(user, () => guestDetail(b.location ?? null, user.name)), link: b.status === "pending" ? null : b.meet_url ?? null, manage_url: url.origin + "/manage/" + b.manage_token }, { status: 201 });
   }
 

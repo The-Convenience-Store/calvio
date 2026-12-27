@@ -522,10 +522,6 @@ export const ES = words({
     "Comprobando todas las fechas.",
   "Your dates did not load. Choose how often again.":
     "No se han cargado tus fechas. Elige de nuevo la frecuencia.",
-  "The first is {day} at {time} ({zone}) with {name} for {n} minutes.":
-    "La primera es el {day} a las {time} ({zone}) con {name}, {n} minutos.",
-  "{day} at {time} ({zone}) with {name} for {n} minutes.":
-    "{day} a las {time} ({zone}) con {name}, {n} minutos.",
   "Moving":
     "Cambiando",
   "The change did not go through. Try again.":
@@ -562,8 +558,6 @@ export const ES = words({
     "{n} reuniones reservadas",
   "Everything you need is on its way to {email}.":
     "Todo lo que necesitas va de camino a {email}.",
-  "See you then.":
-    "Hasta entonces.",
   "Request sent":
     "Solicitud enviada",
   "{name} will confirm it soon.":
@@ -572,10 +566,6 @@ export const ES = words({
     "Recibirás un correo en {email} en cualquier caso.",
   "A calendar invite is on its way to {email}.":
     "Una invitación de calendario va de camino a {email}.",
-  "A calendar invite with the meeting link is on its way to {email}.":
-    "Una invitación de calendario con el enlace de la reunión va de camino a {email}.",
-  "Open meeting link":
-    "Abrir el enlace de la reunión",
   "See your meetings":
     "Ver tus reuniones",
   "See your request":
@@ -816,4 +806,18 @@ export const ES = words({
     "1 hora",
   "{n} hours":
     "{n} horas",
+  "Join":
+    "Unirse",
+  "Add to your calendar":
+    "Añadir a tu calendario",
+  "Calendar file":
+    "Archivo de calendario",
+  "With {name}":
+    "Con {name}",
+  "{start} to {end}":
+    "De {start} a {end}",
+  "{zone}, at the meeting place":
+    "{zone}, en el lugar del encuentro",
+  "Your time, {start} to {end}":
+    "Tu hora, de {start} a {end}",
 });

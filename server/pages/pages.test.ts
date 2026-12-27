@@ -378,11 +378,11 @@ test("the confirmation shrinks the card, names the time zone and offers only Can
   const one = bookingPage(user, { ...et, seats: 1 } as any), group = bookingPage(user, { ...et, seats: 5 } as any);
   assert.match(one, /\.book\.fin \{ max-width: 560px; min-height: 0; \}/);
   assert.match(one, /classList\.add\("fin"\)/);
-  assert.match(one, /at \{time\} \(\{zone\}\) with \{name\}/);
+  assert.match(one, /line\(tzName\(tz\), true\)/);
   assert.match(one, /"group":false/);
   assert.match(group, /"group":true/);
   assert.match(one, /cfg\.group \? say\("View or cancel booking"\) : say\("Move or cancel"\)/);
-  assert.match(one, /a\.className = body\.link \|\| on \? "btn" : "btn btn-primary"/);
+  assert.match(one, /\$\("doneMore"\)\.append\(a\)/, "moving or cancelling is a quiet link under the card");
 });
 
 test("the time list fades its last row while more times are below", () => {

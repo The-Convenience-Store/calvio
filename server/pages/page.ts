@@ -570,7 +570,7 @@ export function bookingPage(user: User, et: EventType, origin = "", where: strin
   const until = (n: number) => asks || et.seats > 1 ? n === 1 ? say("You can cancel until 1 hour before.") : say("You can cancel until {n} hours before.", { n })
     : n === 1 ? say("You can cancel or move until 1 hour before.") : say("You can cancel or move until {n} hours before.", { n });
   const bookLabel = asks ? say("Send request") : say("Book meeting");
-  const data = JSON.stringify({ handle: once ? "" : user.handle, slug: once ? "" : et.slug, once, minutes: et.minutes, host: user.name, questions: move ? [] : et.questions, hour12: ampm(user), askPhone, move, bookLabel, mail, most, group: et.seats > 1, from: from?.id, given: from?.answers, waitlist, asks, texts: move ? null : texts, guests: addGuests, place: spots.length ? spots[0].kind : et.location?.kind ?? "" }).replace(/</g, "\\u003c");
+  const data = JSON.stringify({ handle: once ? "" : user.handle, slug: once ? "" : et.slug, once, minutes: et.minutes, host: user.name, title: et.title, hostZone: user.timezone, where: move ? where : null, questions: move ? [] : et.questions, hour12: ampm(user), askPhone, move, bookLabel, mail, most, group: et.seats > 1, from: from?.id, given: from?.answers, waitlist, asks, texts: move ? null : texts, guests: addGuests, place: spots.length ? spots[0].kind : et.location?.kind ?? "" }).replace(/</g, "\\u003c");
   return inWords(`<!doctype html>
 <html lang="en">
 <head>
@@ -682,7 +682,17 @@ ${OPT_CSS}  .qs textarea { resize: vertical; }
 
   .done { grid-column: 1 / -1; display: grid; align-content: center; padding: 40px 32px; gap: 16px; }
   .done { justify-items: center; text-align: center; }
-  .done .ticket { display: grid; gap: 12px; width: 100%; max-width: 400px; padding: 24px; text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
+  .done .ticket { display: grid; gap: 16px; width: 100%; max-width: 400px; padding: 24px; text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
+  .done .ticket h2 { border-top: 1px solid var(--border); padding-top: 16px; }
+  .done .ticket ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .done .ticket li { display: flex; gap: 12px; align-items: baseline; overflow-wrap: anywhere; }
+  .done .ticket li .icon { flex: none; color: var(--muted-foreground); }
+  #doneTimes { display: grid; }
+  #doneTimes .soft { color: var(--muted-foreground); font-size: var(--text-sm); }
+  .done .acts, .done #doneAdd { display: grid; gap: 8px; width: 100%; max-width: 400px; }
+  .done .acts .btn { justify-content: center; }
+  .done .adds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .done .adds .btn { justify-content: center; padding-inline: 8px; }
   .done .date .n { font-size: var(--text-6xl); color: var(--primary); }
   .done .date .w, .done .date strong { font-size: var(--text-base); }
 
@@ -824,10 +834,21 @@ ${brandStyle(user)}</head>
   <section class="done" id="done" hidden aria-live="polite">
     <h1 id="doneTitle" tabindex="-1">${move ? say("Meeting moved") : say("You're booked.")}</h1>
     <div class="ticket"><div class="date" aria-hidden="true"><span class="n" id="dN"></span><div class="w"><strong id="dW"></strong><span id="dM"></span></div></div>
-    <p id="doneText"></p></div>
-    <ul class="run" id="doneRun" hidden></ul>
+    <h2 id="doneWhat"></h2>
+    <ul class="facts" id="doneFacts">
+      <li>${icon("clock")}<span id="doneTimes"></span></li>
+      <li id="donePlaceRow" hidden><span id="doneVideo">${icon("video")}</span><span id="donePin">${icon("pin")}</span><span id="donePlace"></span></li>
+      <li>${icon("people")}<span id="doneWith"></span></li>
+    </ul></div>
     <div class="after" id="doneNote" hidden></div>
-    <div class="row" id="doneActs"></div>
+    <div class="acts" id="doneActs"></div>
+    <p id="doneText"></p>
+    <div id="doneAdd" hidden><p>${say("Add to your calendar")}</p><div class="adds">
+      <a class="btn" id="addGoogle" target="_blank" rel="noopener noreferrer">Google</a>
+      <a class="btn" id="addOutlook" target="_blank" rel="noopener noreferrer">Outlook</a>
+      <a class="btn" id="addFile" download="invite.ics">${say("Calendar file")}</a>
+    </div></div>
+    <p id="doneMore"></p>
     <p id="doneManage" class="hint"></p>
   </section>
 </main>
@@ -1141,11 +1162,28 @@ $("back").onclick = async () => {
 
 if (cfg.move) for (const o of document.querySelectorAll(".oldWhen")) o.textContent = longDay.format(cfg.move.start) + ", " + timeFmt.format(cfg.move.start);
 
-function finished(text, starts) {
-  const d = new Date(chosen), at = { day: longDay.format(d), time: timeFmt.format(d), zone: tzName(tz), name: cfg.host, n: cfg.minutes };
-  if (starts) { $("doneRun").replaceChildren(...starts.map((s) => el("li", null, dayTime(s)))); $("doneRun").hidden = false; }
-  $("dM").textContent = monthOnly.format(d); $("dN").textContent = String(d.getDate()); $("dW").textContent = weekday.format(d);
-  $("doneText").textContent = (starts ? say("The first is {day} at {time} ({zone}) with {name} for {n} minutes.", at) : say("{day} at {time} ({zone}) with {name} for {n} minutes.", at)) + " " + text;
+// In person, the meeting place's clock leads and the guest's follows where they differ.
+function doneTimes(starts, hostZone) {
+  const line = (text, soft) => { const s = document.createElement("span"); s.textContent = text; if (soft) s.className = "soft"; return s; };
+  if (starts) return [...starts.map((s) => line(dayTime(s))), line(tzName(tz), true)];
+  const span = (zone) => { const f = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", hour12: cfg.hour12, timeZone: zone }); return { start: f.format(chosen), end: f.format(chosen + cfg.minutes * 60000) }; };
+  const here = span(tz), there = hostZone && span(hostZone);
+  if (!there || there.start === here.start) return [line(say("{start} to {end}", here)), line(hostZone ? say("{zone}, at the meeting place", { zone: tzName(tz) }) : tzName(tz), true)];
+  // The date card shows the meeting place's day, so another day is named on the guest's line.
+  const dayIn = (zone) => new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", timeZone: zone }).format(chosen);
+  const own = say("Your time, {start} to {end}", here);
+  return [line(say("{start} to {end}", there)), line(say("{zone}, at the meeting place", { zone: tzName(hostZone) }), true),
+    line(dayIn(tz) === dayIn(hostZone) ? own : own + ", " + dayIn(tz)), line(tzName(tz), true)];
+}
+
+function finished(text, starts, card = {}) {
+  const d = new Date(chosen), zone = card.zone, inZone = (o) => new Intl.DateTimeFormat(locale, zone ? { ...o, timeZone: zone } : o).format(d);
+  $("dM").textContent = inZone({ month: "long" }); $("dN").textContent = inZone({ day: "numeric" }); $("dW").textContent = inZone({ weekday: "long" });
+  $("doneWhat").textContent = cfg.title;
+  $("doneTimes").replaceChildren(...doneTimes(starts, zone));
+  $("donePlace").textContent = card.place || ""; $("donePlaceRow").hidden = !card.place; $("doneVideo").hidden = !card.online; $("donePin").hidden = card.online;
+  $("doneWith").textContent = say("With {name}", { name: cfg.host });
+  $("doneText").textContent = text; $("doneText").hidden = !text;
   document.querySelector(".book").classList.add("fin"); document.querySelector(".about").hidden = true; $("form").hidden = true; $("done").hidden = false;
   document.title = $("doneTitle").textContent + " · " + cfg.host;
   $("doneTitle").focus();
@@ -1163,7 +1201,7 @@ $("form").onsubmit = async (e) => {
     btn.disabled = false; btn.textContent = say("Move booking");
     if (!r.ok) { $("err").textContent = body.error || say("The change did not go through. Try again."); return; }
     if (body.host) cfg.host = body.host;
-    finished(cfg.mail ? say("Your calendar invite moves too.") : "");
+    finished(cfg.mail ? say("Your calendar invite moves too.") : "", undefined, { place: cfg.where, online: !cfg.move.inPerson, zone: cfg.move.inPerson ? cfg.hostZone : undefined });
     const a = document.createElement("a"); a.href = keep("/manage/" + cfg.move.token); a.className = "btn btn-primary"; a.textContent = say("Back to your booking");
     $("doneActs").replaceChildren(a);
     return;
@@ -1236,17 +1274,19 @@ $("form").onsubmit = async (e) => {
   chosen = starts ? starts[0] : first;
   // For a team, this is who the guest got.
   if (body.host) cfg.host = body.host;
-  const place = body.where ? body.where.replace(/[^.]$/, "$&.") + " " : "";
   const answered = Array.isArray(body.guests) ? body.guests : [];
   const invited = !answered.length ? "" : answered.length === 1 ? say("{email} is invited too.", { email: answered[0] }) : say("{emails} are invited too.", { emails: new Intl.ListFormat(locale).format(answered) });
   if (starts) {
     $("doneTitle").textContent = say("{n} meetings booked", { n: starts.length });
-    finished(place + (body.invited ? say("Everything you need is on its way to {email}.", { email: em.value.trim() }) : say("See you then.")) + (invited ? " " + invited : ""), starts);
+    finished([body.invited ? say("Everything you need is on its way to {email}.", { email: em.value.trim() }) : "", invited].filter(Boolean).join(" "), starts, body.card);
   } else if (body.pending) {
     $("doneTitle").textContent = say("Request sent");
-    finished(say("{name} will confirm it soon.", { name: cfg.host }) + (cfg.mail ? " " + say("You'll get an email at {email} either way.", { email: em.value.trim() }) : ""));
-  } else finished(place +
-    (body.invited ? (body.where ? say("A calendar invite is on its way to {email}.", { email: em.value.trim() }) : say("A calendar invite with the meeting link is on its way to {email}.", { email: em.value.trim() })) : say("See you then.")) + (invited ? " " + invited : ""));
+    finished(say("{name} will confirm it soon.", { name: cfg.host }) + (cfg.mail ? " " + say("You'll get an email at {email} either way.", { email: em.value.trim() }) : ""), undefined, body.card);
+  } else finished([body.invited ? say("A calendar invite is on its way to {email}.", { email: em.value.trim() }) : "", invited].filter(Boolean).join(" "), undefined, body.card);
+  if (body.add) {
+    $("addGoogle").href = body.add.google; $("addOutlook").href = body.add.outlook; $("addFile").href = body.add.file;
+    $("doneAdd").hidden = false;
+  }
   if (body.note) {
     const p = document.createElement("p"), ul = document.createElement("ul"); p.textContent = body.note.text;
     for (const l of body.note.links) {
@@ -1264,14 +1304,14 @@ $("form").onsubmit = async (e) => {
   }
   if (body.link) {
     const a = document.createElement("a");
-    a.href = body.link; a.target = "_blank"; a.rel = "noopener"; a.className = on ? "btn" : "btn btn-primary"; a.textContent = say("Open meeting link");
+    a.href = body.link; a.target = "_blank"; a.rel = "noopener"; a.className = on ? "btn" : "btn btn-primary"; a.textContent = say("Join");
     $("doneActs").append(a);
   }
   if (body.manage_url) {
     // Group bookings can only be cancelled, not moved.
-    const a = document.createElement("a"); a.href = body.manage_url; a.className = body.link || on ? "btn" : "btn btn-primary";
+    const a = document.createElement("a"); a.href = body.manage_url;
     a.textContent = starts ? say("See your meetings") : body.pending ? say("See your request") : cfg.group ? say("View or cancel booking") : say("Move or cancel");
-    $("doneActs").append(a);
+    $("doneMore").append(a);
     $("doneManage").textContent = body.pending ? say("Keep this link to check or withdraw your request.") : cfg.group ? say("Keep this link to cancel later.") : say("Keep this link to change your booking later.");
   }
   if (on && body.next.go && window.top === window) on.click();

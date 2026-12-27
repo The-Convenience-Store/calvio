@@ -522,10 +522,6 @@ export const FR = words({
     "Vérification de toutes les dates.",
   "Your dates did not load. Choose how often again.":
     "Vos dates n'ont pas pu être chargées. Choisissez à nouveau la fréquence.",
-  "The first is {day} at {time} ({zone}) with {name} for {n} minutes.":
-    "Le premier est le {day} à {time} ({zone}) avec {name}, pour {n} minutes.",
-  "{day} at {time} ({zone}) with {name} for {n} minutes.":
-    "{day} à {time} ({zone}) avec {name}, pour {n} minutes.",
   "Moving":
     "Déplacement en cours",
   "The change did not go through. Try again.":
@@ -562,8 +558,6 @@ export const FR = words({
     "{n} rendez-vous réservés",
   "Everything you need is on its way to {email}.":
     "Tout ce qu'il vous faut est en route vers {email}.",
-  "See you then.":
-    "À bientôt.",
   "Request sent":
     "Demande envoyée",
   "{name} will confirm it soon.":
@@ -572,10 +566,6 @@ export const FR = words({
     "Vous recevrez un e-mail à {email} dans tous les cas.",
   "A calendar invite is on its way to {email}.":
     "Une invitation d'agenda est en route vers {email}.",
-  "A calendar invite with the meeting link is on its way to {email}.":
-    "Une invitation d'agenda avec le lien de la réunion est en route vers {email}.",
-  "Open meeting link":
-    "Ouvrir le lien de la réunion",
   "See your meetings":
     "Voir vos rendez-vous",
   "See your request":
@@ -816,4 +806,18 @@ export const FR = words({
     "1 heure",
   "{n} hours":
     "{n} heures",
+  "Join":
+    "Rejoindre",
+  "Add to your calendar":
+    "Ajouter à votre agenda",
+  "Calendar file":
+    "Fichier agenda",
+  "With {name}":
+    "Avec {name}",
+  "{start} to {end}":
+    "De {start} à {end}",
+  "{zone}, at the meeting place":
+    "{zone}, sur le lieu du rendez-vous",
+  "Your time, {start} to {end}":
+    "Votre heure, de {start} à {end}",
 });
