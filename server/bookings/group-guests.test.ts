@@ -108,6 +108,20 @@ test("someone who joined a hidden time after the switch stays hidden when the fi
   assert.deepEqual(w.said(), [false]);
 });
 
+test("a run booked while hidden stays hidden when the type becomes a group that shows", async () => {
+  const w = await world();
+  const et = await w.call(w.u, "create_event_type", { slug: "group", title: "Group", minutes: 60, repeats: { every: [1], max: 4 }, hide_guests: true });
+  const starts = [0, 7, 14].map((d) => new Date(Date.parse(w.start) + d * DAY).toISOString());
+  const res = await w.req("/api/book", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "10.2.0.1" },
+    body: JSON.stringify({ handle: "ava", slug: "group", start: w.start, repeat: { every_weeks: 1, starts }, name: "Cy", email: "cy@example.com", timezone: "UTC" }) });
+  assert.equal(res.status, 201, await res.clone().text());
+  await w.call(w.u, "update_event_type", { id: et.id, seats: 3, repeats: null });
+  await w.hide(et.id, false);
+  w.sent.length = 0;
+  await w.book("Dana");
+  assert.deepEqual(w.said(), [false]);
+});
+
 test("switching to hidden reaches a shown time at its next guest change", async () => {
   const w = await world(), et = await w.type(false);
   await w.book("Cy");

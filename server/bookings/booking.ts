@@ -723,7 +723,7 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
   const since = monthStart(user.timezone), busy = idsOf([user, ...mates]), caps = capSql(et, user.id, b.start_utc, user.timezone);
   const [res] = await db.batch([db.prepare(
     `INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, guest_lang, change_hours, moves_left, guests_hidden)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${TIME_HIDDEN}
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${timeHidden()}
      WHERE NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND x.status IN ('confirmed', 'pending')
          AND x.start_utc - e.buffer_before * 60000 < ? AND x.end_utc + e.buffer_after * 60000 > ? AND NOT (x.event_type_id = ? AND x.start_utc = ?))
        AND (SELECT COUNT(*) FROM bookings WHERE event_type_id = ? AND user_id = ? AND start_utc = ? AND status IN ('confirmed', 'pending')) < ?
@@ -784,7 +784,7 @@ export async function bookPoll(db: D1Database, cal: Calendar, user: User, eventT
   // The poll is marked booked only if these rows went in, in the same transaction.
   const [res] = await db.batch([
     db.prepare(`INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, manage_hash, guest_tz, scheduled_at, status, created_at, poll_id, guest_lang, change_hours, moves_left, guests_hidden)
-      SELECT json_extract(j.value, '$.id'), ?, ?, ?, ?, json_extract(j.value, '$.name'), json_extract(j.value, '$.email'), '[]', ?, json_extract(j.value, '$.hash'), json_extract(j.value, '$.tz'), ?, 'confirmed', ?, ?, json_extract(j.value, '$.lang'), ?, ?, (SELECT hide_guests FROM polls WHERE id = ?) OR ${TIME_HIDDEN}
+      SELECT json_extract(j.value, '$.id'), ?, ?, ?, ?, json_extract(j.value, '$.name'), json_extract(j.value, '$.email'), '[]', ?, json_extract(j.value, '$.hash'), json_extract(j.value, '$.tz'), ?, 'confirmed', ?, ?, json_extract(j.value, '$.lang'), ?, ?, (SELECT hide_guests FROM polls WHERE id = ?) OR ${timeHidden()}
       FROM json_each(?) j
       WHERE EXISTS (SELECT 1 FROM polls WHERE id = ? AND user_id = ? AND status = 'open')
         AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND x.${live}
@@ -932,11 +932,11 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
 }
 
 /** Whether a time's invite hides guests from each other: the type says so now, or someone still on the time booked while it was hidden.
- * Never found by calendar event: a retry has none yet. We only ever tell a calendar to hide, never to show. Binds: type, type, start. */
-const TIME_HIDDEN = `EXISTS (SELECT 1 FROM event_types WHERE id = ? AND hide_guests = 1
-  UNION ALL SELECT 1 FROM bookings WHERE event_type_id = ? AND start_utc = ? AND guests_hidden = 1 AND status IN ('confirmed', 'pending'))`;
+ * Never found by calendar event: a retry has none yet. We only ever tell a calendar to hide, never to show. Binds: type, type, and the start unless it's named. */
+export const timeHidden = (start = "?") => `EXISTS (SELECT 1 FROM event_types WHERE id = ? AND hide_guests = 1
+  UNION ALL SELECT 1 FROM bookings WHERE event_type_id = ? AND start_utc = ${start} AND guests_hidden = 1 AND status IN ('confirmed', 'pending'))`;
 export async function guestsHidden(db: D1Database, eventTypeId: string, start: number) {
-  return (await db.prepare(`SELECT ${TIME_HIDDEN} AS hidden`).bind(eventTypeId, eventTypeId, start).first<{ hidden: number }>())!.hidden === 1;
+  return (await db.prepare(`SELECT ${timeHidden()} AS hidden`).bind(eventTypeId, eventTypeId, start).first<{ hidden: number }>())!.hidden === 1;
 }
 
 /** Sets a shared event's guests to everyone still booked on it. */
