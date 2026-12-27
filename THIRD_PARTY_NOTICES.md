@@ -5,7 +5,8 @@ Pieces of other projects that are copied into this repository. Packages installe
 | Piece | Where | Licence |
 | --- | --- | --- |
 | shadcn/ui components | `web/ui`, `web/ui/utils.ts`, `web/ui/use-mobile.ts` | MIT |
-| Lucide icon shapes | `server/pages/theme.ts`, `web/public/calendar.svg`, `apps/desktop/page/panel.html`, `apps/desktop/page/signed-in.html` | ISC, and MIT for the ones from Feather |
+| Lucide icon shapes | `server/pages/theme.ts`, `server/pages/page.ts`, `web/public/calendar.svg`, `apps/desktop/page/panel.html`, `apps/desktop/page/signed-in.html` | ISC, and MIT for the ones from Feather |
+| Google Calendar and Outlook logos | `server/pages/page.ts` | Trademarks of Google and Microsoft, shown only to name their calendars |
 | Fonts | `web/public/fonts`, `apps/desktop/page/fonts` | SIL Open Font License 1.1, in `OFL.txt` beside them |
 | Rust standard library, inside the built engine | `server/slots/slots.wasm` | MIT or Apache-2.0, used under MIT |
 | dlmalloc 0.2.14, inside the built engine | `server/slots/slots.wasm` | MIT or Apache-2.0, used under MIT |

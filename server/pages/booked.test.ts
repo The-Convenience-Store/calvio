@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // What the booked page is told: the card's lines, and calendar links only when no invite goes out.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -80,4 +81,25 @@ test("the page that moves an in-person meeting has the address, as the booked pa
   const w = await book(PLACE);
   const page = await (await w.req(new URL(w.reply.manage_url, "http://x").pathname + "/reschedule")).text();
   assert.match(page, /"place":"12 Sample Street"/);
+});
+
+test("the calendar buttons show only a logo, and keep their name for a screen reader and a pointer", () => {
+  const page = readFileSync(new URL("./page.ts", import.meta.url), "utf8");
+  for (const [id, name] of [["addGoogle", "Google"], ["addOutlook", "Outlook"], ["addFile", '${say("Calendar file")}']]) {
+    const [, attrs, inside] = page.match(new RegExp(`<a class="btn" id="${id}"([^>]*)>(.*?)</a>`, "s"))!;
+    assert.ok(attrs.includes(`aria-label="${name}"`) && attrs.includes(`title="${name}"`), id);
+    assert.match(inside, /^<svg width="24" height="24"[^>]*aria-hidden="true"[^>]*>(?:(?!<\/svg>).)*<\/svg>$/s, id);
+    assert.ok(!/href=|url\(|<image|<use/.test(inside), id + " asks nobody for anything");
+  }
+  // 3 to 1 on every button colour, the two extreme host colours included.
+  const [, day, night] = page.match(/#addOutlook path \{ fill: light-dark\((#\w{6}), (#\w{6})\); \}/)!;
+  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const lum = (c: number[]) => c.map((v) => v / 255 <= 0.04045 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  for (const [logo, flat, card] of [[day, ["#f4eee3", "#efe7d8"], "#fbf8f2"], [night, ["#1c1c1e", "#2d2d32"], "#26262a"]] as const) {
+    const soft = ["#000000", "#ffffff"].map((host) => rgb(card).map((v, i) => v * 0.87 + rgb(host)[i] * 0.13));
+    for (const behind of [...flat.map(rgb), rgb(card), ...soft]) {
+      const [hi, lo] = [lum(rgb(logo)), lum(behind)].sort((a, b) => b - a);
+      assert.ok((hi + 0.05) / (lo + 0.05) >= 3, logo + " on " + behind);
+    }
+  }
 });
