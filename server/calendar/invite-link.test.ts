@@ -48,3 +48,9 @@ test("outlook with Teams: the join block stays, the subject is written fresh and
   assert.equal(body.subject, "Call");
   assert.ok(text.includes("TEAMS JOIN BLOCK") && !text.includes(await url()), text);
 });
+
+test("outlook with Teams: an event for several from the start never writes the first guest's words", async () => {
+  const first = meeting({ location: { kind: "teams" }, answers: [{ question: "Topic", answer: "a private reason" }] });
+  const { body } = await sent("outlook", (a) => a.createEvent(user, type({ seats: 3 }), first, "cal"));
+  assert.doesNotMatch(JSON.stringify([body.subject, body.body]), /Guest|private reason|\/manage\//);
+});
