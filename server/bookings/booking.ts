@@ -807,8 +807,9 @@ export async function bookPoll(db: D1Database, cal: Calendar, user: User, eventT
     status: "confirmed", created_at: now, answers: [], location: et.location, meet_url: et.location?.kind === "link" ? et.location.url : null, poll_id: option.poll_id };
   // A real group session may already have its meeting, made by a guest who booked that time themselves. Otherwise this is the only one.
   await (eventType.seats > 1 ? addMeeting : makeMeeting)(db, cal, user, et, first);
-  await db.prepare("UPDATE bookings SET location = ?, meet_url = ?, calendar_event_id = ?, calendar_connection = ? WHERE poll_id = ?")
-    .bind(JSON.stringify(first.location ?? null), first.meet_url ?? null, first.calendar_event_id ?? null, first.calendar_connection ?? null, option.poll_id).run();
+  // A failed add is noted on the first row only. Everyone gets the note, so each is tried again and joins the one meeting.
+  await db.prepare("UPDATE bookings SET location = ?, meet_url = ?, calendar_event_id = ?, calendar_connection = ?, (calendar_tries, calendar_retry_at) = (SELECT calendar_tries, calendar_retry_at FROM bookings WHERE id = ?) WHERE poll_id = ?")
+    .bind(JSON.stringify(first.location ?? null), first.meet_url ?? null, first.calendar_event_id ?? null, first.calendar_connection ?? null, first.id, option.poll_id).run();
   if (first.calendar_event_id && n > 1) await shareGuests(db, cal, user, first.calendar_event_id);
   return rows.map((r) => ({ id: r.id, name: r.name, email: r.email, manage_token: r.token }));
 }
@@ -825,7 +826,8 @@ async function joinMeeting(db: D1Database, cal: Calendar, user: User, et: EventT
   b.calendar_connection = m.calendar_connection;
   await db.prepare("UPDATE bookings SET location = ?, meet_url = ?, calendar_event_id = ?, calendar_connection = ? WHERE id = ?").bind(JSON.stringify(b.location ?? null), b.meet_url ?? null, b.calendar_event_id ?? null, b.calendar_connection ?? null, b.id).run();
   if (b.calendar_event_id) await shareGuests(db, cal, user, b.calendar_event_id);
-  return true;
+  // A mate can have the link and still no event, its add having failed: then this one still makes it.
+  return !!b.calendar_event_id;
 }
 
 /** A confirmed booking's Zoom meeting and calendar event. It stands even if these fail: the guest has their time and the owner sees it. */
@@ -900,7 +902,7 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
     try {
       if (b.status === "confirmed" && b.end_utc > now) {
         // Notes its own failure.
-        if (!event) await addMeeting(db, cal, user, parsed(et), b);
+        if (!event) await addMeeting(db, cal, user, typeFor(parsed(et), b), b);
         else {
           await cal.moveEvent(user, event, b.start_utc, b.end_utc);
           await shareGuests(db, cal, user, event);
