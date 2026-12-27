@@ -6,6 +6,8 @@ import type { Person } from "../auth/auth.ts";
 /** The calls used here, out of Platform's AppApi (service binding PLATFORM). */
 export type PlatformApi = {
   allowance(userId: string): Promise<{ plan: string; limits: Record<string, number> }>;
+  /** One free trial per person. Asking again only returns what they have. */
+  startTrial(userId: string): Promise<unknown>;
   user(userId: string): Promise<{ id: string; email: string; name: string | null } | null>;
   checkSession(claims: { sub: string; sid?: string; iat: number }): Promise<{ ok: boolean }>;
   signOutEverywhere(accessToken: string): Promise<void>;

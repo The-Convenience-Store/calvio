@@ -3129,3 +3129,37 @@ test("Platform: a delete another app holds back says why, or where to read why",
   assert.deepEqual(await answered({ status: "not_yet", reason: "Close the other one first." }), [409, "Close the other one first."]);
   assert.deepEqual(await answered({ status: "not_yet" }), [409, `Nothing was deleted. One of your apps needs something from you first. ${ACCOUNT}/account/delete says which.`]);
 });
+
+test("a hosted sign-in asks Platform to start the trial, and a Platform that can't still signs in", async () => {
+  const { back } = await signIn();
+  assert.equal(back.status, 200);
+  assert.deepEqual(env.PLATFORM.trials, ["u_acc_1"]);
+  // Again each time: Platform gives one trial per person, and this way a failed first ask is made good.
+  env.PLATFORM.startTrial = async () => { throw new Error("down"); };
+  const real = console.error;
+  console.error = () => {};
+  try { assert.equal((await signIn()).back.status, 200); } finally { console.error = real; }
+});
+
+test("the new plan shows at once after a sign-in starts the trial", async () => {
+  await signIn();
+  env.DB.raw.prepare("UPDATE users SET plan_at = ?, plan_json = ?").run(Date.now(), JSON.stringify({ name: null, limits: { event_types: 0 }, upgrade_url: null }));
+  await signIn();
+  assert.equal(env.DB.raw.prepare("SELECT plan_at FROM users").get().plan_at, 0);
+});
+
+test("a self-run server never asks for a trial or shows a link to a plan", async () => {
+  delete env.ACCOUNT_URL;
+  const b = browser();
+  const made = await b.call("POST", "/auth/setup", { json: { name: "Sam", email: "sam@example.com", password: "long-enough-password", code: "owner-key" }, origin: ORIGIN });
+  assert.equal(made.status, 200, await made.clone().text());
+  const report = ((await (await b.call("POST", "/api/action", { json: { tool: "get_plan", args: {} }, origin: ORIGIN })).json()) as any).result;
+  assert.deepEqual([env.PLATFORM.trials, report.plan, report.manage_url, report.team_url], [[], null, undefined, undefined]);
+});
+
+test("the plan report links to managing the plan and the team's seats", async () => {
+  const { b } = await signIn();
+  entitlement = () => Response.json({ plan: { id: "test", name: "Test" }, limits: {}, upgrade_url: null });
+  const report = ((await (await b.call("POST", "/api/action", { json: { tool: "get_plan", args: {} }, origin: ORIGIN })).json()) as any).result;
+  assert.deepEqual([report.manage_url, report.team_url], [ACCOUNT + "/billing/portal?app=booking", ACCOUNT + "/account/team?app=booking"]);
+});

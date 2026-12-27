@@ -15,7 +15,7 @@ export const METERS = {
 } as const;
 export type Meter = keyof typeof METERS;
 
-export type Plan = { name: string | null; limits: Partial<Record<Meter, number>>; upgrade_url: string | null; /** Whether the plan comes with the owner's own web address. Not a meter: a plan that doesn't list it doesn't have it. */ own_address?: boolean; /** Whether the plan comes with text reminders, sent through the owner's own provider. Not a meter either. */ texts?: boolean };
+export type Plan = { name: string | null; limits: Partial<Record<Meter, number>>; upgrade_url: string | null; /** Where the plan is changed or cancelled, and where a team's seats are. */ manage_url?: string; team_url?: string; /** Whether the plan comes with the owner's own web address. Not a meter: a plan that doesn't list it doesn't have it. */ own_address?: boolean; /** Whether the plan comes with text reminders, sent through the owner's own provider. Not a meter either. */ texts?: boolean };
 
 const FRESH_MS = 5 * 60_000;
 /** An owner back from changing their plan can ask again this soon. */
@@ -53,6 +53,7 @@ export async function planOf(env: Env, user: User, refresh = false): Promise<Pla
     const got = await inTime(env.PLATFORM.allowance(row.account_sub), 5_000);
     const id = got.plan === "none" ? null : got.plan;
     const plan: Kept = { name: id && id[0].toUpperCase() + id.slice(1), limits: limitsFrom(got.limits), upgrade_url: `${env.ACCOUNT_URL}/billing/checkout?app=${env.APP_ID}`,
+      manage_url: `${env.ACCOUNT_URL}/billing/portal?app=${env.APP_ID}`, team_url: `${env.ACCOUNT_URL}/account/team?app=${env.APP_ID}`,
       own_address: Number(got.limits.custom_domains) >= 1, texts: Number(got.limits.text_reminders) >= 1 };
     await keep(plan, Date.now());
     return plan;
@@ -169,7 +170,7 @@ export async function planReport(env: Env, user: User, refresh = false) {
   if (!plan) return { plan: null, note: "This server has no plans or limits." };
   const [used, own] = await Promise.all([usage(env, user), env.DB.prepare("SELECT COUNT(*) AS n FROM event_types WHERE user_id = ? AND active = 1 AND managed_id IS NULL").bind(user.id).first<{ n: number }>()]);
   return {
-    plan: plan.name, upgrade_url: plan.upgrade_url, warning: bookingsWarning(user, plan.limits.bookings_per_month, used.bookings_per_month),
+    plan: plan.name, upgrade_url: plan.upgrade_url, manage_url: plan.manage_url, team_url: plan.team_url, warning: bookingsWarning(user, plan.limits.bookings_per_month, used.bookings_per_month),
     meters: (Object.keys(METERS) as Meter[]).map((m) => ({ meter: m, label: METERS[m][1], used: used[m], limit: plan.limits[m] ?? null,
       ...(m === "event_types" && { paused: Math.max(0, own!.n - (plan.limits[m] ?? Infinity)) }) })),
   };

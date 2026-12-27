@@ -222,6 +222,13 @@ export async function finishLogin(req: Request, env: Env): Promise<{ user: User;
     env.DB.prepare("INSERT INTO identities (provider, subject, user_id, email, email_verified, created_at) VALUES ('account', ?, ?, ?, 1, ?) ON CONFLICT (provider, subject) DO UPDATE SET user_id = excluded.user_id, email = excluded.email")
       .bind(person.sub, user.id, person.email, Date.now()),
   ]);
+  // Asked at every sign-in: Platform gives one trial per person, so this also makes good an ask that failed.
+  try {
+    await inTime(env.PLATFORM!.startTrial(person.sub), 5_000);
+    await env.DB.prepare("UPDATE users SET plan_at = 0 WHERE id = ?").bind(user.id).run();
+  } catch (e) {
+    console.error("trial start failed", e);
+  }
   return { user, desktop, from: { sub: claims.sub, sid: claims.sid, iat: claims.iat, refresh: await seal(env, got.refresh_token) } };
 }
 

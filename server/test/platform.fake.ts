@@ -25,6 +25,8 @@ export const platformFake = (account: string, user: (id: string) => object | nul
   },
   user: async (id: string) => user(id),
   asked: [] as string[],
+  trials: [] as string[],
+  async startTrial(sub: string) { this.trials.push(sub); },
   live: true,
   whole: true,
   async checkSession(_claims: object) { return { ok: this.live }; },
