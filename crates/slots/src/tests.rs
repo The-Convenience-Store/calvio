@@ -159,6 +159,29 @@ fn a_guests_changes_close_at_the_cutoff_and_when_their_moves_are_used() {
 }
 
 #[test]
+fn a_week_runs_over_new_year() {
+    // Thursday 31 December 2026 is in the week of Monday 28 December, which ends on 4 January.
+    let day = |d: i64| MON + d * DAY;
+    assert_eq!(periods(&Fixed(0), day(17)), [(day(17), day(18)), (day(14), day(21)), (day(-13), day(18))]);
+}
+
+#[test]
+fn a_full_week_ends_at_local_midnight_after_a_clock_change() {
+    // Sunday 14 March is 23 hours long, so Monday starts 21 hours after the clocks spring forward.
+    let ask = RoomAsk {
+        caps: [1, 0],
+        seats: 1,
+        from: SPRING - 2 * H,
+        to: SPRING + 7 * DAY,
+        now: 0,
+        open: vec![SPRING + 20 * H, SPRING + 21 * H],
+        taken: vec![SPRING + H],
+    };
+    let monday_8_march = SPRING - 7 * H - 6 * DAY;
+    assert_eq!(in_room(&NewYork, &ask), Room { open: vec![SPRING + 21 * H], weeks: vec![monday_8_march], months: vec![] });
+}
+
+#[test]
 fn notice_and_days_ahead() {
     let l = Limits { min_notice: 60, max_days_ahead: 1, ..Limits::default() };
     assert_eq!(limit_broken(&Fixed(0), MON + 30 * MIN, MON, &l), Some(Broken::Notice));
