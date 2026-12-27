@@ -847,6 +847,9 @@ test("a guest's open times are read in three trips to the database, not one afte
     const bound = (s: any): any => ({ ...s, bind: (...a: unknown[]) => bound(s.bind(...a)), first: wrap(s.first), all: wrap(s.all), run: wrap(s.run) });
     return bound(st);
   };
+  // A batch is one trip, whatever is in it.
+  const batch = env.DB.batch;
+  env.DB.batch = async (all: any[]) => { if (out++ === 0) waves++; await Promise.resolve(); try { return await batch(all); } finally { out--; } };
   const r = await browser().call("GET", `/api/slots?handle=${o.handle}&slug=chat&days=3`);
   assert.equal(r.status, 200);
   assert.ok(waves <= 3, `the limit and lookup, the event type, then hours, bookings, overrides and calendars together: ${waves} waves`);

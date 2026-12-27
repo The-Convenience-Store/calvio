@@ -106,7 +106,8 @@ export async function teamSlots(env: Env, { et, hosts }: { et: EventType; hosts:
   if (!hosts.length) return [];
   const cal = ownerCalendar(env);
   if (et.mode === "collective") return (await B.sharedSlots(env.DB, cal, hosts, et, from, days, exclude)).slots;
-  const all = await Promise.allSettled(hosts.map((h) => B.openSlots(env.DB, cal, h, et, from, days, exclude)));
+  const all = await B.openSlotsOf(env.DB, cal, hosts.map((h): [User, EventType] => [h, et]), from, days, exclude);
+  all.forEach((r, i) => { if (r.status === "rejected") console.error("team times: a host was left out", hosts[i].id, r.reason); });
   const open = all.flatMap((r) => r.status === "fulfilled" ? [r.value.slots] : []);
   if (!open.length) throw (all[0] as PromiseRejectedResult).reason;
   return [...new Set(open.flat())].sort((a, b) => a - b);

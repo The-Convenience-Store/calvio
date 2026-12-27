@@ -50,6 +50,8 @@ export async function guestsSee(env: Env, user: User, et: EventType) {
 
 /** Busy times come from every connected account. New events go where targets() says. Moves and removals go to the account that holds the event. */
 export function ownerCalendar(env: Env): Calendar {
+  // Accounts read ahead for several people, each used once.
+  const read = new Map<string, Conn[]>();
   const holder = async (user: User, eventId: string, connection?: string | null) => {
     const kind: Kind = eventId.startsWith(CALDAV) ? "caldav" : eventId.startsWith(OUTLOOK) ? "outlook" : "google";
     const [found, b] = await Promise.all([rows<{ id: string }>(env, kind, user.id),
@@ -61,9 +63,16 @@ export function ownerCalendar(env: Env): Calendar {
   };
   return {
     zoom: zoomMeetings(env),
+    async ready(users) {
+      const kinds = ["google", "outlook", "caldav"] as const;
+      const found = await env.DB.batch(users.flatMap((u) => kinds.map((k) => env.DB.prepare(`SELECT * FROM ${TABLES[k]} WHERE user_id = ? ORDER BY created_at, rowid`).bind(u.id))));
+      users.forEach((u, i) => read.set(u.id, kinds.flatMap((kind, j) => found[i * 3 + j].results.map((row) => ({ kind, row }) as Conn))));
+    },
     async busy(user, fromMs, toMs) {
+      const conns = read.get(user.id) ?? await load(env, user.id);
+      read.delete(user.id);
       // Every account is asked even when one fails, so each learns whether it still works. Then it fails closed: leaving an account out could double-book.
-      const all = await Promise.allSettled((await load(env, user.id)).map((c) => account(env, c).busy(user, fromMs, toMs)));
+      const all = await Promise.allSettled(conns.map((c) => account(env, c).busy(user, fromMs, toMs)));
       const failed = all.filter((r) => r.status === "rejected").map((r) => r.reason);
       if (failed.length) throw failed.find((e) => e instanceof UserError) ?? failed[0];
       return all.flatMap((r) => r.status === "fulfilled" ? r.value : []);

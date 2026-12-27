@@ -166,7 +166,12 @@ export const slugOf = (t: string) => `CASE WHEN ${t}.team_id IS NULL THEN ${t}.s
 /** An event type by id, with where to book it again. */
 export const TYPE_BY_ID = `SELECT e.*, (SELECT 'team/' || p.handle || CASE WHEN e.active = 1 THEN '/' || ${slugOf("e")} ELSE '' END FROM team_pages p WHERE p.team_id = e.team_id) AS page FROM event_types e WHERE e.id = ?`;
 /** Bookings that take up any of these people's time, held or joined. Bind the JSON list of their ids twice. */
-export const TAKES = (b: string) => `(${b}.user_id IN (SELECT value FROM json_each(?)) OR ${b}.id IN (SELECT booking_id FROM booking_hosts WHERE user_id IN (SELECT value FROM json_each(?))))`;
+// Each side of "their own or co-hosted" goes through its own index. An OR here made SQLite read everybody's history.
+// shortcut: co-hosted ids have no time on them, so those are all looked up; give booking_hosts a start time if that grows.
+export const TAKES = (b: string) => `${b}.id IN (SELECT id FROM bookings WHERE user_id IN (SELECT value FROM json_each(?)) AND start_utc > ? AND start_utc < ?
+  UNION ALL SELECT booking_id FROM booking_hosts WHERE user_id IN (SELECT value FROM json_each(?)))`;
+/** A booking is at most 8 hours with 4 hours of buffer each side (the schema's limits), so one that reaches a range starts less than a day from it. */
+export const takes = (ids: string, from = -8.64e15, to = 8.64e15) => [ids, from - DAY, to + DAY, ids];
 export const idsOf = (people: User[]) => JSON.stringify(people.map((u) => u.id));
 export const typeById = async (db: D1Database, id: string) => { const et = await db.prepare("SELECT * FROM event_types WHERE id = ?").bind(id).first<EventType>(); return et && parsed(et); };
 /** Names as a sentence has them. */
@@ -189,6 +194,8 @@ export const typeFor = (et: EventType, b: { poll_id?: string | null; start_utc?:
 /** An outside calendar the owner connected. Busy times block slots; bookings become events. */
 export type Calendar = {
   busy(user: User, fromMs: number, toMs: number): Promise<{ start: number; end: number }[]>;
+  /** Reads these people's calendar accounts in one query, for the busy calls that follow. */
+  ready?(users: User[]): Promise<void>;
   createEvent(user: User, et: EventType, b: Booking): Promise<{ id: string; meetUrl: string | null; connection?: string } | null>;
   moveEvent(user: User, eventId: string, startMs: number, endMs: number): Promise<void>;
   /** quiet: without telling the guests. Outlook can't be quiet. */
@@ -532,37 +539,57 @@ export async function removeDateOverride(db: D1Database, user: User, date: strin
 
 /** Open times, the weeks and months that are full, and for a group event type the places left at each, keyed by start in UTC ms. excludeId: a booking being moved, so its own time counts as open. */
 export async function openSlots(db: D1Database, cal: Calendar, user: User, et: EventType, fromMs: number, days: number, excludeId = "") {
+  const [found] = await openSlotsOf(db, cal, [[user, et]], fromMs, days, excludeId);
+  if (found.status === "rejected") throw found.reason;
+  return found.value;
+}
+
+/** openSlots for several people, each with their own event type settings. Their rows come in one batch and their calendar accounts in
+ * another, so a team stays far under the 50 queries D1's free plan gives a request. */
+export async function openSlotsOf(db: D1Database, cal: Calendar, people: [User, EventType][], fromMs: number, days: number, excludeId = "") {
   need(Math.abs(fromMs - Date.now()) <= FAR, "From must be a date within ten years");
   days = Math.trunc(Number(days));
   need(Number.isFinite(days), "Days must be a whole number");
   const toMs = fromMs + Math.min(Math.max(1, days), MAX_DAYS) * DAY;
   // Look past both ends by the buffers, and a day either side so the daily cap sees whole days.
-  const lo = fromMs - et.buffer_before * 60_000 - DAY, hi = toMs + et.buffer_after * 60_000 + DAY;
-  // None of these needs another's answer, so they all go at once.
-  const [{ windows }, rows, self, overrideRows, busy] = await Promise.all([
-    getAvailability(db, user),
-    db.prepare(`SELECT b.event_type_id AS et, b.start_utc AS start, b.end_utc AS end, e.buffer_before AS bb, e.buffer_after AS ba FROM bookings b JOIN event_types e ON e.id = b.event_type_id
-      WHERE ${TAKES("b")} AND b.status IN ('confirmed', 'pending') AND b.id <> ? AND b.start_utc < ? AND b.end_utc > ?`)
-      .bind(idsOf([user]), idsOf([user]), excludeId, hi, lo).all<{ et: string; start: number; end: number; bb: number; ba: number }>().then((r) => r.results),
-    // The booking being moved still sits on the outside calendar; its time shouldn't count against itself.
-    excludeId ? db.prepare(`SELECT b.start_utc AS start, b.end_utc AS "end" FROM bookings b WHERE b.id = ? AND ${TAKES("b")}`).bind(excludeId, idsOf([user]), idsOf([user])).first<{ start: number; end: number }>() : null,
-    db.prepare("SELECT date, start_min AS startMin, end_min AS endMin FROM date_overrides WHERE user_id = ? AND date >= ? AND date <= ?")
-      .bind(user.id, isoDay(localDay(lo, user.timezone)), isoDay(localDay(hi, user.timezone))).all<OverrideRow>().then((r) => r.results),
-    cal.busy(user, lo, hi).catch((e) => {
-      if (e instanceof UserError) throw e;
-      console.error(e);
-      throw new UserError("The calendar could not be checked. Try again in a moment.", 503);
-    }),
-  ]);
-  // Hours, limits, busy times, other bookings, group sessions and the daily cap are all weighed in the slot engine.
-  const open = openTimes({
-    windows, tz: user.timezone, minutes: et.minutes, fromMs, toMs, nowMs: Date.now(), busy, limits: limitsOf(et),
-    overrides: groupOverrides(overrideRows), dailyCap: et.daily_cap, seats: et.seats, hole: self,
-    // Another type's booking keeps its own buffers; this type's sessions get theirs in the engine.
-    booked: rows.map((r) => r.et === et.id ? { sameType: true, start: r.start, end: r.end } : { sameType: false, start: r.start - r.bb * 60_000, end: r.end + r.ba * 60_000 }),
-  });
-  const places: Record<number, number> = et.seats > 1 ? Object.fromEntries(open.map((o) => [o.start, o.places])) : {};
-  return { ...await inRoom(db, et, user.id, open.map((o) => o.start), user.timezone, fromMs, toMs, excludeId), places };
+  const span = (et: EventType) => ({ lo: fromMs - et.buffer_before * 60_000 - DAY, hi: toMs + et.buffer_after * 60_000 + DAY });
+  const reads = db.batch(people.flatMap(([user, et]) => {
+    const { lo, hi } = span(et);
+    return [
+      db.prepare("SELECT weekday, start_min AS startMin, end_min AS endMin FROM availability WHERE user_id = ? ORDER BY weekday, start_min").bind(user.id),
+      db.prepare(`SELECT b.event_type_id AS et, b.start_utc AS start, b.end_utc AS end, e.buffer_before AS bb, e.buffer_after AS ba FROM bookings b JOIN event_types e ON e.id = b.event_type_id
+        WHERE ${TAKES("b")} AND +b.status IN ('confirmed', 'pending') AND b.id <> ? AND b.start_utc < ? AND b.end_utc > ?`)
+        .bind(...takes(idsOf([user]), lo, hi), excludeId, hi, lo),
+      // The booking being moved still sits on the outside calendar; its time shouldn't count against itself.
+      db.prepare(`SELECT b.start_utc AS start, b.end_utc AS "end" FROM bookings b WHERE b.id = ? AND ${TAKES("b")}`).bind(excludeId, ...takes(idsOf([user]))),
+      db.prepare("SELECT date, start_min AS startMin, end_min AS endMin FROM date_overrides WHERE user_id = ? AND date >= ? AND date <= ?")
+        .bind(user.id, isoDay(localDay(lo, user.timezone)), isoDay(localDay(hi, user.timezone))),
+    ];
+  }));
+  // If this fails, each calendar check asks for its own accounts.
+  const ready = cal.ready?.(people.map(([user]) => user)).catch((e) => console.error(e));
+  return Promise.allSettled(people.map(async ([user, et], i) => {
+    const { lo, hi } = span(et);
+    const [all, busy] = await Promise.all([
+      reads,
+      Promise.resolve(ready).then(() => cal.busy(user, lo, hi)).catch((e) => {
+        if (e instanceof UserError) throw e;
+        console.error(e);
+        throw new UserError("The calendar could not be checked. Try again in a moment.", 503);
+      }),
+    ]);
+    const [windows, rows, [self = null], overrideRows] = all.slice(i * 4, i * 4 + 4).map((r) => r.results) as
+      [Window[], { et: string; start: number; end: number; bb: number; ba: number }[], { start: number; end: number }[], OverrideRow[]];
+    // Hours, limits, busy times, other bookings, group sessions and the daily cap are all weighed in the slot engine.
+    const open = openTimes({
+      windows, tz: user.timezone, minutes: et.minutes, fromMs, toMs, nowMs: Date.now(), busy, limits: limitsOf(et),
+      overrides: groupOverrides(overrideRows), dailyCap: et.daily_cap, seats: et.seats, hole: self,
+      // Another type's booking keeps its own buffers; this type's sessions get theirs in the engine.
+      booked: rows.map((r) => r.et === et.id ? { sameType: true, start: r.start, end: r.end } : { sameType: false, start: r.start - r.bb * 60_000, end: r.end + r.ba * 60_000 }),
+    });
+    const places: Record<number, number> = et.seats > 1 ? Object.fromEntries(open.map((o) => [o.start, o.places])) : {};
+    return { ...await inRoom(db, et, user.id, open.map((o) => o.start), user.timezone, fromMs, toMs, excludeId), places };
+  }));
 }
 
 /** Times when all these people are free, on the first one's hours. The others' hours can start at other minutes or be half an hour off in
@@ -574,9 +601,9 @@ export async function sharedSlots(db: D1Database, cal: Calendar, hosts: User[], 
   const marks = (await db.prepare(`SELECT start_min AS a, end_min AS b FROM availability WHERE user_id IN (SELECT value FROM json_each(?1))
     UNION SELECT COALESCE(start_min, 0), COALESCE(end_min, 0) FROM date_overrides WHERE user_id IN (SELECT value FROM json_each(?1))`).bind(ids).all<{ a: number; b: number }>()).results;
   const piece = sharedPiece(et.minutes, marks.flatMap((m) => [m.a, m.b]));
-  const [mine, ...theirs] = await Promise.all([openSlots(db, cal, first, et, fromMs, days, excludeId),
-    ...rest.map((u) => openSlots(db, cal, u, { ...et, minutes: piece }, fromMs, days, excludeId).then((r) => r.slots))]);
-  return { slots: sharedStarts(mine.slots, theirs, et.minutes, piece), places: {} as Record<number, number> };
+  const found = await openSlotsOf(db, cal, [[first, et], ...rest.map((u): [User, EventType] => [u, { ...et, minutes: piece }])], fromMs, days, excludeId);
+  const [mine, ...theirs] = found.map((r) => { if (r.status === "rejected") throw r.reason; return r.value.slots; });
+  return { slots: sharedStarts(mine, theirs, et.minutes, piece), places: {} as Record<number, number> };
 }
 
 /** The rules a new or moved booking must meet. excludeId is the booking being moved, and mates are the others who join it. */
@@ -724,7 +751,7 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
   const [res] = await db.batch([db.prepare(
     `INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, guest_lang, change_hours, moves_left, guests_hidden)
      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${timeHidden()}
-     WHERE NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND x.status IN ('confirmed', 'pending')
+     WHERE NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.status IN ('confirmed', 'pending')
          AND x.start_utc - e.buffer_before * 60000 < ? AND x.end_utc + e.buffer_after * 60000 > ? AND NOT (x.event_type_id = ? AND x.start_utc = ?))
        AND (SELECT COUNT(*) FROM bookings WHERE event_type_id = ? AND user_id = ? AND start_utc = ? AND status IN ('confirmed', 'pending')) < ?
        AND ${caps.sql}
@@ -733,7 +760,7 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
        AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?)`,
   ).bind(b.id, b.event_type_id, b.user_id, b.start_utc, b.end_utc, b.guest_name, b.guest_email, JSON.stringify(answers), JSON.stringify(location), b.meet_url, await hashToken(token), guestTz, b.created_at, b.status, b.created_at, guest ? "guest" : "owner", b.guest_lang ?? null, et.change_hours ?? null, et.max_moves ?? null, et.id, et.id, b.start_utc,
     // Only a group session shares its time. For a team, someone else may hold a meeting at the same start that one of these people joins.
-    busy, busy, b.end_utc + et.buffer_after * 60_000, b.start_utc - et.buffer_before * 60_000, et.team_id ? "" : et.id, b.start_utc,
+    ...takes(busy, b.start_utc, b.end_utc), b.end_utc + et.buffer_after * 60_000, b.start_utc - et.buffer_before * 60_000, et.team_id ? "" : et.id, b.start_utc,
     et.id, user.id, b.start_utc, et.seats,
     ...caps.binds, et.id,
     hold, user.id, email, b.created_at, HOLDS_PER_GUEST,
@@ -787,14 +814,14 @@ export async function bookPoll(db: D1Database, cal: Calendar, user: User, eventT
       SELECT json_extract(j.value, '$.id'), ?, ?, ?, ?, json_extract(j.value, '$.name'), json_extract(j.value, '$.email'), '[]', ?, json_extract(j.value, '$.hash'), json_extract(j.value, '$.tz'), ?, 'confirmed', ?, ?, json_extract(j.value, '$.lang'), ?, ?, (SELECT hide_guests FROM polls WHERE id = ?) OR ${timeHidden()}
       FROM json_each(?) j
       WHERE EXISTS (SELECT 1 FROM polls WHERE id = ? AND user_id = ? AND status = 'open')
-        AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND x.${live}
+        AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.${live}
           AND x.start_utc - e.buffer_before * 60000 < ? AND x.end_utc + e.buffer_after * 60000 > ? AND NOT (x.event_type_id = ? AND x.start_utc = ?))
         AND (SELECT COUNT(*) FROM bookings WHERE event_type_id = ? AND start_utc = ? AND ${live}) <= ?
         AND ${caps.sql}
         AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
         AND (? IS NULL OR (${MONTH_BOOKINGS}) + ? <= ?)`)
       .bind(et.id, user.id, start, end, JSON.stringify(et.location), now, now, option.poll_id, eventType.change_hours ?? null, eventType.max_moves ?? null, option.poll_id, et.id, et.id, start, JSON.stringify(rows.map(({ token, ...r }) => r)),
-        option.poll_id, user.id, idsOf([user]), idsOf([user]), end + et.buffer_after * 60_000, start - et.buffer_before * 60_000, et.id, start,
+        option.poll_id, user.id, ...takes(idsOf([user]), start, end), end + et.buffer_after * 60_000, start - et.buffer_before * 60_000, et.id, start,
         et.id, start, eventType.seats > 1 ? eventType.seats - n : 0,
         ...caps.binds, et.id,
         room?.max ?? null, user.id, since, n, room?.max ?? null),
@@ -1040,11 +1067,11 @@ export async function getBooking(db: D1Database, user: User, id?: string, nowMs 
 }
 
 /** Whose bookings to list: the person's own, or every one of a team's, for its admins. */
-const whose = (user: User, team?: string) => team ? { sql: "e.team_id = ?", args: [team] } : { sql: TAKES("b"), args: [idsOf([user]), idsOf([user])] };
+const whose = (user: User, team?: string, from?: number, to?: number) => team ? { sql: "e.team_id = ?", args: [team] } : { sql: TAKES("b"), args: takes(idsOf([user]), from, to) };
 
 /** Upcoming bookings. With cancelled, the upcoming ones that were cancelled too, with who cancelled and why. team is one the user is an admin of. */
 export async function listBookings(db: D1Database, user: User, fromMs = Date.now(), cancelled = false, team?: string) {
-  const w = whose(user, team);
+  const w = whose(user, team, fromMs);
   // Every live booking is listed; only cancelled and declined ones are capped, in their own query, so they never crowd out live ones.
   const pick = (statuses: string, cap = "") => db.prepare(`${LISTED}
     WHERE ${w.sql} AND b.status IN (${statuses}) AND b.end_utc > ? ORDER BY b.start_utc ${cap}`).bind(...w.args, fromMs).all<Listed>();
@@ -1055,7 +1082,7 @@ export async function listBookings(db: D1Database, user: User, fromMs = Date.now
 export const PAST_PAGE = 50;
 /** Meetings that already happened, newest first, a page at a time from offset. */
 export async function listPastBookings(db: D1Database, user: User, offset = 0, nowMs = Date.now(), team?: string) {
-  const w = whose(user, team), skip = Math.max(0, Math.floor(Number(offset) || 0));
+  const w = whose(user, team, undefined, nowMs), skip = Math.max(0, Math.floor(Number(offset) || 0));
   return shapeListed(user, (await db.prepare(`${LISTED}
     WHERE ${w.sql} AND b.status = 'confirmed' AND b.end_utc <= ? ORDER BY b.start_utc DESC, b.id LIMIT ? OFFSET ?`)
     .bind(...w.args, nowMs, PAST_PAGE, skip).all<Listed>()).results, Boolean(team));
@@ -1168,11 +1195,11 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
   const had = parsed(cur), { meeting_id: zoomId, join_url: _, ...place } = had.location ?? ({} as Partial<BookedLocation>);
   const row = await db.prepare(
     `UPDATE bookings SET start_utc = ?, end_utc = ?, guest_tz = COALESCE(?, guest_tz), confirmed_for = ?, release_at = NULL, scheduled_at = ?, change_hours = CASE WHEN ? THEN change_hours END, moves_left = moves_left - ?, ics_seq = ics_seq + 1, user_id = ?${to ? ", calendar_event_id = NULL, calendar_connection = NULL, location = ?, meet_url = ?" : ""} WHERE id = ? AND user_id = ? AND status = 'confirmed' AND (? = 0 OR moves_left IS NULL OR moves_left > 0)
-       AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types t ON t.id = x.event_type_id WHERE ${TAKES("x")} AND x.id <> ? AND x.status IN ('confirmed', 'pending')
+       AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types t ON t.id = x.event_type_id WHERE ${TAKES("x")} AND x.id <> ? AND +x.status IN ('confirmed', 'pending')
          AND x.start_utc - t.buffer_before * 60000 < ? AND x.end_utc + t.buffer_after * 60000 > ?)
        AND ${caps.sql}
        AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?) RETURNING *`,
-  ).bind(start, end, guestTz, by === "guest" ? start : null, Date.now(), by === "guest" ? 1 : 0, by === "guest" ? 1 : 0, host.id, ...(to ? [had.location ? JSON.stringify(place) : null, had.location?.kind === "link" ? had.location.url : null] : []), id, user.id, by === "guest" ? 1 : 0, busy, busy, id, end + e.buffer_after * 60_000, start - e.buffer_before * 60_000,
+  ).bind(start, end, guestTz, by === "guest" ? start : null, Date.now(), by === "guest" ? 1 : 0, by === "guest" ? 1 : 0, host.id, ...(to ? [had.location ? JSON.stringify(place) : null, had.location?.kind === "link" ? had.location.url : null] : []), id, user.id, by === "guest" ? 1 : 0, ...takes(busy, start, end), id, end + e.buffer_after * 60_000, start - e.buffer_before * 60_000,
     ...caps.binds, to?.room?.max ?? null, host.id, monthStart(host.timezone), to?.room?.max ?? null).first<Booking>();
   // Two moves sent at once: the other one may have been the last allowed.
   if (!row && by === "guest" && cur.moves_left != null) {

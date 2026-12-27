@@ -112,12 +112,12 @@ export async function bookRun(env: Env, user: User, et: EventType, a: RunInput, 
   const [res] = await db.batch([
     db.prepare(`${R} INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, origin, series_id, guest_lang, series_no, change_hours, moves_left, guests_hidden)
       SELECT r.id, ?, ?, r.s, r.e, ?, ?, ?, ?, ?, r.hash, ?, ?, 'confirmed', ?, ?, ?, ?, ?, r.no, ?, ?, ${B.timeHidden("r.s")} FROM r
-      WHERE NOT EXISTS (SELECT 1 FROM r q JOIN bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND x.status IN ${HELD} AND ${clash})
+      WHERE NOT EXISTS (SELECT 1 FROM r q JOIN bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.status IN ${HELD} AND ${clash})
         AND ${["d", "w", "m"].map((p) => `(? = 0 OR NOT EXISTS (SELECT 1 FROM r q WHERE (SELECT COUNT(DISTINCT start_utc) FROM bookings WHERE event_type_id = ? AND user_id = ? AND status IN ${HELD} AND start_utc >= q.${p}0 AND start_utc < q.${p}1 AND start_utc NOT IN (SELECT s FROM r)) + (SELECT COUNT(*) FROM r z WHERE z.s >= q.${p}0 AND z.s < q.${p}1) > ?))`).join(" AND ")}
         AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
         AND (? IS NULL OR (${MONTH_BOOKINGS}) + ? <= ?)`)
       .bind(json, et.id, user.id, name, email, JSON.stringify(answers), JSON.stringify(location), location?.kind === "link" ? location.url : null, guestTz, now, now, guest ? "guest" : "owner", env.origin ?? null, id, lang, et.change_hours ?? null, et.max_moves ?? null, et.id, et.id,
-        busy, busy, after, ahead,
+        ...B.takes(busy, Math.min(...starts), Math.max(...starts) + long), after, ahead,
         ...[et.daily_cap, et.week_cap, et.month_cap].flatMap((cap) => [cap, et.id, user.id, cap]), et.id,
         o.room?.max ?? null, user.id, since, n, o.room?.max ?? null),
     ...others.map((e) => db.prepare("INSERT INTO booking_guests (booking_id, email) SELECT id, ? FROM bookings WHERE series_id = ?").bind(e, id)),
@@ -125,8 +125,8 @@ export async function bookRun(env: Env, user: User, et: EventType, a: RunInput, 
     ...(o.from ? [db.prepare("UPDATE form_responses SET booking_id = ?1 WHERE id = ?2 AND user_id = ?3 AND booking_id IS NULL AND EXISTS (SELECT 1 FROM bookings WHERE id = ?1)").bind(rows[0].id, o.from.id, user.id)] : []),
   ]);
   if (res.meta.changes !== n) {
-    const took = (await db.prepare(`${R} SELECT q.s FROM r q WHERE EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND x.status IN ${HELD} AND ${clash}) ORDER BY q.s`)
-      .bind(json, busy, busy, after, ahead).all<{ s: number }>()).results.map((r) => r.s);
+    const took = (await db.prepare(`${R} SELECT q.s FROM r q WHERE EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.status IN ${HELD} AND ${clash}) ORDER BY q.s`)
+      .bind(json, ...B.takes(busy, Math.min(...starts), Math.max(...starts) + long), after, ahead).all<{ s: number }>()).results.map((r) => r.s);
     if (took.length) throw gone(took);
     if (o.room) {
       const used = (await db.prepare(`SELECT (${MONTH_BOOKINGS}) AS n`).bind(user.id, since).first<{ n: number }>())?.n ?? 0;
