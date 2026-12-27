@@ -1250,14 +1250,16 @@ function block(ip: string) {
   return groups.slice(0, 4).map((g, i) => (parseInt(g, 16) & (i === 3 ? 0xff00 : 0xffff)).toString(16)).join(":") + "::/56";
 }
 
-/** Counts a request against key and says whether it's over limit in the current window of `minutes`. */
+/** Counts a request against key and says whether it's over limit in the current window of `minutes`.
+ * Once over, nothing is written, so no row comes back. */
 export async function overLimit(db: D1Database, key: string, limit: number, minutes = 1, by = 1) {
   const minute = Math.floor(Date.now() / 60_000);
-  const row = await db.prepare(`INSERT INTO rate_limits (key, n, at) VALUES (?, ?, ?)
-    ON CONFLICT(key) DO UPDATE SET n = CASE WHEN at = excluded.at THEN n + excluded.n ELSE excluded.n END, at = excluded.at RETURNING n`)
-    .bind(key, by, minute - (minute % minutes)).first<{ n: number }>();
+  const row = await db.prepare(`INSERT INTO rate_limits (key, n, at) VALUES (?1, ?2, ?3)
+    ON CONFLICT(key) DO UPDATE SET n = CASE WHEN at = excluded.at THEN n + excluded.n ELSE excluded.n END, at = excluded.at WHERE at <> excluded.at OR n <= ?4 RETURNING n`)
+    // D1 takes Infinity as nothing, which no count is under.
+    .bind(key, by, minute - (minute % minutes), Math.min(limit, Number.MAX_SAFE_INTEGER)).first<{ n: number }>();
   if (Math.random() < 0.01) await db.prepare("DELETE FROM rate_limits WHERE at < ?").bind(minute - 1440).run();
-  return (row?.n ?? 0) > limit;
+  return !row || row.n > limit;
 }
 
 /** Refuses a booking or move once the guest address has had its share today; `count` adds that many after it went through.
