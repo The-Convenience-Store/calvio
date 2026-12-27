@@ -1,9 +1,11 @@
 // Visits to booking pages, for their owner: daily totals by source. No cookie, and nothing kept on the guest's device.
 import { getOwner } from "../auth/auth.ts";
-import { overLimit, type Env } from "../bookings/booking.ts";
+import { isoDay, overLimit, type Env } from "../bookings/booking.ts";
 import { localDay } from "../slots/slots.ts";
 
 const DAY = 86_400_000, SOON = 7 * DAY, KEEP_DAYS = 100, TAG_FROM = 5, SOURCES_A_DAY = 10;
+/** New visits counted in a day on the whole server, unless VISITS_A_DAY says otherwise. Keeps counting from using up the database writes bookings need. */
+const A_DAY = 2500;
 /** With this much minimum notice (minutes) nothing is ever free in the next 7 days, so there's no number to give. */
 const NEVER_SOON = 7 * 24 * 60;
 
@@ -19,6 +21,20 @@ function sourceOf(seen: Seen, here: string): [string, string] {
   if (tag) return ["tag", tag];
   const site = typeof seen.site === "string" ? seen.site.toLowerCase() : "";
   return HOST.test(site) && site !== here ? ["site", site.slice(0, 40)] : ["direct", ""];
+}
+
+export const aDay = (env: Env) => env.VISITS_A_DAY === "off" ? Infinity : /^\d+$/.test(env.VISITS_A_DAY ?? "") ? Number(env.VISITS_A_DAY) : A_DAY;
+
+// A day that's full stays full, so it's read once more and then remembered: a flood past the number costs no reads either.
+const fullDays = new WeakMap<D1Database, Set<string>>();
+/** True once the day has its number of visits. From then on nothing about a visit is written: not the visit, the pick or the booking. */
+async function stopped(env: Env, link: Link) {
+  const most = aDay(env), day = localDay(Date.now(), link.tz) / DAY, mark = `${day} ${most}`;
+  if (most === Infinity || fullDays.get(env.DB)?.has(mark)) return most !== Infinity;
+  const { n } = (await env.DB.prepare("SELECT COALESCE(SUM(visits), 0) AS n FROM visits WHERE day = ?").bind(day).first<{ n: number }>())!;
+  if (n < most) return false;
+  fullDays.set(env.DB, (fullDays.get(env.DB) ?? new Set()).add(mark));
+  return true;
 }
 
 // The cap on tags and sites is decided inside the one statement, so calls at the same moment can't pass it.
@@ -39,14 +55,16 @@ async function own(env: Env, req: Request, link: Link) {
 
 /**
  * The page's message: it was seen (with the first free time, or "none"), or a time was picked. A reload within 30 minutes isn't
- * counted again, and picked counts only after a visit from the same address.
+ * counted again, picked counts once a day and only after a visit from the same address, so there are never more picks than visits.
  */
 export async function countStep(env: Env, req: Request, ip: string, link: Link, body: Seen & { step?: unknown; first?: unknown }) {
   const step = body.step === "picked" ? "picked" : "visit", db = env.DB;
-  if (await overLimit(db, `visit:${step}:${ip}`, 30) || await own(env, req, link)) return;
-  const key = (of: string) => `seen:${of}:${link.id}:${ip}`;
-  if (step === "picked" && !await db.prepare("SELECT 1 FROM rate_limits WHERE key = ?").bind(key("visit")).first()) return;
-  if (await overLimit(db, key(step), 1, 30)) return;
+  if (await stopped(env, link) || await own(env, req, link)) return;
+  const key = (of: string) => `seen:${of}:${link.id}:${ip}`, row = (of: string) => db.prepare("SELECT at FROM rate_limits WHERE key = ?").bind(key(of)).first<{ at: number }>();
+  if (step === "picked" && !await row("visit")) return;
+  // Read before writing, so a reload writes nothing.
+  const minutes = step === "picked" ? 1440 : 30, minute = Math.floor(Date.now() / 60_000);
+  if ((await row(step))?.at === minute - (minute % minutes) || await overLimit(db, key(step), 1, minutes)) return;
   // A first time that isn't ahead of now says nothing either way.
   const now = Date.now(), first = body.first, noTime = link.minNotice < NEVER_SOON && (first === "none" || typeof first === "number" && first > now + SOON);
   await add(db, link, sourceOf(body, new URL(req.url).hostname), step === "picked" ? { picked: 1 } : { visits: 1, noTime: noTime ? 1 : 0 });
@@ -54,7 +72,7 @@ export async function countStep(env: Env, req: Request, ip: string, link: Link, 
 
 /** A booking made on the page itself. No reload rule: the booking limits already hold it. */
 export async function countBooked(env: Env, req: Request, link: Link, seen: Seen) {
-  if (!await own(env, req, link)) await add(env.DB, link, sourceOf(seen, new URL(req.url).hostname), { booked: 1 });
+  if (!await stopped(env, link) && !await own(env, req, link)) await add(env.DB, link, sourceOf(seen, new URL(req.url).hostname), { booked: 1 });
 }
 
 /** Once a day is enough, and it reads the whole table. */
@@ -68,7 +86,7 @@ type Row = { event_type_id: string; kind: string; source: string; visits: number
  * What the owner is shown for these links between two days (both as UTC midnight of the date, both included). Each step is capped at
  * the one before, and a tag is named only from 5 visits, since a tag made for one person would say who came.
  */
-export async function visitReport(db: D1Database, types: { id: string; min_notice: number }[], from: number, to: number) {
+export async function visitReport(db: D1Database, types: { id: string; min_notice: number }[], from: number, to: number, most = Infinity) {
   const rows = (await db.prepare(`SELECT event_type_id, kind, source, SUM(visits) AS visits, SUM(no_time) AS no_time, SUM(picked) AS picked, SUM(booked) AS booked FROM visits
     WHERE event_type_id IN (SELECT value FROM json_each(?1)) AND day BETWEEN ?2 AND ?3 GROUP BY event_type_id, kind, source`)
     .bind(JSON.stringify(types.map((t) => t.id)), from / DAY, to / DAY).all<Row>()).results
@@ -85,7 +103,10 @@ export async function visitReport(db: D1Database, types: { id: string; min_notic
     at.list.push(...list);
     shown.set(kind + " " + name, at);
   }
+  // The days counting stopped on, worked out from the totals. The number is the server's, whoever's links were asked for.
+  const full = most === Infinity || !most ? [] : (await db.prepare("SELECT day FROM visits WHERE day BETWEEN ? AND ? GROUP BY day HAVING SUM(visits) >= ? ORDER BY day").bind(from / DAY, to / DAY, most).all<{ day: number }>()).results;
   return {
+    stopped: full.map((r) => isoDay(r.day * DAY)),
     all: { ...counts(rows, types.length > 0 && hidden.size === types.length), sources: [...shown.values()].map((s) => ({ kind: s.kind, name: s.name, visits: sum(s.list, "visits"), picked_time: sum(s.list, "picked"), booked: sum(s.list, "booked") }))
       .filter((s) => s.visits).sort((a, b) => b.visits - a.visits || String(a.name).localeCompare(String(b.name))) },
     of: (id: string) => counts(rows.filter((r) => r.event_type_id === id), hidden.has(id)),

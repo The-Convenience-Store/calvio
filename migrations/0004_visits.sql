@@ -8,5 +8,5 @@ CREATE TABLE visits (
   no_time INTEGER NOT NULL DEFAULT 0, -- visits that saw no free time in the next 7 days
   picked INTEGER NOT NULL DEFAULT 0,
   booked INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (event_type_id, day, kind, source)
+  PRIMARY KEY (day, event_type_id, kind, source) -- day first: the server's total for a day is read before anything is written
 ) WITHOUT ROWID;

@@ -9,8 +9,8 @@ import { runTool } from "../assistant/mcp.ts";
 import { DAY, setup } from "../test/owner.fake.ts";
 import { pruneVisits } from "./visits.ts";
 
-async function host(more: Record<string, unknown> = {}) {
-  const s = setup(), ava = s.owner("ava");
+async function host(more: Record<string, unknown> = {}, env: Record<string, unknown> = {}) {
+  const s = setup(env), ava = s.owner("ava");
   const run = (tool: string, args: Record<string, unknown> = {}) => runTool(s.env, ava, tool, args) as Promise<any>;
   await run("create_event_type", { slug: "coach", title: "Coaching", minutes: 30, ...more });
   const jobs: Promise<unknown>[] = [];
@@ -39,7 +39,7 @@ test("a visit, a picked time and a booking are counted by where the guest came f
   assert.equal(booked.status, 201);
   assert.deepEqual(s.rows(), [{ kind: "site", source: "news.example.com", visits: 1, no_time: 0, picked: 1, booked: 1 }]);
   const got = await s.run("get_insights");
-  assert.deepEqual(got.visits, { total: 1, picked_time: 1, booked: 1, no_free_time: 0, sources: [{ kind: "site", name: "news.example.com", visits: 1, picked_time: 1, booked: 1 }] });
+  assert.deepEqual(got.visits, { total: 1, picked_time: 1, booked: 1, no_free_time: 0, sources: [{ kind: "site", name: "news.example.com", visits: 1, picked_time: 1, booked: 1 }], stopped_days: [] });
   assert.deepEqual(got.event_types[0].visits, { total: 1, picked_time: 1, booked: 1, no_free_time: 0 });
 });
 
@@ -92,16 +92,51 @@ test("with 7 days or more of minimum notice there's no number", async () => {
   assert.equal(got.event_types[0].visits.no_free_time, null);
 });
 
-test("only JSON is taken, and one address is held to 30 a minute", async () => {
+test("only JSON is taken", async () => {
   const s = await host();
   const form = await s.send("/api/visit", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ handle: "ava", slug: "coach" }) });
   assert.equal(form.status, 415);
   assert.deepEqual(s.rows(), []);
-  for (let n = 0; n < 31; n++) await s.visit();
-  assert.equal((s.raw.prepare("SELECT n FROM rate_limits WHERE key LIKE 'visit:visit:%'").get() as { n: number }).n, 31);
-  s.raw.prepare("DELETE FROM rate_limits WHERE key LIKE 'seen:%'").run();
+});
+
+test("a quick reload writes nothing, and picks are once a day, so never more than visits", async (t) => {
+  const s = await host();
   await s.visit();
-  assert.equal(s.rows()[0].visits, 1);
+  await s.picked();
+  const real = s.env.DB.prepare, writes: string[] = [];
+  s.env.DB.prepare = (sql: string) => (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql) && writes.push(sql), real(sql));
+  for (let n = 0; n < 40; n++) { await s.visit(); await s.picked(); }
+  assert.deepEqual(writes, []);
+  // An hour on, the visit counts again and the pick doesn't.
+  const later = Date.now() + 3_600_000;
+  t.mock.method(Date, "now", () => later);
+  await s.visit();
+  await s.picked();
+  assert.deepEqual([s.rows()[0].visits, s.rows()[0].picked], [2, 1]);
+});
+
+test("past the day's number nothing is written, a booking still works, and the day is named", async () => {
+  const s = await host({}, { VISITS_A_DAY: "2" }), [start] = await s.times();
+  await s.visit({}, "203.0.113.1");
+  await s.visit({}, "203.0.113.2");
+  const kept = () => JSON.stringify([s.rows(), s.raw.prepare("SELECT key, n, at FROM rate_limits WHERE key LIKE 'seen:%' OR key LIKE 'visit:%' ORDER BY key").all()]);
+  const before = kept();
+  await s.visit({}, "203.0.113.3");
+  await s.picked({}, "203.0.113.1");
+  const booked = await s.post("/api/book", { handle: "ava", slug: "coach", start, name: "Gia", email: "gia@example.com", seen: {} });
+  assert.equal(booked.status, 201);
+  assert.equal(kept(), before);
+  const day = new Date(Math.floor(Date.now() / DAY) * DAY).toISOString().slice(0, 10);
+  assert.deepEqual((await s.seen()).stopped_days, [day]);
+});
+
+test("VISITS_A_DAY off counts past the default, and unset stops at 2,500", async () => {
+  for (const [env, counted] of [[{}, 2500], [{ VISITS_A_DAY: "off" }, 2501]] as const) {
+    const s = await host({}, env);
+    s.insert("visits", { event_type_id: "et_other", day: Math.floor(Date.now() / DAY), kind: "direct", source: "", visits: 2500 });
+    await s.visit();
+    assert.equal(s.rows().reduce((n, r) => n + r.visits, 0), counted);
+  }
 });
 
 test("the owner's own visits and bookings, signed in, aren't counted", async () => {

@@ -53,6 +53,7 @@ Locally, settings go in `.dev.vars`. Start from `.dev.vars.example`, which has t
 | `CF_API_TOKEN` | secret | Optional. A Cloudflare API token for that zone with **SSL and Certificates** edit, and nothing else. |
 | `CUSTOM_HOST_TARGET` | secret | Optional. The address owners point their CNAME record at, such as `guests.your-domain`. |
 | `FORM_RETENTION_DAYS` | `wrangler.toml` `[vars]` | Optional. How many days answers to a [form](routing-forms.md) are kept when nobody booked. Unset: 180. |
+| `VISITS_A_DAY` | `wrangler.toml` `[vars]` | Optional. How many new visits to booking pages are [counted](insights.md) in a day, on the whole server. `2500` unless set. `off` for no limit. |
 | `GUEST_LANGS` | `wrangler.toml` `[vars]` | Optional. Turns on [guest languages](languages.md) that are still drafts, like `es,de`. Unset, guests get only the ones that have been read by someone who speaks them. |
 | `INSTALL_REPORTS` | `wrangler.toml` `[vars]` | Optional. `off` stops the daily install report. See [Install reports](#install-reports). |
 | `DO_NOT_TRACK` | `wrangler.toml` `[vars]` | Optional. `1` also stops the daily install report. |

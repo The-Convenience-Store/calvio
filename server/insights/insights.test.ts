@@ -37,7 +37,7 @@ test("every status lands in the right number, and only this owner's bookings cou
   assert.deepEqual(r, {
     ...JAN, timezone: "UTC", bookings: 13, cancelled: { total: 5, by_you: 1, by_guests: 2, unconfirmed: 1 }, declined: 1, no_shows: { total: 0, meetings_over: 8, percent: 0 },
     popular_times: [{ weekday: 3, hour: 10, meetings: 4 }, { weekday: 2, hour: 10, meetings: 2 }, { weekday: 0, hour: 23, meetings: 1 }, { weekday: 3, hour: 15, meetings: 1 }],
-    visits: { ...none, sources: [] },
+    visits: { ...none, sources: [], stopped_days: [] },
     event_types: [{ id: "intro", title: "T intro", deleted: false, bookings: 7, cancelled: 3, no_shows: 0, visits: none }, { id: "group", title: "T group", deleted: false, bookings: 5, cancelled: 1, no_shows: 0, visits: none },
       { id: "old", title: "T old", deleted: true, bookings: 1, cancelled: 1, no_shows: 0, visits: none }, { id: "unused", title: "T unused", deleted: false, bookings: 0, cancelled: 0, no_shows: 0, visits: none }],
   });

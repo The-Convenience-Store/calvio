@@ -12,7 +12,7 @@ function dayOf(v: unknown): number {
 }
 
 /** Whole days in the owner's timezone, both ends included, matched on when each meeting starts. The last 30 days unless told otherwise. */
-export async function insights(db: D1Database, user: User, a: { from?: unknown; to?: unknown; event_type_id?: unknown }, now = Date.now()) {
+export async function insights(db: D1Database, user: User, a: { from?: unknown; to?: unknown; event_type_id?: unknown }, now = Date.now(), visitsADay = Infinity) {
   const tz = user.timezone;
   const to = a.to == null ? (a.from == null ? localDay(now, tz) : Math.max(localDay(now, tz), dayOf(a.from))) : dayOf(a.to);
   const from = a.from == null ? to - 29 * DAY : dayOf(a.from);
@@ -30,7 +30,7 @@ export async function insights(db: D1Database, user: User, a: { from?: unknown; 
   const [rows, quarters, visits] = await Promise.all([
     count<{ event_type_id: string; status: string; cancelled_by: string | null; over: number; missed: number }>("event_type_id, status, cancelled_by, end_utc <= ?5 AS over, no_show_at IS NOT NULL AS missed", "'confirmed', 'cancelled', 'declined'", "event_type_id, status, cancelled_by, over, missed", now),
     count<{ q: number }>(`start_utc / ${QUARTER} AS q`, "'confirmed'", "q"),
-    visitReport(db, types, from, to),
+    visitReport(db, types, from, to, visitsADay),
   ]);
 
   const sum = (keep: (r: (typeof rows)[number]) => boolean) => rows.reduce((t, r) => t + (keep(r) ? r.n : 0), 0);
@@ -50,7 +50,7 @@ export async function insights(db: D1Database, user: User, a: { from?: unknown; 
     cancelled: { total: sum(cancelled), by_you: sum((r) => cancelled(r) && r.cancelled_by === "owner"), by_guests: sum((r) => cancelled(r) && r.cancelled_by === "guest"), unconfirmed: sum((r) => cancelled(r) && r.cancelled_by === "unconfirmed") },
     declined: sum((r) => !booked(r)),
     no_shows: { total: noShows, meetings_over: over, percent: over < RATE_FROM ? null : Math.round((100 * noShows) / over) },
-    visits: visits.all,
+    visits: { ...visits.all, stopped_days: visits.stopped },
     popular_times: [...times].map(([k, meetings]) => ({ weekday: Math.floor(k / 24), hour: k % 24, meetings })).sort((x, y) => y.meetings - x.meetings || x.weekday - y.weekday || x.hour - y.hour),
     // Ones nobody booked are listed too, unless they're deleted.
     event_types: types.map((t) => ({ id: t.id, title: t.title, deleted: !t.active, bookings: sum((r) => r.event_type_id === t.id && booked(r)), cancelled: sum((r) => r.event_type_id === t.id && cancelled(r)), no_shows: sum((r) => r.event_type_id === t.id && missed(r)), visits: visits.of(t.id) }))

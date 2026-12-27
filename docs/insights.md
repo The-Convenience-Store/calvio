@@ -2,6 +2,8 @@
 
 See how your bookings are going, under **Insights** in the dashboard. Bookings are counted from the bookings you already have. Visits to your booking pages are kept as daily totals, without cookies. Calvio sends them nowhere unless you connect an assistant and ask it.
 
+Calvio counts up to 2,500 new visits a day, so counting never takes the room bookings need on Cloudflare's free plan. On the paid plan you can raise that number.
+
 Choose the last 30 days, this month, the last 90 days or your own dates, up to 366 days. You can look at one event type on its own.
 
 | Number | Counts |

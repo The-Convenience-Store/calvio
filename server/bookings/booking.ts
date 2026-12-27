@@ -67,6 +67,8 @@ export type Env = {
   /** Per request: an assistant that may only read, so it gets no private link that could change something. */
   readOnly?: boolean;
   /** Per request: the site's address (APP_URL where set, so emailed links can't be pointed at another host), a way to finish work after the response, and whether this server is local (signin.ts isLocal). */
+  /** New visits to booking pages counted in a day, on the whole server: a number, or "off" for no limit. */
+  VISITS_A_DAY?: string;
   origin?: string; waitUntil?: (p: Promise<unknown>) => void; local?: boolean;
 };
 export type User = { id: string; handle: string; name: string; email: string; timezone: string; welcome: string; hour12: number; photo_key: string | null; logo_key?: string | null; brand_color?: string | null; open_color?: string | null; hide_app_name?: number; /** One language for all their guests. Null: each guest's own. */ guest_lang?: string | null; account_verified?: number; remind_24h: number; remind_1h: number; notify_minutes?: number; setup_step?: number; token_name?: string; /** The calendar account that gets new bookings. Null: the first one connected. */ write_connection?: string | null };
