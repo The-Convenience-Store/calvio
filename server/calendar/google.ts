@@ -3,7 +3,7 @@
 import type { Booking, Env, EventType, Room, User } from "../bookings/booking.ts";
 import { UserError, type Shared } from "../bookings/booking.ts";
 import { needBusy, pick, RECONNECT, refusal, Refused, remove, rows, save, type Account } from "./connections.ts";
-import { bookingNote, calendarWhere } from "../events/location.ts";
+import { bookingNote, calendarWhere, sharedWhere } from "../events/location.ts";
 import { open, seal } from "../shared/seal.ts";
 import { inviteLine } from "../mail/email.ts";
 
@@ -193,7 +193,7 @@ export function googleAccount(env: Env, r: GoogleRow): Account {
           // A group event is shared, so its title and notes aren't about one guest.
           summary: et.seats > 1 ? et.title : `${et.title} with ${b.guest_name}`,
           description: (et.seats > 1 ? [et.description] : [bookingNote(b.location ?? null, user.name, b.guest_name), et.description, ...b.answers.map((x) => x.question + "\n" + x.answer), await inviteLine(env, user, et, b)]).filter(Boolean).join("\n\n"),
-          location: calendarWhere(b.location ?? null),
+          location: (et.seats > 1 ? sharedWhere : calendarWhere)(b.location ?? null),
           start: { dateTime: new Date(b.start_utc).toISOString() },
           end: { dateTime: new Date(b.end_utc).toISOString() },
           attendees: [{ email: b.guest_email, displayName: b.guest_name }, ...(b.mates ?? []).map((m) => ({ email: m.email, displayName: m.name }))],

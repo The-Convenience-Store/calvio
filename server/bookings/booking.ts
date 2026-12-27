@@ -9,7 +9,7 @@ import { changesClosed, closedWords, movesUsed, movesWords } from "./cutoff.ts";
 import { checkLengths, firstPlace, keptByLengths, picked, placesOf, withOtherPlaces, type Length } from "../events/lengths.ts";
 import { datesInAll, hoursId, openElsewhere } from "../events/hours.ts";
 import { refuseBlocked } from "./blocked.ts";
-import { bookingNote, calendarWhere, checkLocation, checkPlaces, PHONE, type BookedLocation, type Location } from "../events/location.ts";
+import { bookingNote, sharedWhere, checkLocation, checkPlaces, PHONE, type BookedLocation, type Location } from "../events/location.ts";
 import { manageToken } from "../mail/email.ts";
 import type { AfterBooking } from "./after.ts";
 import { LOCKS, type Lock } from "../shared/locks.ts";
@@ -999,8 +999,7 @@ export async function sharedText(db: D1Database, eventTypeId: string, location: 
   const et = await db.prepare("SELECT title, description, seats FROM event_types WHERE id = ?").bind(eventTypeId).first<{ title: string; description: string | null; seats: number }>();
   if (!et || et.seats <= 1) return;
   const l = location ? (JSON.parse(location) as BookedLocation) : null, teams = l?.kind === "teams";
-  // A call the owner makes has the guest's own number as its place.
-  return { title: et.title, notes: et.description ?? "", teams, where: teams ? undefined : l?.kind === "phone" && l.caller === "owner" ? "" : calendarWhere(l) ?? "" };
+  return { title: et.title, notes: et.description ?? "", teams, where: teams ? undefined : sharedWhere(l) ?? "" };
 }
 
 /** Sets a shared event's guests to everyone still booked on it. */

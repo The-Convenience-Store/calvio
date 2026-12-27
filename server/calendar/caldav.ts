@@ -6,7 +6,7 @@ import { overLimit, UserError } from "../bookings/booking.ts";
 import { needBusy, pick, RECONNECT, Refused, remove, rows, save, type Account } from "./connections.ts";
 import { publicUrl } from "../mail/address.ts";
 import { fold, icsText, icsTime } from "../mail/email.ts";
-import { bookingNote, calendarWhere } from "../events/location.ts";
+import { bookingNote, calendarWhere, sharedWhere } from "../events/location.ts";
 import { open, seal } from "../shared/seal.ts";
 import { calendarBusy } from "../slots/slots.ts";
 
@@ -237,7 +237,7 @@ const eventFile = (env: Env, user: User, et: EventType, b: Booking, uid: string)
   `SUMMARY:${icsText(et.seats > 1 ? et.title : `${et.title} with ${b.guest_name}`)}`,
   `DESCRIPTION:${icsText((et.seats > 1 ? [et.description] : [bookingNote(b.location ?? null, user.name, b.guest_name), et.description, `${b.guest_name} <${b.guest_email}>`,
     ...b.answers.map((x) => x.question + "\n" + x.answer)]).filter(Boolean).join("\n\n"))}`,
-  ...(calendarWhere(b.location ?? null) ? [`LOCATION:${icsText(calendarWhere(b.location ?? null)!)}`] : []),
+  ...((where) => where ? [`LOCATION:${icsText(where)}`] : [])((et.seats > 1 ? sharedWhere : calendarWhere)(b.location ?? null)),
   "STATUS:CONFIRMED", "END:VEVENT", "END:VCALENDAR",
 ].map(fold).join("\r\n") + "\r\n";
 

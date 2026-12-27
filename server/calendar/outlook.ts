@@ -3,7 +3,7 @@
 import type { Booking, Env, EventType, Room, User } from "../bookings/booking.ts";
 import { UserError, type Shared } from "../bookings/booking.ts";
 import { needBusy, pick, RECONNECT, refusal, Refused, remove, rows, save, type Account } from "./connections.ts";
-import { bookingNote, calendarWhere } from "../events/location.ts";
+import { bookingNote, calendarWhere, sharedWhere } from "../events/location.ts";
 import { open, seal } from "../shared/seal.ts";
 import { dropInviteLink, inviteLine } from "../mail/email.ts";
 import { zonedToUtc } from "../slots/slots.ts";
@@ -193,7 +193,7 @@ const body = (user: User, et: EventType, b: Booking, last: string | null) => ({
   subject: et.seats > 1 ? et.title : `${et.title} with ${b.guest_name}`,
   body: { contentType: "text", content: (et.seats > 1 ? [et.description] : [bookingNote(b.location ?? null, user.name, b.guest_name), et.description,
     ...b.answers.map((x) => x.question + "\n" + x.answer), last]).filter(Boolean).join("\n\n") },
-  ...(calendarWhere(b.location ?? null) ? { location: { displayName: calendarWhere(b.location ?? null) } } : {}),
+  ...((where) => where ? { location: { displayName: where } } : {})((et.seats > 1 ? sharedWhere : calendarWhere)(b.location ?? null)),
   start: { dateTime: new Date(b.start_utc).toISOString().slice(0, 19), timeZone: "UTC" },
   end: { dateTime: new Date(b.end_utc).toISOString().slice(0, 19), timeZone: "UTC" },
   attendees: [{ name: b.guest_name, email: b.guest_email }, ...(b.mates ?? [])].map((p) => ({ emailAddress: { address: p.email, name: p.name }, type: "required" })),

@@ -109,6 +109,9 @@ export function bookingNote(l: BookedLocation | null, host: string, guest: strin
   }
 }
 
+/** The same for an event that takes several: a call the owner makes has one guest's own number as its place. */
+export const sharedWhere = (l: BookedLocation | null) => l?.kind === "phone" && l.caller === "owner" ? undefined : calendarWhere(l);
+
 /** The calendar event's location field. */
 export function calendarWhere(l: BookedLocation | null): string | undefined {
   if (!l) return undefined;
