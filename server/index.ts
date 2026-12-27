@@ -1,3 +1,6 @@
+import { picked } from "./events/lengths.ts";
+import { addedTo, colleaguesOn, withAdding } from "./bookings/colleagues.ts";
+import { changesClosed, closedWords } from "./bookings/cutoff.ts";
 import * as B from "./bookings/booking.ts";
 import { calendarRoom, guestRoom, liveEventTypes, needLive, needRoom } from "./plan/plan.ts";
 import * as A from "./auth/auth.ts";
@@ -25,7 +28,7 @@ import { EMBED_HEADERS, EMBED_JS, embedPage } from "./pages/embed.ts";
 import { HTML_HEADERS, esc } from "./pages/theme.ts";
 import { nextUrl } from "./bookings/after.ts";
 import { STATE_COOKIE, finishConnect, googleConfigured, startConnect } from "./calendar/google.ts";
-import { ownerCalendar, readyPlaces } from "./calendar/calendar.ts";
+import { livePlaces, ownerCalendar, readyPlaces } from "./calendar/calendar.ts";
 import type { Kind } from "./calendar/connections.ts";
 import { OUTLOOK_STATE, finishOutlook, outlookConfigured, startOutlook } from "./calendar/outlook.ts";
 import { zapierApi } from "./hooks/zapier.ts";
@@ -45,13 +48,13 @@ const afterBooked = ({ after_booking: after, ...et }: B.EventType, start: number
   after?.kind === "message" ? { note: { text: after.text, links: after.links } } : after ? { next: { url: nextUrl(after, et, start), go } } : {};
 
 /** What a guest can book as a run. */
-async function runFor(env: B.Env, handle: string, slug: string) {
-  const { user, et } = await B.findPublic(env.DB, handle, slug);
+async function runFor(env: B.Env, handle: string, slug: string, a: { minutes?: unknown; place?: unknown }) {
+  const { user, et: type } = await B.findPublic(env.DB, handle, slug), et = picked(await livePlaces(env, user, type), a);
   await needLive(env, user, et.id, true);
   return { user, et, rules: rulesFor(env, et, true) };
 }
 
-const err = (status: number, error: string) => Response.json({ error }, { status });
+const err = (status: number, error: string, code?: string) => Response.json({ error, code }, { status });
 const html = (body: string, status = 200, extra: Record<string, string> = {}) =>
   new Response(body, { status, headers: { ...HTML_HEADERS, ...extra } });
 const redirect = (to: string, cookie?: string) =>
@@ -164,8 +167,8 @@ const GUEST_API = /^\/api\/(slots|series|book|waitlist|form|manage|poll)(\/|$)/;
 async function inGuestWords(req: Request, env: B.Env, res: Response) {
   const voice = voiceFor(req, env);
   if (res.status < 400 || voice.lang === "en" || !GUEST_API.test(new URL(req.url).pathname)) return res;
-  const { error } = await res.json<{ error: string }>();
-  return err(res.status, inLang(voice, () => resay(error)));
+  const { error, code } = await res.json<{ error: string; code?: string }>();
+  return err(res.status, inLang(voice, () => resay(error)), code);
 }
 
 /** The request with its body checked against max bytes, or null when it's bigger. Bodies are read whole later, so this runs first. */
@@ -607,19 +610,19 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
       const [slots] = await Promise.all([E.teamSlots(env, found, q.get("from") ? Date.parse(q.get("from")!) : Date.now(), Number(q.get("days") ?? 7)), needLive(env, found.team.owner, found.et.id, true)]);
       return Response.json({ slots, places: {}, timezone: found.team.owner.timezone });
     }
-    const { user, et } = found;
+    const { user } = found, et = picked(found.et, { minutes: q.get("minutes") });
     const from = q.get("from") ? Date.parse(q.get("from")!) : Date.now();
-    const [{ slots, places }] = await Promise.all([
+    const [open] = await Promise.all([
       B.openSlots(env.DB, ownerCalendar(env), user, et, from, Number(q.get("days") ?? 7)),
       needLive(env, user, et.id, true),
     ]);
-    return Response.json({ slots, places, timezone: user.timezone });
+    return Response.json({ ...open, timezone: user.timezone });
   }
 
   // Every date of a run before it's booked, with what's taken. Each asks the owner's calendars for months, so fewer are allowed than for a day's times.
   if (path === "/api/series" && req.method === "GET") {
     if (await B.overLimit(env.DB, "series:" + ip, 20)) return err(429, "Too many requests. Wait a minute and try again.");
-    const q = url.searchParams, { user, et, rules } = await runFor(env, q.get("handle") ?? "", q.get("slug") ?? "");
+    const q = url.searchParams, { user, et, rules } = await runFor(env, q.get("handle") ?? "", q.get("slug") ?? "", { minutes: q.get("minutes") });
     return Response.json({ dates: await planRun(env, user, et, { start: Number(q.get("start")), every: Number(q.get("every")), count: Number(q.get("count")) }, rules) });
   }
 
@@ -634,9 +637,14 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     const tried = async (who: string) => { if (await B.overLimit(env.DB, `day:${who}:${ip}`, B.VISITOR_TRIES_PER_DAY, 1440)) throw new B.UserError("You've tried to book many times today. Try again tomorrow.", 429); };
     if (byTeam) await tried(String(body.handle).toLowerCase());
     body.guest_lang = lang;
+    // Anything but a list is refused with the booking, before a made-up length can lower the count.
+    if (Array.isArray(body.guests) && body.guests.length) {
+      if (!colleaguesOn(env)) return err(400, "Adding guests isn't open yet");
+      if (await B.overLimit(env.DB, "adds:" + ip, 30, 1440, body.guests.length)) return err(429, "Too many requests. Wait a minute and try again.");
+    }
     X.checkAsk(body);
     if (body.repeat && !body.once && !teamHandle(body.handle)) {
-      const { user, et, rules } = await runFor(env, body.handle ?? "", String(body.slug ?? ""));
+      const { user, et, rules } = await runFor(env, body.handle ?? "", String(body.slug ?? ""), body);
       await tried(user.id);
       const [room, from] = await Promise.all([needRoom(env, user, "bookings_per_month", { guest: true }), responseFor(env, user, et.id, body.form_response)]);
       const run = await bookRun(env, user, et, body, rules, true, { room, from }), first = run.bookings[0];
@@ -644,23 +652,24 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
       await B.overLimit(env.DB, `day:${user.id}:${ip}`, Infinity, 1440, run.bookings.length - 1);
       await Promise.all([X.keepYes(env, user, et, run.bookings.map((b) => b.id), body, lang), ...run.bookings.map((b) => B.keepUtm(env, b.id, body.utm))]);
       const list = await finishRun(env, run.id), invited = emailOn(env) || list.some(calendarInvites), b = list.find((x) => x.id === first.id);
-      return Response.json({ id: first.id, starts: run.bookings.map((x) => x.start), start: first.start, end: first.end, invited, ...afterBooked(et, first.start, invited),
+      return Response.json({ id: first.id, ...(body.guests?.length ? { guests: await addedTo(env.DB, first.id) } : {}), starts: run.bookings.map((x) => x.start), start: first.start, end: first.end, invited, ...afterBooked(et, first.start, invited),
         // Each meeting has its own link unless they all happen at the same one.
         where: b && theirs(user, () => guestDetail(b.location ?? null, user.name)), link: b && list.every((x) => x.meet_url === b.meet_url) ? b.meet_url ?? null : null, manage_url: url.origin + "/manage/" + await manageToken(linkKey(env)!, first.id) }, { status: 201 });
     }
     const team = teamHandle(body.handle) ? await E.findTeamEvent(env, teamHandle(body.handle)!, String(body.slug ?? "")) : null, got = team && await E.bookTeam(env, team, body, true);
     const { user, et, b }: { user: B.User; et: B.EventType; b: Awaited<ReturnType<typeof B.book>> } = got ? { user: got.host, et: team!.et, b: got.b } : body.once
-      ? await B.bookOnce(env.DB, ownerCalendar(env), String(body.once), body, linkKey(env), (owner, et) => guestRoom(env, owner, et), true)
+      ? await B.bookOnce(env.DB, ownerCalendar(env), String(body.once), body, linkKey(env), (owner, et) => guestRoom(env, owner, et), true, (owner, et) => livePlaces(env, owner, et))
       : await B.findPublic(env.DB, body.handle ?? "", body.slug ?? "").then(async ({ user, et }) => {
         // By owner, not by the address typed: an old one still works, and would count apart.
         await tried(user.id);
         const [room, from] = await Promise.all([guestRoom(env, user, et), responseFor(env, user, et.id, body.form_response)]);
-        return { user, et, b: await B.book(env.DB, ownerCalendar(env), user, et, body, linkKey(env), true, room, from) };
+        const one = picked(await livePlaces(env, user, et), body);
+        return { user, et: one, b: await B.book(env.DB, ownerCalendar(env), user, one, body, linkKey(env), true, room, from) };
       });
     await Promise.all([X.keepYes(env, user, et, [b.id], body, lang), B.keepUtm(env, b.id, body.utm)]);
     await notify(env, b.status === "pending" ? "requested" : "booked", b.id, { origin: env.origin });
     const invited = emailOn(env) || calendarInvites(b);
-    return Response.json({ id: b.id, pending: b.status === "pending", start: b.start_utc, end: b.end_utc, invited, ...(team ? { host: theirs(user, () => B.nameList([user, ...(got!.mates)].map((u) => u.name))) } : {}),
+    return Response.json({ id: b.id, ...(body.guests?.length ? { guests: await addedTo(env.DB, b.id) } : {}), pending: b.status === "pending", start: b.start_utc, end: b.end_utc, invited, ...(team ? { host: theirs(user, () => B.nameList([user, ...(got!.mates)].map((u) => u.name))) } : {}),
       ...(b.status === "confirmed" ? afterBooked(et, b.start_utc, invited) : {}),
       // A request shows no place or link until the owner approves it.
       where: b.status === "pending" ? null : theirs(user, () => guestDetail(b.location ?? null, user.name)), link: b.status === "pending" ? null : b.meet_url ?? null, manage_url: url.origin + "/manage/" + b.manage_token }, { status: 201 });
@@ -712,16 +721,18 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     const cal = ownerCalendar(env);
     const noStore = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
     if (!api && req.method === "GET" && action === "") {
-      const [run, rest] = await Promise.all([runOf(env, b), open && b.series_id ? restOf(env, b.series_id, b.id) : null]);
-      return html(inLang(voice, () => managePage(host, et, b, token, guestDetail(b.location ?? null, host.name) ?? (b.meet_url ? "Google Meet" : null), emailOn(env), run, rest)), 200, noStore);
+      const [guests, run, rest] = await Promise.all([addedTo(env.DB, b.id), runOf(env, b), open && b.series_id ? restOf(env, b.series_id, b.id, "guest") : null]);
+      return html(inLang(voice, () => managePage(host, et, { ...b, guests }, token, guestDetail(b.location ?? null, host.name) ?? (b.meet_url ? "Google Meet" : null), emailOn(env), run, rest)), 200, noStore);
     }
     if (!api && req.method === "GET" && action === "reschedule") {
-      if (!open || b.status === "pending" || et.seats > 1 || et.requires_approval) return redirect("/manage/" + encodeURIComponent(token));
+      if (!open || changesClosed(b) || b.status === "pending" || et.seats > 1 || et.requires_approval) return redirect("/manage/" + encodeURIComponent(token));
       const hosts = et.mode === "round_robin" ? await E.takers(env, user, b.id) : null;
       // The place they booked, which needn't be the type's first.
       return html(inLang(voice, () => bookingPage(host, et, url.origin, locationLabel(b.location ?? null, host.name) ?? (b.meet_url ? "Google Meet" : null), { token, start: b.start_utc }, null, emailOn(env) || calendarInvites(b), null, null, hosts && E.whoHosts({ et, hosts }))), 200, noStore);
     }
     if (api && !open) return err(409, { cancelled: "This booking was already cancelled", declined: "This request was declined" }[b.status] ?? "This meeting has already happened");
+    // Saying you're coming still works.
+    if (api && action !== "confirm" && changesClosed(b)) return err(409, inLang(voice, () => resay(closedWords(b, user, et))));
     if (api && b.status === "pending" && action !== "cancel") return err(409, `Wait for ${user.name} to confirm before moving it`);
     if (api && action === "reschedule" && et.requires_approval) return err(409, `${user.name} approves each time. Cancel this booking, then ask for another time.`);
     // They changed the language on the page, so what they get from here on is in it too.
@@ -760,8 +771,8 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (!found) return html(theirs(null, () => notFoundPage()), 404, noStore);
     if (found.link.used_at) return html(theirs(found.user, () => notFoundPage(say("This link has been used"), say("It was for one booking. Ask {name} for a new link if you need another time.", { name: found.user.name }), say("Link used"), found.user)), 410, noStore);
     if (await paused(env, found.user, found.et)) return html(theirs(found.user, () => pausedPage(found.user)), 404, noStore);
-    const [ready, texts] = await Promise.all([readyPlaces(env, found.user), X.offered(env, found.user, found.et)]);
-    return html(theirs(found.user, () => bookingPage(found.user, found.et, url.origin, shownLocation(found.et, found.user, ready), null, found.link.token, emailOn(env), turnstileKey(env), null, null, null, false, texts)), 200, { ...noStore, ...withTurnstile(HTML_HEADERS, Boolean(turnstileKey(env))) });
+    const [ready, texts, et] = await Promise.all([readyPlaces(env, found.user), X.offered(env, found.user, found.et), livePlaces(env, found.user, found.et)]);
+    return html(theirs(found.user, () => bookingPage(found.user, withAdding(env, et), url.origin, shownLocation(et, found.user, ready), null, found.link.token, emailOn(env), turnstileKey(env), null, null, null, false, texts)), 200, { ...noStore, ...withTurnstile(HTML_HEADERS, Boolean(turnstileKey(env))) });
   }
 
   // A poll about times, and /poll/<token>/<private part> to change one answer.
@@ -815,7 +826,7 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     });
     if (!found) return html(theirs(null, () => notFoundPage()), 404);
     if (await paused(env, t.owner, found.et)) return guestPage(theirs(face, () => pausedPage(face)), url, false, 404);
-    return guestPage(theirs(face, () => bookingPage(face, found.et, url.origin, shownLocation(found.et, face, ALL_READY), null, null, emailOn(env), turnstileKey(env), null, E.whoHosts(found))), url, Boolean(turnstileKey(env)));
+    return guestPage(theirs(face, () => bookingPage(face, withAdding(env, found.et), url.origin, shownLocation(found.et, face, ALL_READY), null, null, emailOn(env), turnstileKey(env), null, E.whoHosts(found))), url, Boolean(turnstileKey(env)));
   }
 
   if (parts.length === 1 && req.method === "GET") {
@@ -840,8 +851,8 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (user.handle !== handle) return new Response(null, { status: 301, headers: { Location: "/" + user.handle + "/" + parts[1] + url.search } });
     if (await paused(env, user, et)) return guestPage(theirs(user, () => pausedPage(user)), url, false, 404);
     const from = url.searchParams.has("r") ? await responseFor(env, user, et.id, url.searchParams.get("r")) : null;
-    const [ready, texts] = await Promise.all([readyPlaces(env, user), X.offered(env, user, et)]);
-    const page = guestPage(theirs(user, () => bookingPage(user, et, url.origin, shownLocation(et, user, ready), null, null, emailOn(env), turnstileKey(env), from && prefill(from, et.questions), null, offers(env, et), takesWaiting(env, et), texts)), url, Boolean(turnstileKey(env)));
+    const [ready, texts, live] = await Promise.all([readyPlaces(env, user), X.offered(env, user, et), livePlaces(env, user, et)]);
+    const page = guestPage(theirs(user, () => bookingPage(user, withAdding(env, live), url.origin, shownLocation(live, user, ready), null, null, emailOn(env), turnstileKey(env), from && prefill(from, et.questions), null, offers(env, et), takesWaiting(env, et), texts)), url, Boolean(turnstileKey(env)));
     // It holds the visitor's own answers, so no copy is kept and no other site is told its address.
     if (from) { page.headers.set("Cache-Control", "no-store"); page.headers.set("Referrer-Policy", "no-referrer"); }
     return page;
@@ -867,7 +878,7 @@ export default {
       const own = B.ownAddresses(env) && url.host !== new URL(env.APP_URL!).host;
       return await inGuestWords(req, env, own ? await onOwnAddress(req, per, url) : await route(req, per));
     } catch (e) {
-      if (e instanceof B.UserError) return inGuestWords(req, env, err(e.status, e.message));
+      if (e instanceof B.UserError) return inGuestWords(req, env, err(e.status, e.message, e.code));
       console.error(e);
       return inGuestWords(req, env, err(500, "Something went wrong"));
     }

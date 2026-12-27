@@ -164,7 +164,7 @@ test("fast month clicks show only the newest month's times", async () => {
     append(...k: any[]) { this.kids.push(...k); }, replaceChildren() {}, setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {}, contains: () => false, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {},
     querySelector: () => node(),
   });
-  const document = { getElementById: (id: string) => els.get(id) ?? els.set(id, node()).get(id), createElement: node, querySelector: node };
+  const document = { getElementById: (id: string) => els.get(id) ?? els.set(id, node()).get(id), createElement: node, querySelector: node, querySelectorAll: () => [] };
   const pending: { from: Date; done: (slots: number[]) => void }[] = [];
   const fetch = (url: string) => new Promise((done) => pending.push({
     from: new Date(new URL(url, "http://x").searchParams.get("from")!),
@@ -182,6 +182,141 @@ test("fast month clicks show only the newest month's times", async () => {
   const month = new Intl.DateTimeFormat(undefined, { month: "long" }).format(at(2));
   assert.equal(els.get("month").textContent, new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(at(2)));
   assert.equal(els.get("times").kids[0].kids[1].kids[1], month, "the times panel shows a day in the same month");
+});
+
+// Run the booking page script on a fake January 2027, with each slots reply answered by hand.
+function runBookingPage(type: Record<string, unknown> = et as unknown as Record<string, unknown>, move: { token: string; start: number } | null = null) {
+  const html = bookingPage(user, type as never, "", null, move);
+  const js = scripts(html).at(-1)!;
+  class El {
+    kids: El[] = []; attrs: Record<string, string> = {}; className = ""; text = ""; hidden = false; disabled = false; type = "";
+    value = ""; name = ""; maxLength = 0; autocomplete = ""; checked = false;
+    onclick: (() => void) | null = null; onkeydown: (() => void) | null = null; onchange: (() => void) | null = null; onsubmit: ((e: any) => void) | null = null;
+    get textContent() { return this.text + this.kids.map((k) => k.textContent).join(""); }
+    set textContent(v: string) { this.text = v; this.kids = []; }
+    append(...k: (El | string)[]) { for (const x of k) this.kids.push(typeof x === "string" ? Object.assign(new El(), { text: x }) : x); }
+    replaceChildren(...k: (El | string)[]) { this.kids = []; this.append(...k); }
+    setAttribute(k: string, v: string) { this.attrs[k] = v; }
+    getAttribute(k: string) { return this.attrs[k] ?? null; }
+    removeAttribute(k: string) { delete this.attrs[k]; }
+    all(): El[] { return this.kids.flatMap((k) => [k, ...k.all()]); }
+    querySelectorAll(sel: string) { return this.all().filter((e) => e.className.split(" ").includes(sel.slice(1))); }
+    querySelector() { return new El(); }
+    focus() {}
+    scrollIntoView() {}
+    contains() { return false; }
+    dataset: Record<string, string> = {}; tabIndex = 0; classList = { add() {}, remove() {}, toggle() {} };
+    get childElementCount() { return this.kids.length; }
+  }
+  const ids = new Map<string, El>();
+  const places = [...html.matchAll(/<input type="radio" name="place" value="(\w+)"( checked)?( data-calls)?>/g)].map((m) => {
+    const r = new El(); r.value = m[1]; r.checked = !!m[2]; if (m[3]) r.dataset.calls = "";
+    return r;
+  });
+  let pickedPlace: El | null = places.find((r) => r.checked) ?? null;
+  const document = {
+    // A move page lacks parts of the booking form, so there an id that isn't in the page is null, as in a browser.
+    getElementById: (id: string) => move && !html.includes(`id="${id}"`) ? null : ids.get(id) ?? ids.set(id, new El()).get(id)!,
+    createElement: () => new El(), querySelector: () => new El(),
+    querySelectorAll: (sel: string) => sel === '[name="place"]' ? places : [],
+  };
+  class FakeDate extends Date {
+    constructor(...a: unknown[]) { if (a.length) super(...(a as [number])); else super(2027, 0, 1, 9); }
+  }
+  const pending: { url: URL; body: any; done: (body: Record<string, unknown>, ok?: boolean) => void }[] = [];
+  const fetch = (url: string, init?: { body?: string }) => new Promise((resolve) => pending.push({
+    url: new URL(url, "http://x"),
+    body: init?.body ? JSON.parse(init.body) : null,
+    done: (body, ok = true) => resolve({ ok, status: 200, json: async () => body }),
+  }));
+  new Function("document", "fetch", "matchMedia", "window", "location", "ResizeObserver", "Date", js)(document, fetch, () => ({ matches: false }), {}, { search: "" }, class { observe() {} }, FakeDate);
+  const $ = (id: string) => ids.get(id) ?? ids.set(id, new El()).get(id)!;
+  const formEl = $("form");
+  formEl.querySelector = ((sel: string) => sel.includes("place") ? pickedPlace : new El()) as any;
+  const pickPlace = (kind: string) => {
+    const r = places.find((x) => x.value === kind);
+    if (!r) throw new Error("no place " + kind);
+    pickedPlace = r;
+    for (const x of places) x.checked = x === r;
+    r.onchange!();
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  return { $, pending, tick, places, pickPlace };
+}
+
+test("a full week shows one muted line under the calendar, dated by its Monday", async () => {
+  const { $, pending, tick } = runBookingPage();
+  const at = (day: number) => new Date(2027, 0, day, 10).getTime();
+  pending[0].done({ slots: [at(19)], full: { weeks: ["2027-01-11", "2027-01-18"], months: [] } });
+  await tick();
+  const day = (s: string) => new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(s + "T00:00:00Z"));
+  assert.deepEqual($("fullLines").kids.map((p) => p.textContent), [
+    `The week of ${day("2027-01-11")} is full.`,
+    `The week of ${day("2027-01-18")} is full.`,
+  ]);
+  assert.equal($("seeNext").hidden, true);
+});
+
+test("a full month stays put, names itself, and the button loads the next month", async () => {
+  const { $, pending, tick } = runBookingPage();
+  const month = (m: number) => new Intl.DateTimeFormat(undefined, { month: "long" }).format(new Date(2027, m, 1));
+  const heading = (m: number) => new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(new Date(2027, m, 1));
+  pending[0].done({ slots: [], full: { weeks: ["2027-01-11"], months: ["2027-01"] } });
+  await tick();
+  assert.equal(pending.length, 1, "the empty full month is not skipped");
+  assert.equal($("month").textContent, heading(0));
+  assert.equal($("fullLines").kids[0].textContent, `${month(0)} is full.`);
+  assert.equal($("seeNext").hidden, false);
+  assert.equal($("seeNext").textContent, `See ${month(1)}`);
+  assert.doesNotMatch($("times").textContent, /No open times/);
+  assert.equal($("fullLines").kids.length, 1, "no week lines under a full month");
+  assert.equal($("timesStatus").textContent, `${month(0)} is full.`);
+  const days = $("grid").all().filter((e) => e.className.split(" ").includes("day"));
+  assert.equal(days.length, 31);
+  assert.ok(days.every((d) => d.attrs["aria-disabled"] === "true" && !d.className.split(" ").includes("open")));
+  $("seeNext").onclick!();
+  assert.equal(pending.length, 2);
+  assert.equal(pending[1].url.searchParams.get("from"), new Date(2027, 1, 1).toISOString());
+  pending[1].done({ slots: [new Date(2027, 1, 10, 10).getTime()], full: { weeks: [], months: [] } });
+  await tick();
+  assert.equal($("month").textContent, heading(1));
+  assert.equal($("fullLines").kids.length, 0);
+  assert.equal($("seeNext").hidden, true);
+});
+
+test("a time the guest sees in a month that's full for the host can still be picked", async () => {
+  const { $, pending, tick } = runBookingPage();
+  pending[0].done({ slots: [new Date(2027, 0, 31, 20).getTime()], full: { weeks: [], months: ["2027-01"] } });
+  await tick();
+  assert.equal($("seeNext").hidden, true);
+  assert.equal($("fullLines").kids.length, 0);
+  assert.equal($("grid").all().filter((e) => e.className.split(" ").includes("open")).length, 1);
+});
+
+test("a reply without full shows neither lines nor an error", async () => {
+  const { $, pending, tick } = runBookingPage();
+  pending[0].done({ slots: [new Date(2027, 0, 12, 10).getTime()] });
+  await tick();
+  assert.equal(pending.length, 1);
+  assert.equal($("fullLines").kids.length, 0);
+  assert.equal($("seeNext").hidden, true);
+  assert.doesNotMatch($("times").textContent, /did not load|No open times/);
+});
+
+test("changing month clears the old full lines and button", async () => {
+  const { $, pending, tick } = runBookingPage();
+  pending[0].done({ slots: [], full: { weeks: ["2027-01-11"], months: ["2027-01"] } });
+  await tick();
+  assert.equal($("fullLines").kids.length, 1);
+  assert.equal($("seeNext").hidden, false);
+  $("next").onclick!();
+  assert.equal($("fullLines").kids.length, 0, "the old lines go straight away");
+  assert.equal($("seeNext").hidden, true);
+  assert.equal(pending.length, 2);
+  pending[1].done({ slots: [new Date(2027, 1, 10, 10).getTime()], full: { weeks: [], months: [] } });
+  await tick();
+  assert.equal($("fullLines").kids.length, 0);
+  assert.equal($("seeNext").hidden, true);
 });
 
 test("booking form hints describe their field, and the slot list does not re-read itself", () => {
@@ -281,7 +416,7 @@ test("Change time goes back to the day the guest chose, without reloading", asyn
     get childElementCount() { return this.kids.length; }
   }
   const ids = new Map<string, El>();
-  const document = { getElementById: (id: string) => ids.get(id) ?? ids.set(id, new El()).get(id), createElement: () => new El() };
+  const document = { getElementById: (id: string) => ids.get(id) ?? ids.set(id, new El()).get(id), createElement: () => new El(), querySelectorAll: () => [] };
   class FakeDate extends Date {
     constructor(...a: unknown[]) { if (a.length) super(...(a as [number])); else super(2026, 11, 1, 9); }
   }
@@ -306,6 +441,168 @@ test("Change time goes back to the day the guest chose, without reloading", asyn
   assert.equal(focused, $("times").querySelectorAll(".slot")[1]);
 });
 
+test("a blocked booking shows the contact box instead of the error line", async () => {
+  const html = bookingPage(user, et);
+  assert.match(html, /\.blocked \{ border: 1px solid var\(--destructive\); border-radius: var\(--r-sm\); padding: 16px;/);
+  assert.match(html, /<div class="blocked" id="blocked" role="alert" hidden><p><svg class="icon"[^>]*>[\s\S]*?<\/svg><span id="blockedTitle"><\/span><\/p><p class="hint" id="blockedText"><\/p><\/div>/);
+  const { $, pending, tick } = runBookingPage();
+  pending[0].done({ slots: [new Date(2027, 0, 12, 10).getTime()], full: { weeks: [], months: [] } });
+  await tick();
+  const slot = $("times").all().find((e) => e.className.split(" ").includes("slot"))!;
+  slot.onclick!();
+  assert.equal($("blocked").hidden, true);
+  const form = $("form"), fields: Record<string, any> = { name: { value: "Guest" }, email: { value: "guest@example.com", checkValidity: () => true } };
+  Object.assign(form, { elements: { namedItem: (n: string) => fields[n] ?? null } });
+  const submit = () => { void form.onsubmit!({ preventDefault() {}, target: form }); };
+
+  submit();
+  pending[1].done({ error: "We couldn't make this booking. Contact Demo another way.", code: "contact_host" }, false);
+  await tick();
+  assert.equal($("blocked").hidden, false);
+  assert.equal($("blockedTitle").textContent, "We couldn't make this booking.");
+  assert.equal($("blockedText").textContent, "Contact Demo another way.");
+  assert.equal($("err").textContent, "");
+  assert.equal($("bookBtn").disabled, false);
+  assert.equal($("bookBtn").textContent, "Book meeting");
+
+  submit();
+  assert.equal($("blocked").hidden, true, "the box goes on the next try");
+  pending[2].done({ error: "That time was just taken" }, false);
+  await tick();
+  assert.equal($("err").textContent, "That time was just taken");
+  assert.equal($("blocked").hidden, true);
+
+  submit();
+  pending[3].done({ error: "We couldn't make this booking. Contact Demo another way.", code: "contact_host" }, false);
+  await tick();
+  assert.equal($("blocked").hidden, false);
+  $("back").onclick!();
+  await tick();
+  assert.equal($("blocked").hidden, true, "Change time removes the box");
+  assert.equal($("form").hidden, true);
+});
+
+test("adding guests stays off until the server and the profile switch it on", async () => {
+  const allowed = bookingPage(user, { ...et, guests_off: 0 } as never);
+  assert.match(allowed, /<button class="btn btn-quiet add-guest" type="button" id="addGuest">\+ Add guests<\/button>/);
+  assert.match(allowed, /id="guestLabel">Guests<\/span>[\s\S]*id="addGuest"[\s\S]*id="guestHint" hidden>/, "boxes, button, note, as drawn");
+  assert.match(allowed, /They get the invite and any changes\. Up to 10\./);
+  assert.doesNotMatch(bookingPage(user, { ...et, guests_off: 1 } as never), /Add guests|id="guest(Block|List)"/);
+  assert.doesNotMatch(bookingPage(user, { ...et, guests_off: 0, seats: 5 } as never), /Add guests/);
+  const move = bookingPage(user, { ...et, guests_off: 0 } as never, "", null, { token: "t".repeat(32), start: Date.now() + 864e5 });
+  assert.doesNotMatch(move, /Add guests|id="guestBlock"/);
+  const { readFileSync } = await import("node:fs");
+  const editor = readFileSync(new URL("../../web/events/EventTypes.tsx", import.meta.url), "utf8");
+  assert.match(editor, /const phoneOnly = own \? spots\.length === 1 && spots\[0\]\.kind === "phone" : loc\.kind === "phone";/);
+  assert.match(editor, /\{me\.colleague_guests === "on" && <Fixed on=\{fixed\("limits"\)\}><div className="flex items-start justify-between gap-4">[\s\S]*?Guests can add others[\s\S]*?Not on phone calls\. The calendar note holds the guest's number[\s\S]*?Up to 10 emails\. One booking[\s\S]*?checked=\{!phoneOnly && !guestsOff\}[\s\S]*?disabled=\{phoneOnly\}/);
+  assert.match(editor, /\.\.\.\(me\.colleague_guests === "on" \? \{ guests_off: guestsOff \} : \{\}\)/);
+  const b = { id: "b1", event_type_id: "et1", user_id: "u1", start_utc: Date.now() + 864e5, end_utc: Date.now() + 864e5 + 18e5, guest_name: "A", guest_email: "a@example.com", status: "confirmed", created_at: 0, answers: [] };
+  assert.match(managePage(user, et, { ...b, guests: ["a@example.com", "b@example.com"] } as never, "t".repeat(32), null), /a@example\.com and b@example\.com are invited too\./);
+  assert.match(managePage(user, et, { ...b, guests: ["a@example.com"] } as never, "t".repeat(32), null), /a@example\.com is invited too\./);
+  assert.doesNotMatch(managePage(user, et, { ...b, guests: [] } as never, "t".repeat(32), null), /is invited too|are invited too/);
+  assert.doesNotMatch(managePage(user, et, { ...b, status: "cancelled", guests: ["a@example.com"] } as never, "t".repeat(32), null), /is invited too/);
+  assert.doesNotMatch(managePage(user, et, { ...b, status: "pending", guests: ["a@example.com"] } as never, "t".repeat(32), null), /is invited too/);
+});
+
+test("a guest adds, removes and books colleagues, and only those the server added are named", async () => {
+  const { $, pending, tick } = runBookingPage({ ...et, guests_off: 0 });
+  pending[0].done({ slots: [new Date(2027, 0, 12, 10).getTime()], full: { weeks: [], months: [] } });
+  await tick();
+  $("times").all().find((e) => e.className.split(" ").includes("slot"))!.onclick!();
+  assert.equal($("guestList").hidden, true);
+  for (let i = 0; i < 12; i++) $("addGuest").onclick!();
+  const rows = () => $("guestRows").kids;
+  assert.equal(rows().length, 10, "at most 10 boxes");
+  assert.equal($("addGuest").disabled, true);
+  assert.equal($("guestList").hidden, false);
+  assert.equal(rows()[0].kids[0].type, "email");
+  assert.equal(rows()[0].kids[0].attrs["aria-labelledby"], "guestLabel");
+  assert.equal(rows()[0].kids[1].textContent, "×");
+  assert.equal(rows()[0].kids[1].attrs["aria-label"], "Remove guest");
+  rows()[9].kids[1].onclick!();
+  assert.equal(rows().length, 9);
+  assert.equal($("addGuest").disabled, false);
+  rows()[0].kids[0].value = "a@example.com";
+  rows()[1].kids[0].value = "  ";
+  rows()[2].kids[0].value = "b@example.com";
+  const form = $("form"), fields: Record<string, any> = { name: { value: "Guest" }, email: { value: "guest@example.com", checkValidity: () => true } };
+  Object.assign(form, { elements: { namedItem: (n: string) => fields[n] ?? null } });
+  form.querySelectorAll = ((sel: string) => sel === "[aria-invalid]" ? rows().map((r) => r.kids[0]).filter((i) => i.attrs["aria-invalid"]) : []) as any;
+  const submit = () => { void form.onsubmit!({ preventDefault() {}, target: form }); };
+  rows()[2].kids[0].value = "not-an-email";
+  submit();
+  assert.equal($("err").textContent, "Enter a valid email address.");
+  assert.equal(pending.length, 1, "an invalid address stops the send");
+  assert.equal(rows()[2].kids[0].attrs["aria-invalid"], "true");
+  rows()[2].kids[0].value = "b@example.com";
+  submit();
+  assert.equal(pending.length, 2);
+  assert.deepEqual(pending[1].body.guests, ["a@example.com", "b@example.com"]);
+  assert.equal(rows()[2].kids[0].attrs["aria-invalid"], undefined, "the invalid mark clears on the next try");
+  pending[1].done({ guests: ["a@example.com"] });
+  await tick();
+  assert.match($("doneText").textContent, /a@example\.com is invited too\./);
+  assert.doesNotMatch($("doneText").textContent, /b@example\.com/);
+});
+
+test("the done screen joins several invited guests", async () => {
+  const { $, pending, tick } = runBookingPage({ ...et, guests_off: 0 });
+  pending[0].done({ slots: [new Date(2027, 0, 12, 10).getTime()], full: { weeks: [], months: [] } });
+  await tick();
+  $("times").all().find((e) => e.className.split(" ").includes("slot"))!.onclick!();
+  $("addGuest").onclick!(); $("addGuest").onclick!();
+  $("guestRows").kids[0].kids[0].value = "sam@sales.example.com";
+  $("guestRows").kids[1].kids[0].value = "b@example.com";
+  const form = $("form"), fields: Record<string, any> = { name: { value: "Guest" }, email: { value: "guest@example.com", checkValidity: () => true } };
+  Object.assign(form, { elements: { namedItem: (n: string) => fields[n] ?? null } });
+  void form.onsubmit!({ preventDefault() {}, target: form });
+  assert.equal(pending.length, 2);
+  pending[1].done({ guests: ["sam@sales.example.com", "b@example.com"] });
+  await tick();
+  assert.match($("doneText").textContent, /sam@sales\.example\.com and b@example\.com are invited too\./);
+});
+
+test("a request names no guests until the host approves it", async () => {
+  const { $, pending, tick } = runBookingPage({ ...et, guests_off: 0 });
+  pending[0].done({ slots: [new Date(2027, 0, 12, 10).getTime()], full: { weeks: [], months: [] } });
+  await tick();
+  $("times").all().find((e) => e.className.split(" ").includes("slot"))!.onclick!();
+  $("addGuest").onclick!(); $("addGuest").onclick!();
+  $("guestRows").kids[0].kids[0].value = "a@example.com";
+  $("guestRows").kids[1].kids[0].value = "b@example.com";
+  const form = $("form"), fields: Record<string, any> = { name: { value: "Guest" }, email: { value: "guest@example.com", checkValidity: () => true } };
+  Object.assign(form, { elements: { namedItem: (n: string) => fields[n] ?? null } });
+  void form.onsubmit!({ preventDefault() {}, target: form });
+  assert.equal(pending.length, 2);
+  pending[1].done({ pending: true, guests: ["a@example.com", "b@example.com"] });
+  await tick();
+  assert.equal($("doneTitle").textContent, "Request sent");
+  assert.doesNotMatch($("doneText").textContent, /invited too/);
+});
+
+test("picking a phone call hides the guest block and sends no guests", async () => {
+  const type = { ...et, guests_off: 0, location: { kind: "google_meet" }, places: [{ kind: "google_meet" }, { kind: "phone", caller: "owner" }] };
+  assert.match(bookingPage(user, type as never), /\+ Add guests/);
+  assert.match(bookingPage(user, { ...type, places: [{ kind: "phone", caller: "owner" }, { kind: "google_meet" }] } as never), /<div id="guestBlock" hidden>/);
+  const { $, pending, tick, places, pickPlace } = runBookingPage(type as never);
+  pending[0].done({ slots: [new Date(2027, 0, 12, 10).getTime()], full: { weeks: [], months: [] } });
+  await tick();
+  $("times").all().find((e) => e.className.split(" ").includes("slot"))!.onclick!();
+  $("addGuest").onclick!();
+  $("guestRows").kids[0].kids[0].value = "a@example.com";
+  assert.equal(places.length, 2);
+  assert.equal($("guestBlock").hidden, false);
+  pickPlace("phone");
+  assert.equal($("guestBlock").hidden, true);
+  const form = $("form"), fields: Record<string, any> = { name: { value: "Guest" }, email: { value: "guest@example.com", checkValidity: () => true } };
+  Object.assign(form, { elements: { namedItem: (n: string) => fields[n] ?? null } });
+  void form.onsubmit!({ preventDefault() {}, target: form });
+  assert.equal(pending.length, 2);
+  assert.equal(pending[1].body.guests, undefined);
+  pending[1].done({});
+  await tick();
+});
+
 test("each dashboard screen has exactly one main landmark", async () => {
   const { readFileSync } = await import("node:fs");
   const mains = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").match(/<main[\s>]/g)?.length ?? 0;
@@ -314,6 +611,18 @@ test("each dashboard screen has exactly one main landmark", async () => {
   // The dashboard's main comes from SidebarInset, so the page itself adds none.
   assert.equal(mains("../../web/ui/sidebar.tsx"), 1);
   assert.equal(mains("../../web/Dashboard.tsx"), 0);
+});
+
+test("a guest can still pick a time and send a move", async () => {
+  const { $, pending, tick } = runBookingPage(undefined, { token: "t".repeat(32), start: Date.parse("2027-01-12T10:00:00Z") });
+  pending[0].done({ slots: [new Date(2027, 0, 13, 10).getTime()] });
+  await tick();
+  $("times").all().find((e) => e.className.split(" ").includes("slot"))!.onclick!();
+  const form = $("form");
+  Object.assign(form, { elements: { namedItem: () => null }, querySelectorAll: () => [] });
+  void form.onsubmit!({ preventDefault() {}, target: form });
+  assert.match(String(pending.at(-1)!.url), /\/api\/manage\/t{32}\/reschedule/);
+  $("back").onclick!();
 });
 
 test("the guest month arrows are the shared chevron icon, not text glyphs", () => {
@@ -373,4 +682,38 @@ test("guest pages carry their owner's logo and colours, and nobody else's", asyn
 test("the terms and About both offer the source code from the one address", () => {
   assert.match(termsPage({ APP_NAME: "booking" } as never), new RegExp(`<a href="${SOURCE_URL}">Source code</a>`));
   assert.match(readFileSync(new URL("../../web/account/About.tsx", import.meta.url), "utf8"), /<a href=\{SOURCE_URL\}[^>]*>Source code</);
+});
+
+test("a guest picks a length only when there are several, and never while moving", () => {
+  const several = { ...et, minutes: 30, lengths: [{ minutes: 30 }, { minutes: 15 }, { minutes: 60 }] }, html = bookingPage(user, several as never);
+  assert.deepEqual([...html.matchAll(/name="minutes" value="(\d+)"( checked)?/g)].map((m) => m[1] + (m[2] ?? "")), ["15", "30 checked", "60"]);
+  assert.match(html, /How long\?/);
+  for (const page of [bookingPage(user, et), bookingPage(user, several as never, "", null, { token: "t".repeat(32), start: 1 })]) assert.doesNotMatch(page, /How long\?<|name="minutes"/);
+});
+
+test("a guest picks a place only when there are several, and gives a number only when the owner calls", () => {
+  const places = [{ kind: "google_meet" }, { kind: "in_person", address: "12 Sample Street", area: "Kolkata" }, { kind: "phone", caller: "owner" }], type = { ...et, location: places[0], places };
+  const html = bookingPage(user, type as never, "", "Google Meet");
+  assert.deepEqual([...html.matchAll(/name="place" value="(\w+)"( checked)?( data-calls)?/g)].map((m) => m[1] + (m[2] ?? "") + (m[3] ?? "")), ["google_meet checked", "in_person", "phone data-calls"]);
+  assert.match(html, /In person, Kolkata<span class="hint">You'll get the address once you book\.<\/span>/);
+  assert.match(html, /id="phoneBox" hidden>/);
+  assert.doesNotMatch(bookingPage(user, { ...type, requires_approval: 1 } as never), /get the address once you book/, "a request's page and mail have no address");
+  assert.doesNotMatch(html, /12 Sample Street/, "the address only goes to booked guests");
+  assert.match(bookingPage(user, { ...type, location: places[2], places: [places[2], places[0]] } as never), /id="phoneBox"><label/);
+  assert.match(bookingPage(user, { ...et, location: places[2] } as never), /will call you on this number/);
+  for (const page of [bookingPage(user, et), bookingPage(user, type as never, "", null, { token: "t".repeat(32), start: 1 })]) assert.doesNotMatch(page, /name="place" value/);
+});
+
+test("guests read the cutoff before they book, when there is one", () => {
+  assert.match(bookingPage(user, { ...et, change_hours: 24 } as never), /You can cancel or move until 24 hours before\./);
+  assert.match(bookingPage(user, { ...et, change_hours: 1 } as never), /You can cancel or move until 1 hour before\./);
+  assert.doesNotMatch(bookingPage(user, et), /You can cancel or move until/);
+  const b = { id: "b1", start_utc: Date.now() + 1000, end_utc: Date.now() + 18e5, status: "confirmed", guest_name: "A", guest_email: "a@example.com", answers: [], change_hours: 24 };
+  const closed = (type: object, h = 24) => managePage(user, { ...et, ...type } as never, { ...b, change_hours: h } as never, "t".repeat(32), null);
+  for (const type of [{ seats: 5 }, { requires_approval: 1 }]) {
+    assert.match(bookingPage(user, { ...et, ...type, change_hours: 24 } as never), /You can cancel until 24 hours before\./, "these can't be moved");
+    assert.match(closed(type), /You could cancel until 24 hours before\./);
+  }
+  assert.match(closed({ seats: 1 }), /You could move or cancel until 24 hours before\./);
+  assert.match(closed({ seats: 1 }, 1), /You could move or cancel until 1 hour before\./);
 });

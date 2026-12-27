@@ -91,6 +91,8 @@ function List({ me, team, onWaiting }: { me: Profile; team?: string; onWaiting: 
   const [rest, setRest] = useState(false);
   const [declining, setDeclining] = useState<Booking | null>(null);
   const [missed, setMissed] = useState<Booking | null>(null);
+  const [blocking, setBlocking] = useState<Booking | null>(null);
+  const [whole, setWhole] = useState(false);
   const [reason, setReason] = useState("");
   const [onlyWaiting, setOnlyWaiting] = useState(false);
   const [past, setPast] = useState<Booking[] | null>(null);
@@ -113,6 +115,12 @@ function List({ me, team, onWaiting }: { me: Profile; team?: string; onWaiting: 
     return [...m.values()];
   }, [all, only]);
 
+  const domain = blocking?.guest_email.split("@").pop();
+  const block = async () => {
+    if (!blocking) return;
+    setBlocking(null);
+    try { const { blocked } = await act<{ blocked: string }>("block_guest", { value: whole ? domain : blocking.guest_email, confirm: true }); toast.success(blocked + " is blocked"); } catch (e: any) { toast.error(e.message); }
+  };
   const later = cancelling?.series ? upcoming.filter((b) => b.series?.id === cancelling.series!.id && b.start_utc > cancelling.start_utc).length : 0;
   const cancel = async () => {
     if (!cancelling) return;
@@ -206,7 +214,8 @@ function List({ me, team, onWaiting }: { me: Profile; team?: string; onWaiting: 
                             {!theirs(b) && b.attendance === "waiting" && <Button variant="outline" size="sm" onClick={() => coming(b)}>Mark as coming</Button>}
                             {!theirs(b) && b.release_at && <Button variant="outline" size="sm" onClick={() => keep(b)}>Keep this meeting</Button>}
                             {!b.group && <Button variant="ghost" size="sm" className={cn("text-muted-foreground", (theirs(b) || b.attendance !== "waiting") && "-ml-3")} onClick={() => setMoving(b)}>Move</Button>}
-                            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => { setRest(false); setCancelling(b); }}>Cancel booking</Button>
+                            <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => { setRest(false); setCancelling(b); }}>Cancel booking</Button>
+                            {!theirs(b) && b.guest_email && <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => { setWhole(false); setBlocking(b); }}>Block guest</Button>}
                           </>}
                           {!theirs(b) && <PrivateNotes id={b.id} />}
                         </div>}
@@ -293,6 +302,23 @@ function List({ me, team, onWaiting }: { me: Profile; team?: string; onWaiting: 
           <AlertDialogFooter>
             <AlertDialogCancel>Keep booking</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={cancel}>{rest && later ? `Cancel ${later + 1} bookings` : "Cancel booking"}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={blocking !== null} onOpenChange={(o) => !o && setBlocking(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Block {blocking?.guest_name}?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <RadioGroup value={whole ? "domain" : "one"} onValueChange={(v) => setWhole(v === "domain")} aria-label="Who to block">
+            <label className="flex items-center gap-2 text-sm wrap-anywhere"><RadioGroupItem value="one" />Only {blocking?.guest_email}</label>
+            <label className="flex items-center gap-2 text-sm wrap-anywhere"><RadioGroupItem value="domain" />Everyone at {domain}</label>
+          </RadioGroup>
+          <AlertDialogDescription>They can't book you again, and they aren't told. Bookings already made stay.</AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Not now</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={block}>Block</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

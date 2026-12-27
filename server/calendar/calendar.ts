@@ -4,7 +4,7 @@ import { PREFIX as CALDAV, caldavAccount, caldavConfigured, caldavInfo, caldavWr
 import { MAX_ACCOUNTS, Refused, rows, TABLES, type Account, type Kind } from "./connections.ts";
 import { googleAccount, googleConfigured, googleInfo, googleWritable, meetReady, type GoogleRow } from "./google.ts";
 import { PREFIX as OUTLOOK, canTeams, outlookAccount, outlookConfigured, outlookInfo, outlookWritable, teamsReady, type OutlookRow } from "./outlook.ts";
-import { zoomMeetings } from "./zoom.ts";
+import { zoomMeetings, zoomReady } from "./zoom.ts";
 
 type Conn = { kind: "google"; row: GoogleRow } | { kind: "outlook"; row: OutlookRow } | { kind: "caldav"; row: CaldavRow };
 
@@ -20,6 +20,15 @@ const load = async (env: Env, userId: string) =>
 export async function readyPlaces(env: Env, user: User) {
   const [meet, teams] = await Promise.all([meetReady(env, user), teamsReady(env, user)]);
   return { meet, teams };
+}
+
+/** An event type with several places, without those that can't be made right now, such as Google Meet once its calendar is disconnected.
+ * When none is left it keeps its first, as a type with one place does. */
+export async function livePlaces(env: Env, user: User, et: EventType): Promise<EventType> {
+  if (!et.places) return et;
+  const [{ meet, teams }, zoom] = await Promise.all([readyPlaces(env, user), zoomReady(env, user)]);
+  const live = et.places.filter((p) => ({ google_meet: meet, teams, zoom } as Record<string, boolean>)[p.kind] ?? true);
+  return { ...et, location: live[0] ?? et.location, places: live.length > 1 ? live : undefined };
 }
 
 /** Where a booking's event could go, best first: the event type's choice, the owner's default, then every account in order.

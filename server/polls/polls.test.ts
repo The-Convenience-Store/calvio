@@ -1,3 +1,4 @@
+import { changed } from "../test/d1.fake.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import { platformFake } from "../test/platform.fake.ts";
 import assert from "node:assert/strict";
@@ -21,7 +22,7 @@ function d1() {
   raw.exec("PRAGMA foreign_keys = ON");
   const stmt = (sql: string, args: any[] = []): any => ({
     bind: (...a: any[]) => stmt(sql, a), first: async () => raw.prepare(sql).get(...args) ?? null, all: async () => ({ results: raw.prepare(sql).all(...args) }),
-    run: async () => ({ success: true, meta: { changes: Number(raw.prepare(sql).run(...args).changes) } }), now: () => ({ success: true, meta: { changes: Number(raw.prepare(sql).run(...args).changes) } }) });
+    run: async () => ({ success: true, meta: { changes: changed(raw, sql, args) } }), now: () => ({ success: true, meta: { changes: changed(raw, sql, args) } }) });
   // Like D1, a batch is one transaction.
   return { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { raw.exec("BEGIN"); try { const out = s.map((x) => x.now()); raw.exec("COMMIT"); return out; } catch (e) { raw.exec("ROLLBACK"); throw e; } } };
 }
@@ -282,4 +283,27 @@ test("polls close by themselves, answers go after 30 days, and an account's poll
   assert.equal((await tool("get_poll", { id: r.id })).status, "closed");
   await deleteAccount(env, user("ava"));
   for (const t of ["polls", "poll_options", "poll_votes"]) assert.equal(count(`SELECT COUNT(*) AS n FROM ${t}`), 0, t);
+});
+
+test("a poll on a type with several places books the first one, and checks it", async () => {
+  const link = { kind: "link", url: "https://example.com/r" }, office = { kind: "in_person", address: "12 Sample Street" };
+  await tool("update_event_type", { id: "et_ava", location: [link, office], confirm: true });
+  const p = await make();
+  await say(p, "Kai", ["yes", "no", "no"]);
+  await tool("confirm_poll", { id: p.id, option_id: p.options[0].id, confirm: true });
+  const made = raw.prepare("SELECT location FROM bookings").get() as { location: string };
+  assert.deepEqual(JSON.parse(made.location), link);
+  await tool("update_event_type", { id: "et_ava", location: [{ kind: "phone", caller: "owner" }, office], confirm: true });
+  await assert.rejects(make(), /doesn't ask for their number/);
+});
+
+test("a blocked guest can't answer a poll, or change an answer, in the words a booking uses", async () => {
+  const p = await make(), { edit } = await (await say(p, "Kai", ["yes", "no", "no"])).json() as { edit: string };
+  await tool("block_guest", { value: "kai@example.com", confirm: true });
+  for (const more of [{}, { edit }]) {
+    const no = await say(p, "Kai", ["yes", "yes", "yes"], more);
+    assert.deepEqual([no.status, (await no.json() as any).error], [403, "We couldn't make this booking. Contact Ava another way."]);
+  }
+  assert.equal((await say(p, "Noor", ["yes", "no", "no"])).status, 201);
+  assert.equal(count("SELECT COUNT(*) AS n FROM poll_votes"), 2);
 });

@@ -23,6 +23,7 @@ import { PlanCard } from "./PlanCard";
 import { ZoomCard } from "../calendar/ZoomCard";
 import { ZapierCard } from "../hooks/ZapierCard";
 import { OwnAddressCard } from "./OwnAddressCard";
+import { BlockedGuests } from "./BlockedGuests";
 import { EmbedDialog } from "../events/EmbedDialog";
 import { Branding } from "./Branding";
 import { WebhooksCard } from "../hooks/WebhooksCard";
@@ -222,6 +223,7 @@ export function Settings({ me, onChange }: { me: Profile; onChange: (p: Profile)
     <TextsCard />
     <PlanCard />
     <OwnAddressCard />
+    <BlockedGuests />
     <ZoomCard />
     <ZapierCard />
     <WebhooksCard />

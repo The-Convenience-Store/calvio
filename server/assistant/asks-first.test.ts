@@ -48,6 +48,15 @@ test("an assistant asks before changing where a meeting is or what follows a boo
   assert.equal((await call("update_event_type", { id, after_booking: null })).status, NEEDS_OK);
 });
 
+test("several places are asked about as a list, and only when the list changes", async () => {
+  const { call } = owner(), link = { kind: "link", url: "https://meet.example.com/a" }, desk = { kind: "in_person", address: "12 Sample Street" }, id = (await call("create_event_type", { slug: "places", title: "Places", minutes: 30 })).id;
+  assert.deepEqual(await call("update_event_type", { id, location: [link, desk] }), { status: NEEDS_OK, location: [link, desk] });
+  assert.deepEqual((await call("update_event_type", { id, location: [link, desk], confirm: true })).places, [link, desk]);
+  assert.deepEqual((await call("update_event_type", { id, location: [link, desk] })).places, [link, desk], "the same list isn't a change");
+  const moved = { ...desk, address: "14 Sample Street" };
+  assert.deepEqual(await call("update_event_type", { id, location: moved }), { status: NEEDS_OK, location: [link, moved] }, "one place sent alone changes only itself");
+});
+
 test("an assistant asks before a form sends visitors, or their answers, to a new outside page", async () => {
   const { call } = owner(), fields = [{ id: "q_a", kind: "short", label: "Company", required: true }];
   const url = "https://example.com/next", to = (pass_answers: boolean) => ({ kind: "url", url, pass_answers });

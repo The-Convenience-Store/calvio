@@ -55,26 +55,30 @@ If an account stops letting the app in, for example after you change its passwor
 
 An event type is a kind of meeting people can book, like a 30 minute intro call.
 
+This covers your own event types. Team event types, and ones an admin gives you, keep one **Length in minutes** and one **Location**.
+
 1. Open **Event types** and choose **New event type**.
-2. Give it a **Title** and a **Length in minutes**. The **Link** fills itself in from the title, and you can change it.
+2. Give it a **Title**. Under **Length**, tick every length you offer, or choose **Another length** (5 to 480 minutes, up to 8). With several, guests pick one when they book. The **Link** fills itself in from the title, and you can change it.
 3. Add a **Description** if you like. Guests see it on the booking page.
-4. Pick a **Location**.
+4. Under **Where you meet**, tick every place that works. Guests pick one when they book.
    - **Google Meet** makes a Meet link for each booking. It needs Google Calendar connected.
    - **Microsoft Teams** makes a Teams meeting for each booking, and the link is in the guest's invite. It needs Outlook connected with a work or school account. Personal Outlook accounts can't make Teams meetings.
    - **Zoom** makes a Zoom meeting for each booking, moves it when the booking moves and deletes it when it's cancelled. Connect Zoom first in **Settings**.
-   - **Phone call**. Choose whether you call the guest, who then gives their number when booking, or the guest calls you on the number you enter.
-   - **In person** at an address you enter.
-   - **Video link** that you enter, such as your own meeting room link. Guests get it once they book.
-5. Under **Booking questions**, add anything else you want guests to answer. Name and email are always asked.
-6. Under **Booking limits**, you can keep free time before and after meetings, ask for notice, limit how far ahead people can book, and cap bookings per day.
-7. Under **Who can book**, set **Guests per time** for a workshop or class that several people book into. Each guest gets their own confirmation and link, and they share one calendar event and meeting. Group bookings can't be moved, so guests cancel and book again. Turn on **Hide from your page** to keep it off your public page. Its link still works. Turn on **Approve each booking** to screen guests first. Their bookings then wait for you as requests.
-8. Choose **Create event type**.
+   - **Phone call**: **I call the guest**, or **The guest calls me** with **Your phone number**.
+   - **In person** has **Area**, which guests see before they book, and **Address**, which only booked guests see.
+   - **Your own link**: the **Meeting link**. Guests get it once they book.
+   - A place whose account is no longer connected isn't offered to guests.
+5. Under **Booking questions**, add anything else you want guests to answer. Name and email are always asked. Choose **Add a question**. The **Answer type** **Pick several** lets guests tick all that fit. Give its **Choices**, one per line, at least two.
+6. Under **Booking limits**, you can keep free time before and after meetings, ask for notice, limit how far ahead people can book, and cap bookings per day. Add **Bookings per week** (weeks start on Monday) and **Bookings per month** (calendar months). Empty means no limit. The booking page tells guests when a week or a month is full.
+7. Under **Late changes**, **Guests can cancel or move until** is **Any time before**, or **A number of hours before** (1 to 720). The booking page says so before they book. After that, only you can cancel or move it. A change to this setting doesn't touch bookings already made.
+8. Under **Who can book**, set **Guests per time** for a workshop or class that several people book into. Each guest gets their own confirmation and link, and they share one calendar event and meeting. Group bookings can't be moved, so guests cancel and book again. With more than one in **Guests per time**, the event type has one length and one place. Turn on **Hide from your page** to keep it off your public page. Its link still works. Turn on **Approve each booking** to screen guests first. Their bookings then wait for you as requests.
+9. Choose **Create event type**.
 
 ## 4. Share your link
 
 Choose **Copy link** next to an event type and send it to anyone. To show all your event types at once, share your handle page, like `your-address/sam`.
 
-Guests pick a day and a time, add their details and book. They see times in their own timezone. After booking, they get a private link to move or cancel. When you approve each booking, guests can't move one themselves. They cancel it and ask for another time, so you approve every time you meet.
+Guests pick a day and a time, add their details and book. They see times in their own timezone. After booking, they get a private link to move or cancel. If you set **Late changes**, the link lets them move or cancel only until then. After that it tells them to write to you, and shows your email. When you approve each booking, guests can't move one themselves. They cancel it and ask for another time, so you approve every time you meet.
 
 To let someone book just once, open the **⋯** menu on an event type and choose **Copy a single-use link**. The link works for one booking, then says it has been used. It never shows the event type's own link, so it suits hidden event types. Your links are listed under **Single-use links**, where you can copy or revoke them. If the browser won't copy a new link for you, as Safari and the Mac app sometimes don't, the link is still made and waits in that list.
 
@@ -96,6 +100,12 @@ A request nobody answers is declined by itself when its time comes, and the gues
 Cancelled bookings and declined requests move to the **Cancelled** tab. When a guest cancels, it shows their reason, if they gave one.
 
 If emails are on for your server, you and your guest get an email whenever a booking is made, moved or cancelled. The guest's email has their link to move or cancel. If **Settings** says emails are off, see [self-hosting](self-hosting.md).
+
+### Block a guest
+
+- On a booking, choose **Block guest**. Pick only their email address, or everyone at their domain, then **Block**.
+- Or open **Settings**, and under **Blocked guests** type an email or a domain and choose **Block**. **Unblock** lets them book again.
+- They aren't told. Trying to book, they read that the booking couldn't be made and to contact you another way. Bookings already made stay.
 
 ## Your own emails
 

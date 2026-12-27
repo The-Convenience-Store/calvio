@@ -1,4 +1,7 @@
 // Public booking page. Colours and type come from theme.ts, so the brand kit lands in one place.
+import { changesClosed } from "../bookings/cutoff.ts";
+import { picked } from "../events/lengths.ts";
+import { locationLabel, type Location } from "../events/location.ts";
 import { asksGuest, type Booking, type Env, type EventType, type Repeats, type User } from "../bookings/booking.ts";
 import type { restOf, runOf } from "../bookings/series.ts";
 import { THEME, brandStyle, esc, icon, marks, tabIcon } from "./theme.ts";
@@ -123,9 +126,17 @@ export function managePage(user: User, et: EventType, b: Booking, token: string,
   const state = ["cancelled", "declined"].includes(b.status) ? b.status : b.end_utc <= Date.now() ? "past" : b.status === "pending" ? "pending" : "open";
   if (state === "pending") detail = null; // the place and link wait for approval
   const owner = esc(user.name), again = et.page ? `<a href="/${esc(et.page)}">${say("the team's page")}</a>` : `<a href="/${esc(user.handle)}">${say("{name}'s page", { name: owner })}</a>`;
+  const closed = (state === "open" || state === "pending") && changesClosed(b), noMove = et.seats > 1 || Boolean(et.requires_approval), h = b.change_hours, who = { name: owner, email: esc(user.email) };
+  const until = !closed ? "" : noMove
+    ? h === 1 ? say("You could cancel until 1 hour before. To change it now, write to {name} at {email}.", who) : say("You could cancel until {n} hours before. To change it now, write to {name} at {email}.", { n: h!, ...who })
+    : h === 1 ? say("You could move or cancel until 1 hour before. To change it now, write to {name} at {email}.", who) : say("You could move or cancel until {n} hours before. To change it now, write to {name} at {email}.", { n: h!, ...who });
   const asks = state === "open" && asksGuest(b, et), coming = state === "open" && et.confirm_hours != null && b.confirmed_for === b.start_utc;
   const after = b.status === "confirmed" ? et.after_booking : null, note = after?.kind === "message" ? after : null;
   const data = JSON.stringify({ token, start: b.start_utc, end: b.end_utc, hour12: ampm(user), run: run?.map((r) => r.start_utc) }).replace(/</g, "\\u003c");
+  // Colleagues hear nothing until the host approves, and nobody is invited to a meeting that is off.
+  const gs = state === "open" ? b.guests ?? [] : [];
+  const invited = !gs.length ? "" : gs.length === 1 ? say("{email} is invited too.", { email: esc(gs[0]) })
+    : say("{emails} are invited too.", { emails: new Intl.ListFormat(now().lang).format(gs.map((e) => esc(e))) });
   return inWords(`<!doctype html>
 <html lang="en">
 <head>
@@ -157,7 +168,8 @@ ${tabIcon(user)}
   .run ul { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
   .run li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--border); }
   .run span { color: var(--muted-foreground); }
-${OPT_CSS}</style>
+${OPT_CSS}  .invited { margin-top: 12px; font-size: var(--text-sm); color: var(--muted-foreground); }
+</style>
 ${brandStyle(user)}</head>
 <body>
 <div class="shell">
@@ -166,6 +178,7 @@ ${brandStyle(user)}</head>
   <h1>${say("{event} with {name}", { event: esc(et.title), name: esc(user.name) })}</h1>
   <div class="ticket"><p class="when" id="when"></p>
   <p class="facts"><span>${icon("clock")}${say("{n} minutes", { n: et.minutes })}</span>${detail ? `<span>${icon("pin")}${esc(detail)}</span>` : ""}</p></div>
+  ${invited ? `<p class="invited">${invited}</p>` : ""}
   ${note ? `<div class="note after"><p>${esc(note.text)}</p>${note.links.length ? `<ul>${note.links.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a></li>`).join("")}</ul>` : ""}</div>` : ""}
   ${state === "cancelled" ? `<p class="note">${b.cancelled_by === "unconfirmed" ? say("We didn't hear from you, so this booking was cancelled.") : say("This booking was cancelled.")} ${say("To meet, book a new time on {page}.", { page: again })}</p>`
     : state === "declined" ? `<p class="note">${say("{name} couldn't take this time.", { name: owner })} ${say("To meet, ask for another time on {page}.", { page: again })}</p>`
@@ -173,10 +186,10 @@ ${brandStyle(user)}</head>
     : `${state === "pending" ? `<p class="note wait">${say("Waiting for {name} to confirm.", { name: owner })}${mail ? " " + say("You'll get an email either way.") : ""}</p>` : et.requires_approval ? `<p class="note">${say("{name} approves each time. To change it, cancel this booking and ask for another.", { name: owner })}</p>` : ""}${asks ? `<p class="note">${say("Are you coming? {name} would like to know.", { name: owner })}${b.release_at ? " " + say("If you don't answer, this meeting may be cancelled.") : ""}</p>` : coming ? `<p class="note">${say("You're coming. {name} can see that.", { name: owner })}</p>` : ""}<p class="err" id="yesErr" role="alert" hidden></p><div class="acts" id="acts">
     ${asks ? `<button class="btn btn-primary" type="button" id="yes">${say("Yes, I'm coming")}</button>` : ""}
     ${state === "open" && b.meet_url && /^https:[/][/]/.test(b.meet_url) ? `<a class="btn${asks ? "" : " btn-primary"}" href="${esc(b.meet_url)}" target="_blank" rel="noopener">${say("Join meeting")}</a>` : ""}
-    ${state === "pending" || et.seats > 1 || et.requires_approval ? "" : `<a class="btn${b.meet_url || asks ? "" : " btn-primary"}" href="/manage/${esc(token)}/reschedule">${say("Move")}</a>`}
-    <button class="btn btn-quiet btn-danger" type="button" id="cancelOpen">${state === "pending" ? say("Withdraw request") : say("Cancel booking")}</button>
+    ${closed || state === "pending" || noMove ? "" : `<a class="btn${b.meet_url || asks ? "" : " btn-primary"}" href="/manage/${esc(token)}/reschedule">${say("Move")}</a>`}
+    ${closed ? "" : `<button class="btn btn-quiet btn-danger" type="button" id="cancelOpen">${state === "pending" ? say("Withdraw request") : say("Cancel booking")}</button>`}
   </div>
-  <form class="cancel" id="cancel" hidden>
+  ${closed ? `<p class="note"><strong>${say("Changes are closed.")}</strong> ${until}</p>` : `<form class="cancel" id="cancel" hidden>
     ${later ? `<div class="qs"><fieldset><legend>${say("What to cancel")}</legend>
       <label class="opt"><input type="radio" name="rest" value="" checked>${say("Just this meeting")}</label>
       <label class="opt"><input type="radio" name="rest" value="1">${later.list.length === 2 ? say("This one and the one after it") : say("This one and the {n} after it", { n: later.list.length - 1 })}</label></fieldset></div>` : ""}
@@ -187,7 +200,7 @@ ${brandStyle(user)}</head>
       <button class="btn btn-stop" type="submit" id="cancelBtn">${say("Yes, cancel booking")}</button>
       <button class="btn btn-quiet" type="button" id="keep">${say("Keep booking")}</button>
     </div>
-  </form>`}
+  </form>`}`}
   ${run && run.length > 1 ? `<section class="run"><h2>${say("Meeting {n} of {total}", { n: at + 1, total: run.length })}</h2><ul>${run.map((r, i) => {
     const said = r.status === "cancelled" ? say("Cancelled") : r.end_utc <= Date.now() ? say("Done") : "";
     return `<li>${i === at ? `<strong data-n="${i}" aria-current="page"></strong>` : `<a data-n="${i}" href="/manage/${esc(r.token)}"></a>`}${said || i === at ? `<span>${said || say("This meeting")}</span>` : ""}</li>`;
@@ -244,7 +257,7 @@ export function pollPage(v: PollView, edit: string | null, turnstile: string | n
   const { poll, user, et, options, mine } = v, owner = esc(user.name);
   const booked = poll.status === "booked" ? options.find((o) => o.id === poll.option_id) : null;
   const none = v.open && !options.some((o) => o.free), form = v.open && !none;
-  const count = (o: PollView["options"][number]) => [o.yes ? say("{n} can make it", { n: o.yes }) : "", o.maybe ? say("{n} if needed", { n: o.maybe }) : ""].filter(Boolean).join(", ") || say("Nobody yet");
+  const count = (o: PollView["options"][number]) => [o.yes === 1 ? say("1 can make it") : o.yes ? say("{n} can make it", { n: o.yes }) : "", o.maybe ? say("{n} if needed", { n: o.maybe }) : ""].filter(Boolean).join(", ") || say("Nobody yet");
   const pick = (o: PollView["options"][number], value: string, label: string) =>
     `<label><input type="radio" name="${esc(o.id)}" value="${value}" required${mine?.choices[o.id] === value ? " checked" : ""}><span>${label}</span></label>`;
   const data = JSON.stringify({ token: poll.token, edit, hour12: ampm(user) }).replace(/</g, "\\u003c");
@@ -369,6 +382,9 @@ const OPT_CSS = `  .qs fieldset { border: 0; padding: 0; margin: 0; display: gri
   .qs legend { font-size: var(--text-sm); font-weight: 500; padding: 0; margin-bottom: 8px; }
   .qs .opt { display: flex; align-items: center; gap: 8px; }
   .qs .opt input { width: auto; accent-color: var(--primary); }
+  .qs .opt:has(.hint) { align-items: flex-start; }
+  .qs .opt:has(.hint) input { min-height: 0; height: 24px; }
+  .qs fieldset .hint { display: block; font-size: var(--text-sm); color: var(--muted-foreground); }
 `;
 
 const CARD_CSS = `
@@ -529,10 +545,23 @@ export function bookingPage(user: User, et: EventType, origin = "", where: strin
   // from: a routing form's answers, already filled in.
   // mail: the guest hears from us. False when this server sends no email and no connected calendar invites them.
   // turnstile: the Cloudflare Turnstile site key, when the server checks guests with it.
-  const askPhone = !move && et.location?.kind === "phone" && et.location.caller === "owner";
+  // A guest who's moving keeps the length and place they booked.
+  const lengths = move ? [] : [...et.lengths ?? []].sort((a, b) => a.minutes - b.minutes);
+  const spots = move ? [] : et.places ?? [], calls = (l: Location | null) => l?.kind === "phone" && l.caller === "owner";
+  if (!move) et = picked(et, {});
+  const addGuests = !move && !et.guests_off && !(et.seats > 1) && (spots.length > 0 || et.location?.kind !== "phone");
+  const guestsPhone = spots.length > 0 && spots[0].kind === "phone";
+  const askPhone = !move && (spots.length ? spots.some(calls) : calls(et.location));
+  const phoneBox = !askPhone ? "" : `<div class="field"${spots.length ? ` id="phoneBox"${calls(et.location) ? "" : " hidden"}` : ""}><label for="f-phone">${spots.length ? say("Your phone number") : say("Phone number")}</label><input id="f-phone" name="phone" type="tel" required maxlength="30" autocomplete="tel" value="${esc(from?.phone ?? "")}"${spots.length ? ">" : ` aria-describedby="phoneHint">
+      <span class="hint" id="phoneHint">${say("{name} will call you on this number.", { name: esc(user.name) })}</span>`}</div>`;
+  const spotName = (l: Location) => calls(l) ? `${say("Phone call")}<span class="hint">${say("{name} calls you.", { name: esc(user.name) })}</span>`
+    : esc(locationLabel(l, user.name)!) + (l.kind === "in_person" && !et.requires_approval ? `<span class="hint">${say("You'll get the address once you book.")}</span>` : "");
   const asks = !move && !!et.requires_approval;
+  // Guests can only cancel a group session, or one the owner approves.
+  const until = (n: number) => asks || et.seats > 1 ? n === 1 ? say("You can cancel until 1 hour before.") : say("You can cancel until {n} hours before.", { n })
+    : n === 1 ? say("You can cancel or move until 1 hour before.") : say("You can cancel or move until {n} hours before.", { n });
   const bookLabel = asks ? say("Send request") : say("Book meeting");
-  const data = JSON.stringify({ handle: once ? "" : user.handle, slug: once ? "" : et.slug, once, minutes: et.minutes, host: user.name, questions: move ? [] : et.questions, hour12: ampm(user), askPhone, move, bookLabel, mail, most, group: et.seats > 1, from: from?.id, given: from?.answers, waitlist, asks, texts: move ? null : texts }).replace(/</g, "\\u003c");
+  const data = JSON.stringify({ handle: once ? "" : user.handle, slug: once ? "" : et.slug, once, minutes: et.minutes, host: user.name, questions: move ? [] : et.questions, hour12: ampm(user), askPhone, move, bookLabel, mail, most, group: et.seats > 1, from: from?.id, given: from?.answers, waitlist, asks, texts: move ? null : texts, guests: addGuests, place: spots.length ? spots[0].kind : et.location?.kind ?? "" }).replace(/</g, "\\u003c");
   return inWords(`<!doctype html>
 <html lang="en">
 <head>
@@ -572,7 +601,15 @@ ${shareTags(origin, once ? "/once/" + once : "/" + user.handle + "/" + et.slug, 
   #whenRow { color: var(--foreground); font-weight: 600; }
   .tz { margin-top: auto; font-size: var(--text-sm); color: var(--brand-muted); }
 
-  .pick { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 56px; padding: 56px; max-width: 920px; align-content: start; }
+  .pick { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 32px 56px; padding: 56px; max-width: 920px; align-content: start; }
+  .lens { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .lens legend { padding: 0; margin-bottom: 12px; font-weight: 600; }
+  .lens label { position: relative; display: grid; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lens input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .lens span { display: grid; place-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--input); border-radius: var(--r-sm); }
+  .lens label:hover span { border-color: var(--primary); }
+  .lens input:checked + span { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+  .lens input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 2px; }
   .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
   .cal-head h2 { font-size: var(--text-xl); }
   .nav { display: flex; gap: 4px; }
@@ -590,6 +627,9 @@ ${shareTags(origin, once ? "/once/" + once : "/" + user.handle + "/" + et.slug, 
   .day[aria-selected="true"] { background: var(--primary); color: var(--primary-foreground); }
   .day.today::after { content: ""; position: absolute; left: 50%; bottom: 6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
   .day.today { opacity: 1; box-shadow: inset 0 0 0 1px var(--primary); }
+  .full { margin-top: 12px; display: grid; gap: 4px; color: var(--muted-foreground); font-size: var(--text-sm); }
+  .full:empty { display: none; }
+  .full-next { width: 100%; margin-top: 12px; }
 
   .times { display: flex; flex-direction: column; gap: 16px; }
   .slots { display: grid; gap: 8px; overflow-y: auto; max-height: 420px; padding: 4px 8px 4px 4px;
@@ -607,9 +647,21 @@ ${shareTags(origin, once ? "/once/" + once : "/" + user.handle + "/" + et.slug, 
 
   .step { padding: 56px; display: grid; gap: 16px; align-content: start; max-width: 460px; }
   .step h2 { font-size: var(--text-xl); }
+  .step > .hint { font-size: var(--text-sm); color: var(--muted-foreground); }
   .err { color: var(--destructive); }
   /* Out of the grid flow while empty so it adds no gap, but still in the page so role="alert" announces. */
   .err:empty { position: absolute; }
+  .blocked { border: 1px solid var(--destructive); border-radius: var(--r-sm); padding: 16px; display: grid; gap: 8px; }
+  .blocked p { display: flex; align-items: center; gap: 8px; }
+  .blocked .icon { color: var(--destructive); }
+  .blocked .hint { font-size: var(--text-sm); color: var(--muted-foreground); }
+  .add-guest { justify-self: start; }
+  #guestBlock { display: grid; gap: 8px; }
+  #guestRows { display: grid; gap: 8px; }
+  #guestHint { font-size: var(--text-sm); color: var(--muted-foreground); }
+  .guest-row { display: flex; gap: 8px; align-items: center; }
+  .guest-row input { flex: 1; min-width: 0; }
+  .guest-x { width: 44px; padding: 0; flex: none; }
   .qs { display: grid; gap: 16px; }
   .qs:empty { display: none; }
 ${OPT_CSS}  .qs textarea { resize: vertical; }
@@ -664,9 +716,9 @@ ${brandStyle(user)}</head>
       <h1>${esc(et.title)}</h1>
     </div>
     <ul class="facts">
-      <li>${icon("clock")}${say("{n} minutes", { n: et.minutes })}</li>
+      <li>${icon("clock")}<span id="length">${say("{n} minutes", { n: et.minutes })}</span></li>
       ${hosts ? `<li>${icon("people")}<span>${esc(hosts)}</span></li>` : ""}
-      ${where ? `<li>${icon("pin")}${esc(where)}</li>` : ""}
+      ${where && !spots.length ? `<li>${icon("pin")}${esc(where)}</li>` : ""}
       ${asks ? `<li>${say("{name} confirms each booking", { name: esc(user.name) })}</li>` : ""}
       ${!move && et.release_hours ? `<li>${icon("calendar")}<span>${say("We'll email you {n} hours before to confirm. If you don't, this time may be freed.", { n: et.confirm_hours! })}</span></li>` : ""}
       ${move ? `<li>${icon("calendar")}<span>${say("Booked for {time}", { time: `<strong class="oldWhen"></strong>` })}</span></li>` : ""}
@@ -677,7 +729,10 @@ ${brandStyle(user)}</head>
     <p class="tz" id="tz"></p>
   </aside>
 
-  <section class="pick" id="pick" aria-label="${say("Pick a time")}">
+  <section class="pick" id="pick" aria-label="${say("Pick a time")}">${lengths.length ? `
+    <fieldset class="lens"><legend>${say("How long?")}</legend>
+      ${lengths.map(({ minutes: n }) => `<label><input type="radio" name="minutes" value="${n}"${n === et.minutes ? " checked" : ""}><span>${say("{n} min", { n })}</span></label>`).join("")}
+    </fieldset>` : ""}
     <div class="cal">
       <div class="cal-head">
         <h2 id="month" aria-live="polite"></h2>
@@ -686,7 +741,9 @@ ${brandStyle(user)}</head>
           <button class="btn btn-quiet" id="next" type="button" aria-label="${say("Next month")}">${icon("chevron")}</button>
         </div>
       </div>
-      <div class="grid" id="grid" role="grid" aria-labelledby="month"></div>${waitlist ? `
+      <div class="grid" id="grid" role="grid" aria-labelledby="month"></div>
+      <div class="full" id="fullLines"></div>
+      <button class="btn btn-primary full-next" id="seeNext" type="button" hidden></button>${waitlist ? `
       <button class="btn btn-quiet wait" id="waitBtn" type="button">${say("Tell me if a time opens up")}</button>` : ""}
     </div>
     <div><p class="gone" id="gone" role="status"></p><div class="times" id="times"></div></div>
@@ -702,22 +759,31 @@ ${brandStyle(user)}</head>
       <button class="btn btn-quiet" type="button" id="back">${say("Change time")}</button>
     </div>
   </form>` : `<form class="step" id="form" hidden novalidate>
+    <div class="blocked" id="blocked" role="alert" hidden><p>${icon("warning")}<span id="blockedTitle"></span></p><p class="hint" id="blockedText"></p></div>
     ${steps.length ? `<div class="qs"><fieldset><legend>${say("How often")}</legend>
       <label class="opt"><input type="radio" name="every" value="0" checked>${say("Just once")}</label>
       ${steps.map((n) => `<label class="opt"><input type="radio" name="every" value="${n}">${n === 1 ? say("Every week") : say("Every {n} weeks", { n })}</label>`).join("")}</fieldset>
       <div id="runBox" class="qs" hidden><label class="field">${say("How many meetings")} <select id="many">${Array.from({ length: most - 1 }, (_, i) => `<option${i + 2 === Math.min(4, most) ? " selected" : ""}>${i + 2}</option>`).join("")}</select></label>
       <ul class="run" id="run" aria-label="${say("Your dates")}"></ul><p class="hint" id="runStatus" role="status"></p></div></div>
+    ` : ""}${spots.length ? `<div class="qs"><fieldset><legend>${say("Where do you want to meet?")}</legend>
+      ${spots.map((l, i) => `<label class="opt"><input type="radio" name="place" value="${l.kind}"${i ? "" : " checked"}${calls(l) ? " data-calls" : ""}><span>${spotName(l)}</span></label>`).join("")}</fieldset>
+      ${phoneBox}</div>
     ` : ""}<h2>${say("Add your details")}</h2>
     <label class="field">${say("Name")} <input name="name" required maxlength="100" autocomplete="name" value="${esc(from?.name ?? "")}"></label>
     <div class="field"><label for="f-email">${say("Email")}</label><input id="f-email" name="email" type="email" required maxlength="200" autocomplete="email" value="${esc(from?.email ?? "")}"${mail ? ' aria-describedby="emailHint">' : ">"}${mail ? `
       <span class="hint" id="emailHint">${say("The invite and joining details go here.")}</span>` : ""}</div>
-    ${askPhone ? `<div class="field"><label for="f-phone">${say("Phone number")}</label><input id="f-phone" name="phone" type="tel" required maxlength="30" autocomplete="tel" value="${esc(from?.phone ?? "")}" aria-describedby="phoneHint">
-      <span class="hint" id="phoneHint">${say("{name} will call you on this number.", { name: esc(user.name) })}</span></div>` : ""}
+    ${addGuests ? `<div id="guestBlock"${guestsPhone ? " hidden" : ""}>
+      <div class="field" id="guestList" hidden><span id="guestLabel">${say("Guests")}</span><div id="guestRows"></div></div>
+      <button class="btn btn-quiet add-guest" type="button" id="addGuest">+ ${say("Add guests")}</button>
+      <p class="hint" id="guestHint" hidden>${say("They get the invite and any changes. Up to 10.")}</p>
+    </div>` : ""}
+    ${spots.length ? "" : phoneBox}
     ${texts && !move ? `<div class="field"><label for="f-text">${say("Mobile number for a text reminder")}</label><input id="f-text" name="text_phone" type="tel" maxlength="20" autocomplete="tel" aria-describedby="textHint">
       <span class="hint" id="textHint">${say("With its country code, such as +14155550123. Leave it empty for no text.")}</span></div>
     <div class="qs"><label class="opt"><input type="checkbox" name="text_ok">${say("Text me a reminder before this meeting. {name} sends it to this number. Message and data rates may apply. Reply STOP to end them.", { name: esc(user.name) })}</label></div>` : ""}
     <div id="qs" class="qs"></div>
     ${turnstile ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}"></div>` : ""}
+    ${et.change_hours ? `<p class="hint">${until(et.change_hours)}</p>` : ""}
     <p class="err" id="err" role="alert"></p>
     <div class="row">
       <button class="btn btn-primary" type="submit" id="bookBtn">${esc(bookLabel)}</button>
@@ -763,6 +829,7 @@ const cfg = ${data};
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const F = (o) => new Intl.DateTimeFormat(locale, o);
 const monthFmt = F({ month: "long", year: "numeric" }), monthOnly = F({ month: "long" });
+const weekDay = F({ day: "numeric", month: "long", timeZone: "UTC" });
 const weekday = F({ weekday: "long" }), wdShort = F({ weekday: "short" }), longDay = F({ weekday: "long", month: "long", day: "numeric" });
 const timeFmt = F({ hour: "numeric", minute: "2-digit", hour12: cfg.hour12 });
 const $ = (id) => document.getElementById(id);
@@ -770,10 +837,27 @@ const keyOf = (d) => d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
 const today = new Date(); today.setHours(0, 0, 0, 0);
 let view = new Date(today.getFullYear(), today.getMonth(), 1);
 let places = {}, byDay = new Map(), selected = null, chosen = null, autoNext = 2, req = 0, focusDay = null;
+let full = { weeks: [], months: [] };
+let placeKind = cfg.place, guestRows = [];
+const monthKeyOf = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+// Weeks and months are the host's, so a guest's month can still hold a time from the host's next one.
+const isMonthFull = () => !byDay.size && full.months.includes(monthKeyOf(view));
 
 $("tz").textContent = say("Times are in {zone}.", { zone: tzName(tz) });
 
+// The box is only on the booking form: a move has no such refusal.
+function unblock() { if ($("blocked")) $("blocked").hidden = true; }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function drawFull() {
+  const box = $("fullLines"), btn = $("seeNext");
+  const shut = isMonthFull();
+  box.textContent = "";
+  for (const w of shut ? [] : full.weeks) box.append(el("p", null, say("The week of {day} is full.", { day: weekDay.format(new Date(w + "T00:00:00Z")) })));
+  if (shut) box.append(el("p", null, say("{month} is full.", { month: monthOnly.format(view) })));
+  btn.hidden = !shut;
+  if (shut) btn.textContent = say("See {month}", { month: monthOnly.format(new Date(view.getFullYear(), view.getMonth() + 1, 1)) });
+}
 
 function drawMonth() {
   $("month").textContent = monthFmt.format(view);
@@ -805,6 +889,7 @@ function drawMonth() {
     cell(b);
     if (hadFocus && n === stop) b.focus();
   }
+  drawFull();
 }
 
 $("grid").onkeydown = (e) => {
@@ -851,19 +936,24 @@ function message(text) { const t = $("times"); t.textContent = ""; t.append(el("
 // Each load gets a number; only the newest one may draw, so fast month clicks never mix months.
 async function loadMonth() {
   const mine = ++req;
-  selected = null; byDay = new Map(); drawMonth(); message(say("Finding open times."));
+  selected = null; byDay = new Map(); full = { weeks: [], months: [] }; drawMonth(); message(say("Finding open times."));
   const isNow = view.getFullYear() === today.getFullYear() && view.getMonth() === today.getMonth();
   const from = isNow ? new Date() : view;
   const days = Math.ceil((new Date(view.getFullYear(), view.getMonth() + 1, 1) - from) / 864e5);
   try {
     const base = cfg.move ? "/api/manage/" + cfg.move.token + "/slots?" : cfg.once ? "/api/slots?once=" + encodeURIComponent(cfg.once) + "&" : "/api/slots?handle=" + encodeURIComponent(cfg.handle) + "&slug=" + encodeURIComponent(cfg.slug) + "&";
-    const r = await fetch(base + "from=" + from.toISOString() + "&days=" + days, { headers: JSON_IN });
+    const r = await fetch(base + "minutes=" + cfg.minutes + "&from=" + from.toISOString() + "&days=" + days, { headers: JSON_IN });
     const body = await r.json().catch(() => ({}));
     if (mine !== req) return;
     if (!r.ok) { message(body.error || say("Open times did not load. Refresh the page to try again.")); return; }
     Object.assign(places, body.places || {});
     for (const s of body.slots) { const k = keyOf(new Date(s)); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(s); }
+    full = { weeks: body.full?.weeks || [], months: body.full?.months || [] };
   } catch { if (mine === req) message(say("Open times did not load. Check your connection and refresh.")); return; }
+  if (isMonthFull()) {
+    autoNext = 0; drawMonth(); $("times").textContent = ""; $("timesStatus").textContent = say("{month} is full.", { month: monthOnly.format(view) });
+    return true;
+  }
   if (!byDay.size && autoNext-- > 0) { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); return loadMonth(); }
   autoNext = 0;
   if (byDay.size) pickDay(byDay.keys().next().value);
@@ -880,7 +970,13 @@ const qFields = cfg.questions.map((q) => {
   const tag = (t, props, ...kids) => { const el = document.createElement(t); Object.assign(el, props); el.append(...kids); return el; };
   const label = q.required ? q.label : say("{question} (optional)", { question: q.label });
   let el, input;
-  if (q.kind === "choice") {
+  if (q.kind === "many") {
+    el = tag("fieldset", {}, tag("legend", {}, label), tag("p", { className: "hint" }, say("Pick all that fit.")));
+    q.options.forEach((o) => el.append(tag("label", { className: "opt" }, tag("input", { type: "checkbox", name: q.id, value: o }), o)));
+    input = () => { const picked = [...el.querySelectorAll("input:checked")].map((x) => x.value); return picked.length ? picked : ""; };
+    el.focusFirst = () => el.querySelector("input").focus();
+    el.marks = () => [...el.querySelectorAll("input")];
+  } else if (q.kind === "choice") {
     el = tag("fieldset", {}, tag("legend", {}, label));
     q.options.forEach((o) => el.append(tag("label", { className: "opt" }, tag("input", { type: "radio", name: q.id, value: o, checked: cfg.given?.[q.id] === o }), o)));
     input = () => el.querySelector("input:checked")?.value || "";
@@ -935,7 +1031,7 @@ async function loadRun() {
   run = { every }; $("run").replaceChildren(); $("runStatus").textContent = say("Checking every date."); runCount();
   let r, body = {};
   try {
-    r = await fetch("/api/series?" + new URLSearchParams({ handle: cfg.handle, slug: cfg.slug, start: chosen, every, count: $("many").value }), { headers: JSON_IN });
+    r = await fetch("/api/series?" + new URLSearchParams({ handle: cfg.handle, slug: cfg.slug, minutes: cfg.minutes, start: chosen, every, count: $("many").value }), { headers: JSON_IN });
     body = await r.json().catch(() => ({}));
   } catch { r = { ok: false }; }
   if (mine !== runReq) return;
@@ -951,16 +1047,61 @@ function pickTime(s) {
   chosen = s;
   $("when").textContent = longDay.format(s) + ", " + timeFmt.format(s);
   $("whenRow").hidden = false;
-  $("pick").hidden = true; $("form").hidden = false; $("err").textContent = "";
+  $("pick").hidden = true; $("form").hidden = false; $("err").textContent = ""; unblock();
+  drawGuests();
   // The move form has no inputs, so focus its button.
   ($("form").querySelector("input:checked, input") || $("bookBtn")).focus();
   loadRun();
 }
 
+function drawGuests() {
+  if (!cfg.guests) return;
+  const block = $("guestBlock"), list = $("guestList"), add = $("addGuest");
+  if (!block || !list) return;
+  const off = placeKind === "phone";
+  block.hidden = off;
+  list.hidden = off || !guestRows.length;
+  $("guestHint").hidden = list.hidden;
+  if (add) add.disabled = guestRows.length >= 10;
+}
+function addGuestRow() {
+  if (!cfg.guests || guestRows.length >= 10) return;
+  const row = el("div", "guest-row"), input = el("input"), x = el("button", "btn btn-quiet guest-x", "×");
+  input.type = "email"; input.name = "guests"; input.maxLength = 200; input.autocomplete = "email";
+  input.setAttribute("aria-labelledby", "guestLabel");
+  x.type = "button"; x.setAttribute("aria-label", say("Remove guest"));
+  x.onclick = () => {
+    const i = guestRows.findIndex((g) => g.input === input);
+    if (i >= 0) guestRows.splice(i, 1);
+    $("guestRows").replaceChildren(...guestRows.map((g) => g.row));
+    drawGuests();
+    (guestRows.length ? guestRows[guestRows.length - 1].input : $("addGuest")).focus();
+  };
+  row.append(input, x);
+  guestRows.push({ row, input });
+  $("guestRows").append(row);
+  drawGuests();
+  input.focus();
+}
+if (cfg.guests && $("addGuest")) $("addGuest").onclick = addGuestRow;
+
 $("prev").onclick = () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); loadMonth(); };
 $("next").onclick = () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); loadMonth(); };
+$("seeNext").onclick = () => { $("next").focus(); view = new Date(view.getFullYear(), view.getMonth() + 1, 1); loadMonth(); };
+// Only a place where the owner calls needs a number.
+for (const x of document.querySelectorAll('[name="place"]')) x.onchange = () => {
+  placeKind = x.value;
+  if ($("phoneBox")) $("phoneBox").hidden = !("calls" in x.dataset);
+  drawGuests();
+};
+// A new length has its own times. The day the guest was on stays, when it still has one.
+for (const x of document.querySelectorAll('.lens input')) x.onchange = async () => {
+  const day = selected;
+  cfg.minutes = +x.value; $("length").textContent = say("{n} minutes", { n: cfg.minutes });
+  if (await loadMonth() && byDay.has(day)) pickDay(day);
+};
 $("back").onclick = async () => {
-  $("form").hidden = true; $("whenRow").hidden = true; $("pick").hidden = false;
+  $("form").hidden = true; $("whenRow").hidden = true; $("pick").hidden = false; unblock();
   // Keep the day the guest chose and put focus back on their time, so nothing is lost.
   if (!byDay.has(selected)) { await loadMonth(); return ($("grid").querySelector('[aria-selected="true"]') || $("next")).focus(); }
   pickDay(selected);
@@ -997,17 +1138,27 @@ $("form").onsubmit = async (e) => {
     return;
   }
   const f = e.target, err = $("err"), nm = f.elements.namedItem("name"), em = f.elements.namedItem("email");
+  unblock();
   // Ties the message to the failing field (aria-invalid, aria-describedby), keeping any hint it already points at.
   for (const x of f.querySelectorAll("[aria-invalid]")) { x.removeAttribute("aria-invalid"); x.setAttribute("aria-describedby", (x.getAttribute("aria-describedby") || "").replace(/ ?err$/, "")); if (!x.getAttribute("aria-describedby")) x.removeAttribute("aria-describedby"); }
   const bad = (text, fields, focus) => { err.textContent = text; for (const x of fields) { x.setAttribute("aria-invalid", "true"); x.setAttribute("aria-describedby", ((x.getAttribute("aria-describedby") || "") + " err").trim()); } focus(); };
   if (!nm.value.trim()) return bad(say("Enter your name."), [nm], () => nm.focus());
   if (!em.checkValidity() || !em.value) return bad(say("Enter a valid email address."), [em], () => em.focus());
-  const ph = f.elements.namedItem("phone");
+  const spot = f.querySelector('[name="place"]:checked'), phonePicked = placeKind === "phone" || spot?.value === "phone";
+  const ph = spot && !("calls" in spot.dataset) ? null : f.elements.namedItem("phone");
   if (ph && !/^[+]?[0-9 ().-]{5,30}$/.test(ph.value.trim())) return bad(say("Enter a phone number we can call you on."), [ph], () => ph.focus());
+  const guestsOn = cfg.guests && !phonePicked;
+  const guestEmails = [];
+  for (const g of guestRows) g.input.removeAttribute("aria-invalid");
+  if (guestsOn) for (const g of guestRows) {
+    const v = g.input.value.trim();
+    if (v && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)) return bad(say("Enter a valid email address."), [g.input], () => g.input.focus());
+    if (v) guestEmails.push(v);
+  }
   const answers = {};
   for (const x of qFields) {
     const v = x.value();
-    if (x.q.required && !v) return bad(say("Please answer {question}", { question: x.q.label }), x.marks(), x.focus);
+    if (x.q.required && !v) return bad(x.q.kind === "many" ? say("Pick at least one.") : say("Please answer {question}", { question: x.q.label }), x.marks(), x.focus);
     if (v.length > MAX[x.q.kind]) return bad(say("Your answer to {question} is too long.", { question: x.q.label }), x.marks(), x.focus);
     if (v && x.q.kind === "phone" && !/^[+]?[0-9 ().-]{5,30}$/.test(v)) return bad(say("Enter a valid phone number for {question}", { question: x.q.label }), x.marks(), x.focus);
     if (v) answers[x.q.id] = v;
@@ -1032,25 +1183,39 @@ $("form").onsubmit = async (e) => {
   let r, body = {};
   try {
     r = await fetch("/api/book", { method: "POST", headers: JSON_IN,
-      body: JSON.stringify({ handle: cfg.handle, slug: cfg.slug, once: cfg.once || undefined, form_response: cfg.from, start: first, repeat: starts && { every_weeks: run.every, starts }, name: nm.value.trim(), email: em.value.trim(), timezone: tz, phone: ph ? ph.value.trim() : undefined, answers, text_phone: textTo || undefined, text_ok: textTo ? true : undefined, utm: Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => k.startsWith("utm_"))),
-        turnstile: f.elements.namedItem("cf-turnstile-response")?.value }) });
+      body: JSON.stringify({ handle: cfg.handle, slug: cfg.slug, once: cfg.once || undefined, form_response: cfg.from, minutes: cfg.minutes, place: spot?.value, start: first, repeat: starts && { every_weeks: run.every, starts }, name: nm.value.trim(), email: em.value.trim(), timezone: tz, phone: ph ? ph.value.trim() : undefined, answers, text_phone: textTo || undefined, text_ok: textTo ? true : undefined, utm: Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => k.startsWith("utm_"))),
+        ...(guestsOn ? { guests: guestEmails } : {}), turnstile: f.elements.namedItem("cf-turnstile-response")?.value }) });
     body = await r.json().catch(() => ({}));
   } catch { r = { ok: false }; }
   btn.disabled = false; btn.textContent = label();
   // A Turnstile token works once, so a failed try needs a fresh one.
-  if (!r.ok) { if (window.turnstile) turnstile.reset("#form .cf-turnstile"); err.textContent = body.error || say("The booking did not go through. Try again."); if (run && r.status === 409) loadRun(); return; }
+  if (!r.ok) {
+    if (window.turnstile) turnstile.reset("#form .cf-turnstile");
+    if (body.code === "contact_host") {
+      err.textContent = "";
+      $("blockedTitle").textContent = say("We couldn't make this booking.");
+      $("blockedText").textContent = say("Contact {name} another way.", { name: cfg.host });
+      $("blocked").hidden = false;
+      // The box sits above the fields and Book below them, so on a phone it can be off the screen.
+      $("blocked").scrollIntoView({ block: "nearest" });
+    } else err.textContent = body.error || say("The booking did not go through. Try again.");
+    if (run && r.status === 409) loadRun();
+    return;
+  }
   chosen = starts ? starts[0] : first;
   // For a team, this is who the guest got.
   if (body.host) cfg.host = body.host;
   const place = body.where ? body.where.replace(/[^.]$/, "$&.") + " " : "";
+  const answered = Array.isArray(body.guests) ? body.guests : [];
+  const invited = !answered.length ? "" : answered.length === 1 ? say("{email} is invited too.", { email: answered[0] }) : say("{emails} are invited too.", { emails: new Intl.ListFormat(locale).format(answered) });
   if (starts) {
     $("doneTitle").textContent = say("{n} meetings booked", { n: starts.length });
-    finished(place + (body.invited ? say("Everything you need is on its way to {email}.", { email: em.value.trim() }) : say("See you then.")), starts);
+    finished(place + (body.invited ? say("Everything you need is on its way to {email}.", { email: em.value.trim() }) : say("See you then.")) + (invited ? " " + invited : ""), starts);
   } else if (body.pending) {
     $("doneTitle").textContent = say("Request sent");
     finished(say("{name} will confirm it soon.", { name: cfg.host }) + (cfg.mail ? " " + say("You'll get an email at {email} either way.", { email: em.value.trim() }) : ""));
   } else finished(place +
-    (body.invited ? (body.where ? say("A calendar invite is on its way to {email}.", { email: em.value.trim() }) : say("A calendar invite with the meeting link is on its way to {email}.", { email: em.value.trim() })) : say("See you then.")));
+    (body.invited ? (body.where ? say("A calendar invite is on its way to {email}.", { email: em.value.trim() }) : say("A calendar invite with the meeting link is on its way to {email}.", { email: em.value.trim() })) : say("See you then.")) + (invited ? " " + invited : ""));
   if (body.note) {
     const p = document.createElement("p"), ul = document.createElement("ul"); p.textContent = body.note.text;
     for (const l of body.note.links) {

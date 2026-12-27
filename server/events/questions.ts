@@ -6,9 +6,9 @@ export type { Kind, Question };
 /** Saved with the booking as a copy, so editing a question later never changes past answers. */
 export type Answer = { question: string; answer: string };
 
-export const MAX_ANSWER: Record<Kind, number> = { short: 200, long: 2000, phone: 30, choice: 100, email: 200, number: 30 };
-const BOOKING_KINDS: Kind[] = ["short", "long", "phone", "choice"];
-export const FORM_KINDS: Kind[] = [...BOOKING_KINDS, "email", "number"];
+export const MAX_ANSWER: Record<Kind, number> = { short: 200, long: 2000, phone: 30, choice: 100, many: 100, email: 200, number: 30 };
+const BOOKING_KINDS: Kind[] = ["short", "long", "phone", "choice", "many"];
+export const FORM_KINDS: Kind[] = ["short", "long", "phone", "choice", "email", "number"];
 const ID = /^q_[a-z0-9]{1,16}$/;
 const PHONE = /^\+?[\d\s().-]{5,30}$/;
 
@@ -21,7 +21,7 @@ export function checkQuestions(input: unknown, kinds = BOOKING_KINDS): Question[
     const label = String(q.label ?? "").trim();
     need(label && label.length <= 200, "Each question needs a label, up to 200 characters");
     const out: Question = { id: ID.test(q.id) ? q.id : "q_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12), kind: q.kind, label, required: q.required === true };
-    if (q.kind === "choice") {
+    if (q.kind === "choice" || q.kind === "many") {
       const options = [...new Set((Array.isArray(q.options) ? q.options : []).map((o: unknown) => String(o).trim()).filter(Boolean))] as string[];
       need(options.length >= 2 && options.length <= 20 && options.every((o) => o.length <= 100), `"${label}" needs 2 to 20 choices, each up to 100 characters`);
       out.options = options;
@@ -42,6 +42,14 @@ export function checkAnswers(questions: Question[], input: unknown): Answer[] {
   const given = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const out: Answer[] = [];
   for (const q of questions) {
+    if (q.kind === "many") {
+      // An assistant may send one choice as text.
+      const picked = [given[q.id] || []].flat();
+      need(picked.every((p) => q.options!.includes(p as string)), `Pick from the choices for "${q.label}"`);
+      need(!q.required || picked.length, "Pick at least one.");
+      if (picked.length) out.push({ question: q.label, answer: q.options!.filter((o) => picked.includes(o)).join(", ") });
+      continue;
+    }
     const v = String(given[q.id] ?? "").replace(/\r\n?/g, "\n").trim();
     if (!v) {
       need(!q.required, `Please answer "${q.label}"`);

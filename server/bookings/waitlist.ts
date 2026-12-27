@@ -1,4 +1,5 @@
 // Guests who found no time that suits them leave their email, and hear when one opens up. The time isn't held for them.
+import { refuseBlocked } from "./blocked.ts";
 import { EMAIL, guestSite, isoDay, need, oddName, openSlots, parsed, UserError, type Env, type EventType, type User } from "./booking.ts";
 import { ownerCalendar } from "../calendar/calendar.ts";
 import { brandOf, emailOn, linkKey, render, sendsAsOwner, waitToken, LEAVE, type Mail } from "../mail/email.ts";
@@ -36,6 +37,7 @@ export async function joinWaitlist(env: Env, user: User, et: EventType, a: { nam
   need(name && name.length <= 100, "Enter your name, up to 100 characters");
   need(!oddName(name), "Name looks wrong");
   need(EMAIL.test(email), "Enter a valid email address");
+  await refuseBlocked(env.DB, [user.id, et.user_id], email, user.name);
   let tz = user.timezone;
   try { if (a.timezone) tz = checkTimezone(a.timezone); } catch { /* the owner's is used */ }
   const today = localDay(now, tz), asked = checkDay(a.from), from = Math.max(asked, today), to = checkDay(a.to);

@@ -34,7 +34,7 @@ import { Field, QuestionList, fromDraft, toDraft, type Draft } from "./Questions
 import { AFTER_SUMMARY, AfterBookingFields, fromAfterDraft, toAfterDraft } from "./AfterBooking";
 import { Switch } from "@/ui/switch";
 import { LOCKS, LOCK_KEYS, type Lock } from "../../server/shared/locks";
-import { KINDS, PLACES, copyText, guestSite, dur, limitText, names, type EventType, type Location, type Profile, type Question } from "../format";
+import { KINDS, PLACES, sentLocation, copyText, guestSite, dur, limitText, names, type EventType, type Location, type Profile, type Question } from "../format";
 
 type OnceLink = { token: string; url: string; event_title: string; created_at: number; used_at: number | null };
 
@@ -249,14 +249,13 @@ function EventRow({ et, path, color, hosts, waiting = 0, onWaiting, onEdit, onDe
   const url = path === null ? null : (path.startsWith("/team/") ? location.origin : guestSite()) + path;
   const [copied, setCopied] = useState(false);
   const [embedding, setEmbedding] = useState(false);
-  const kind = et.location?.kind ?? "none";
   const limits = limitText(et);
   const copyLink = async () => {
     if (!url || !(await copy(url, "Link copied"))) return;
     setCopied(true); setTimeout(() => setCopied(false), 1500);
   };
   const facts = [
-    PLACES[kind], et.seats > 1 && `up to ${et.seats} guests`,
+    names((et.places ?? [et.location ?? { kind: "none" as const }]).map((l) => PLACES[l.kind]), true), et.seats > 1 && `up to ${et.seats} guests`,
     !!et.requires_approval && "needs approval", !!et.questions.length && (et.questions.length === 1 ? "1 question" : et.questions.length + " questions"), limits,
   ].filter(Boolean).join(", ");
   return (
@@ -277,7 +276,7 @@ function EventRow({ et, path, color, hosts, waiting = 0, onWaiting, onEdit, onDe
         </> : <p className="text-sm">Nobody has this yet</p>)}
         {hosts && hosts.mode !== "each" && <p className="text-sm wrap-anywhere">{hosts.hosts.length ? "Hosted by " + names(hosts.hosts.map((h) => h.name), hosts.mode === "round_robin") : "Nobody hosts this, so it can't be booked"}</p>}
       </div>
-      <p className="text-sm"><span className="font-medium">{dur(et.minutes)}</span><span className="block text-muted-foreground">{facts}</span></p>
+      <p className="text-sm"><span className="font-medium">{et.lengths ? names(et.lengths.map((l) => l.minutes).sort((a, b) => a - b).map(String), true) + " minutes" : dur(et.minutes)}</span><span className="block text-muted-foreground">{facts}</span></p>
       <div className="flex items-center gap-1">
         {et.paused ? onKeep && <Button size="sm" variant="outline" className="text-foreground" onClick={onKeep} aria-label={"Keep " + et.title + " live"}>Keep this one live</Button>
           : url && <Button size="sm" variant="outline" onClick={copyLink} aria-label={"Copy link to " + et.title}>{copied ? <Check /> : <Copy />}Copy link</Button>}
@@ -308,8 +307,14 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   const [slug, setSlug] = useState(et?.slug ?? "");
   const slugTouched = useRef(!!et);
   const [minutes, setMinutes] = useState(String(et?.minutes ?? 30));
+  // Guests can only choose a length on this person's own. The first is the usual one, picked for them when the page opens.
+  const own = !team && !et?.managed;
+  const [lengths, setLengths] = useState(et?.lengths?.map((l) => l.minutes) ?? [et?.minutes ?? 30]);
+  const usual = own ? lengths[0] ?? 0 : Number(minutes);
   const [description, setDescription] = useState(et?.description ?? "");
   const [loc, setLoc] = useState<Location>(et?.location ?? { kind: "none" });
+  /** Every place on this person's own, usual one first. loc is a team's or managed one's. */
+  const [spots, setSpots] = useState<Location[]>(et?.places ?? (et?.location ? [et.location] : []));
   // Google Meet is only chosen for the owner's own, as a team's hosts may not all have it.
   const locTouched = useRef(!!et || !!team);
   const wasHosted = team && et ? (et as TeamType) : null;
@@ -332,12 +337,16 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   const [limits, setLimits] = useState({
     buffer_before: String(et?.buffer_before || ""), buffer_after: String(et?.buffer_after || ""),
     min_notice: String(et?.min_notice ? (noticeInHours ? et.min_notice / 60 : et.min_notice) : ""), notice_unit: noticeInHours ? "60" : "1",
-    max_days_ahead: String(et?.max_days_ahead || ""), daily_cap: String(et?.daily_cap || ""),
+    max_days_ahead: String(et?.max_days_ahead || ""), daily_cap: String(et?.daily_cap || ""), week_cap: String(et?.week_cap || ""), month_cap: String(et?.month_cap || ""),
   });
+  /** Hours before the start, or null for any time. */
+  const [change, setChange] = useState<string | null>(et?.change_hours ? String(et.change_hours) : null);
+  const changeText = change === null ? "Any time before" : change === "1" ? "1 hour before" : `${change || 0} hours before`;
   const [approval, setApproval] = useState(!!et?.requires_approval);
   const [hidden, setHidden] = useState(!!et?.hidden);
   const [waitlist, setWaitlist] = useState(!!et?.waitlist);
   const [seats, setSeats] = useState(et && et.seats > 1 ? String(et.seats) : "");
+  const [guestsOff, setGuestsOff] = useState(!!et?.guests_off);
   const [confirm, setConfirm] = useState(et?.confirm_hours ? String(et.confirm_hours) : "none");
   const [release, setRelease] = useState(et?.release_hours ? String(et.release_hours) : "none");
   // The guest needs at least two hours between the email that asks and the deadline.
@@ -350,13 +359,15 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   const [goes, setGoes] = useState(wasGoing);
   const places = destinations(accounts, et);
   const first = accounts.find((c) => c.gets_new_bookings), picked = accounts.find((c) => goes.startsWith(c.connection_id + " "));
-  const needs = loc.kind === "google_meet" ? { provider: "google", text: "Google Meet links only come from Google, so these bookings go on your Google calendar." }
-    : loc.kind === "teams" ? { provider: "outlook", text: "Teams links only come from Outlook, so these bookings go on your Outlook calendar." } : null;
+  const meets = (k: Location["kind"]) => own ? spots.some((l) => l.kind === k) : loc.kind === k;
+  const phoneOnly = own ? spots.length === 1 && spots[0].kind === "phone" : loc.kind === "phone";
+  const needs = [meets("google_meet") && { provider: "google", text: "Google Meet links only come from Google, so these bookings go on your Google calendar." },
+    meets("teams") && { provider: "outlook", text: "Teams links only come from Outlook, so these bookings go on your Outlook calendar." }].filter((n) => !!n);
   // All of a run is booked at once, for one guest, with one person.
   const canRepeat = !approval && !(+seats > 1);
   const [saving, setSaving] = useState(false);
   // Location only counts once the owner picks one: new forms switch to Google Meet on their own.
-  const snapshot = JSON.stringify([title, slug, minutes, description, locTouched.current && loc, qs, limits, approval, hidden, seats, confirm, frees, after, goes, hosting, locks, every, most, waitlist]);
+  const snapshot = JSON.stringify([title, slug, minutes, lengths, description, locTouched.current && [loc, spots], qs, limits, change, approval, hidden, seats, guestsOff, confirm, frees, after, goes, hosting, locks, every, most, waitlist]);
   const start = useRef(snapshot);
   dirty.current = snapshot !== start.current;
 
@@ -366,7 +377,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
     if (team) return;
     act<Calendars>("list_calendars").then((st) => {
       setMeet(st.meet_ready);
-      if (st.meet_ready && !locTouched.current) setLoc({ kind: "google_meet" });
+      if (st.meet_ready && !locTouched.current) setSpots([{ kind: "google_meet" }]);
       setTeams(st.can_connect.outlook ? st.teams_ready : null);
       setAccounts(st.calendars);
     }, () => {});
@@ -380,16 +391,16 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
     e?.preventDefault();
     if (asked < 1 && frees !== "none" && !et?.release_hours) return setWarned(true);
     if (asked < 2 && losing.length) return setTaking(true);
-    const location: Location = loc.kind === "phone"
-      ? (loc.caller === "guest" ? { kind: "phone", caller: "guest", number: loc.number } : { kind: "phone", caller: "owner" })
-      : loc.kind === "in_person" ? { kind: "in_person", address: loc.address } : loc.kind === "link" ? { kind: "link", url: loc.url } : { kind: loc.kind };
+    const location = sentLocation(loc);
     if (team && !hosting.ids.length) return void toast.error(each ? "Choose at least one person." : "Choose at least one host.");
+    if (!usual) return void toast.error("Choose at least one length.");
     const args: Record<string, unknown> = {
-      title, slug, minutes: Number(minutes), description, location,
+      title, slug, minutes: usual, ...(own ? { lengths: lengths.map((n) => ({ minutes: n })) } : {}), description, location: own ? spots : location,
       questions: qs.map(fromDraft),
       buffer_before: Number(limits.buffer_before || 0), buffer_after: Number(limits.buffer_after || 0),
-      min_notice: Number(limits.min_notice || 0) * Number(limits.notice_unit), max_days_ahead: Number(limits.max_days_ahead || 0), daily_cap: Number(limits.daily_cap || 0),
-      requires_approval: approval, hidden, seats: Number(seats || 1), repeats: every.length && canRepeat ? { every, max: Number(most) } : null, after_booking: fromAfterDraft(after),
+      min_notice: Number(limits.min_notice || 0) * Number(limits.notice_unit), max_days_ahead: Number(limits.max_days_ahead || 0), daily_cap: Number(limits.daily_cap || 0), week_cap: Number(limits.week_cap || 0), month_cap: Number(limits.month_cap || 0),
+      change_hours: change === null ? null : Number(change),
+      requires_approval: approval, hidden, ...(me.colleague_guests === "on" ? { guests_off: guestsOff } : {}), seats: Number(seats || 1), repeats: every.length && canRepeat ? { every, max: Number(most) } : null, after_booking: fromAfterDraft(after),
       // Only a new choice is sent, as it's checked with the calendar.
       ...(goes !== wasGoing ? { write_calendar: goes === "default" ? null : { connection_id: goes.split(" ")[0], calendar_id: goes.slice(goes.indexOf(" ") + 1) } } : {}),
       ...(!team && (me.emails === "on" || !waitlist) ? { waitlist: waitlist && !(+seats > 1) } : {}),
@@ -409,7 +420,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   };
 
   const limitsSummary = limitText({ ...(et ?? ({} as EventType)), buffer_before: +limits.buffer_before || 0, buffer_after: +limits.buffer_after || 0,
-    min_notice: (+limits.min_notice || 0) * +limits.notice_unit, max_days_ahead: +limits.max_days_ahead || 0, daily_cap: +limits.daily_cap || 0 });
+    min_notice: (+limits.min_notice || 0) * +limits.notice_unit, max_days_ahead: +limits.max_days_ahead || 0, daily_cap: +limits.daily_cap || 0, week_cap: +limits.week_cap || 0, month_cap: +limits.month_cap || 0 });
 
   return (
     <form onSubmit={save} className="flex h-full min-h-0 flex-col">
@@ -419,14 +430,14 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
       </SheetHeader>
 
       <div className="grid flex-1 grid-cols-1 content-start gap-6 overflow-y-auto p-6">
-        <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
+        <div className={cn("grid gap-4", !own && "sm:grid-cols-[1fr_9rem]")}>
           <Fixed on={fixed("title")}><Field label="Title" id="title">
             <Input id="title" required maxLength={100} value={title} placeholder="Intro call" autoFocus
               onChange={(e) => { setTitle(e.target.value); if (!slugTouched.current) setSlug(slugOf(e.target.value)); }} />
           </Field></Fixed>
-          <Fixed on={fixed("minutes")}><Field label="Length in minutes" id="minutes">
+          {own ? <Lengths value={lengths} onChange={setLengths} group={+seats > 1} /> : <Fixed on={fixed("minutes")}><Field label="Length in minutes" id="minutes">
             <Input id="minutes" type="number" min={5} max={480} step={5} required value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-          </Field></Fixed>
+          </Field></Fixed>}
         </div>
 
         <Field label="Link" id="slug" hint={!each ? undefined : et ? "Used for people you add. Everyone who has it keeps their own link." : "Everyone gets it under their own address."}>
@@ -455,7 +466,8 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
           <Textarea id="description" rows={3} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field></Fixed>
 
-        <Fixed on={fixed("location")}><div className="grid gap-3">
+        {own ? <Places value={spots} onChange={(v) => { locTouched.current = true; setSpots(v); }} ready={{ google_meet: meet, zoom, teams: !!teams }} hide={teams === null ? "teams" : undefined} group={+seats > 1} />
+        : <Fixed on={fixed("location")}><div className="grid gap-3">
           <Label>Location</Label>
           <Select value={loc.kind} onValueChange={(k) => { locTouched.current = true; setLoc({ ...loc, kind: k as Location["kind"] }); }}>
             <SelectTrigger className="w-full" aria-label="Location"><SelectValue /></SelectTrigger>
@@ -494,7 +506,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
               <Input id="loc_url" type="url" maxLength={500} required value={loc.url ?? ""} onChange={(e) => setLoc({ ...loc, url: e.target.value })} />
             </Field>
           )}
-        </div></Fixed>
+        </div></Fixed>}
 
         {places.length > 1 && (
           <div className="grid grid-cols-1 gap-3">
@@ -506,13 +518,13 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
                 {places.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
               </SelectContent>
             </Select>
-            {needs && picked && picked.provider !== needs.provider && <p className="text-sm text-muted-foreground">{needs.text}</p>}
+            {picked && needs.filter((n) => n.provider !== picked.provider).map((n) => <p key={n.provider} className="text-sm text-muted-foreground">{n.text}</p>)}
           </div>
         )}
 
         <Section title="Booking questions" summary={qs.length ? (qs.length === 1 ? "1 question" : qs.length + " questions") : "Name and email only"} open={qs.length > 0} fixed={fixed("questions")}>
           <p className="text-sm text-muted-foreground">Guests always give their name and email. Add up to 10 more questions.</p>
-          <QuestionList qs={qs} setQs={setQs} kinds={["short", "long", "phone", "choice"]} />
+          <QuestionList qs={qs} setQs={setQs} kinds={["short", "long", "phone", "choice", "many"]} />
         </Section>
 
         <Section title="Booking limits" summary={limitsSummary || "None set"} open={!!limitsSummary} fixed={fixed("limits")}>
@@ -529,8 +541,20 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
               </div>
             </Field>
             <NumField id="max_days_ahead" label="Days ahead" hint="How far ahead people can book. Leave empty for no limit." max={730} value={limits.max_days_ahead} onChange={setLimit("max_days_ahead")} />
-            <NumField id="daily_cap" label="Bookings per day" hint="Most of these meetings in one day. Leave empty for no limit." max={100} value={limits.daily_cap} onChange={setLimit("daily_cap")} />
+            <NumField id="daily_cap" label="Bookings per day" hint="Most of these meetings in one day. Leave empty for no limit." max={100} placeholder="No limit" value={limits.daily_cap} onChange={setLimit("daily_cap")} />
+            <NumField id="week_cap" label="Bookings per week" hint="Weeks start on Monday. Leave empty for no limit." max={700} placeholder="No limit" value={limits.week_cap} onChange={setLimit("week_cap")} />
+            <NumField id="month_cap" label="Bookings per month" hint="Calendar months. Leave empty for no limit." max={3100} placeholder="No limit" value={limits.month_cap} onChange={setLimit("month_cap")} />
           </div>
+        </Section>
+
+        <Section title="Late changes" summary={changeText} open={change !== null} fixed={fixed("limits")}>
+          <Field label="Guests can cancel or move until" id="change" hint={team ? "After that, only the host can" : "After that, only you can"}>
+            <Select value={change === null ? "any" : "hours"} onValueChange={(v) => setChange(v === "any" ? null : change ?? "24")}>
+              <SelectTrigger id="change" className="w-full"><SelectValue>{changeText}</SelectValue></SelectTrigger>
+              <SelectContent><SelectItem value="any">Any time before</SelectItem><SelectItem value="hours">A number of hours before</SelectItem></SelectContent>
+            </Select>
+            {change !== null && <Input type="number" min={1} max={720} required inputMode="numeric" aria-label="Hours before" value={change} onChange={(e) => setChange(e.target.value)} />}
+          </Field>
         </Section>
 
         {(!team || each) && <Section title="Repeat bookings" summary={every.length && canRepeat ? `Up to ${most} meetings in one go` : "One meeting at a time"} open={every.length > 0} fixed={fixed("repeats")}>
@@ -579,11 +603,19 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
         </Section>
 
         <Section title="After booking" summary={AFTER_SUMMARY[after.kind]} open={after.kind !== "usual"} fixed={fixed("after_booking")}>
-          <AfterBookingFields d={after} set={setAfter} approval={approval} et={{ slug: slug || "intro", minutes: Number(minutes) || 30 }} />
+          <AfterBookingFields d={after} set={setAfter} approval={approval} et={{ slug: slug || "intro", minutes: usual || 30 }} />
         </Section>
 
         <Section title="Who can book" summary={[+seats > 1 && "Up to " + seats + " guests", hidden && "Hidden", approval && (team ? "the host approves each booking" : "you approve each booking")].filter(Boolean).join(", ") || "Anyone with the link"} open={hidden || approval || +seats > 1}>
-          {(!team || each) && <Fixed on={fixed("seats")}><NumField id="seats" label="Guests per time" hint="For workshops and classes. Leave empty for one guest. Guests share one calendar event and meeting." max={100} value={seats} onChange={(e) => setSeats(e.target.value)} /></Fixed>}
+          {(!team || each) && <Fixed on={fixed("seats")}><NumField id="seats" label="Guests per time" hint="For workshops and classes. Leave empty for one guest. Guests share one calendar event and meeting." max={100} value={seats} onChange={(e) => setSeats(e.target.value)}
+            disabled={own && !(+seats > 1) && (spots.length > 1 || lengths.length > 1)} /></Fixed>}
+          {me.colleague_guests === "on" && <Fixed on={fixed("limits")}><div className="flex items-start justify-between gap-4">
+            <div className="grid gap-1">
+              <Label htmlFor="guests_off">Guests can add others</Label>
+              <p id="guests_off_hint" className="text-sm text-muted-foreground">{phoneOnly ? "Not on phone calls. The calendar note holds the guest's number" : "Up to 10 emails. One booking"}</p>
+            </div>
+            <Switch id="guests_off" aria-describedby="guests_off_hint" checked={!phoneOnly && !guestsOff} onCheckedChange={(on) => setGuestsOff(!on)} disabled={phoneOnly} />
+          </div></Fixed>}
           {!each && <div className="flex items-start justify-between gap-4">
             <div className="grid gap-1">
               <Label htmlFor="hidden">Hide from {team ? "the team's" : "your"} page</Label>
@@ -635,10 +667,86 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   );
 }
 
-function NumField({ id, label, hint, max, value, onChange }: { id: string; label: string; hint: string; max: number; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void }) {
+/** Every length guests can pick from, usual one first. */
+// The server takes several lengths or places only with one guest per time.
+const ONE_GUEST = "This only works with one guest per time.";
+
+function Lengths({ value, onChange, group }: { value: number[]; onChange: (v: number[]) => void; group: boolean }) {
+  const [rows, setRows] = useState(() => [...new Set([15, 30, 45, 60, ...value])]);
+  const [adding, setAdding] = useState(false);
+  const shut = group && value.length > 0;
+  const add = (box: HTMLInputElement) => {
+    const n = Number(box.value);
+    if (box.value && !box.reportValidity()) return;
+    setAdding(false);
+    if (!n) return;
+    setRows([...new Set([...rows, n])]);
+    if (!value.includes(n)) onChange([...value, n]);
+  };
   return (
-    <Field label={label} id={id} hint={hint}>
-      <Input id={id} type="number" min={0} max={max} placeholder="0" inputMode="numeric" value={value} onChange={onChange} />
+    <fieldset className="grid gap-3">
+      <legend className="mb-1 text-sm font-medium">Length</legend>
+      <p className="text-sm text-muted-foreground">Tick every length you offer. Guests pick one when they book.</p>
+      {shut && <p className="text-sm text-muted-foreground">{ONE_GUEST}</p>}
+      {[...rows].sort((a, b) => a - b).map((n) => (
+        <label key={n} className="flex items-center gap-3 text-sm"><Checkbox checked={value.includes(n)} disabled={(shut || value.length >= 8) && !value.includes(n)} onCheckedChange={(on) => onChange(on ? [...value, n] : value.filter((x) => x !== n))} />{n} minutes</label>
+      ))}
+      {adding
+        ? <Input type="number" min={5} max={480} step={1} autoFocus aria-label="Length in minutes" placeholder="Minutes" className="w-32" onBlur={(e) => add(e.target)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(e.currentTarget); } }} />
+        : <Button type="button" variant="outline" size="sm" className="justify-self-start" disabled={shut || value.length >= 8} onClick={() => setAdding(true)}><Plus />Another length</Button>}
+    </fieldset>
+  );
+}
+
+const NOT_READY: Partial<Record<Location["kind"], string>> = { google_meet: "Google Meet needs Google Calendar. Connect it under Hours.", zoom: "Connect Zoom under Settings first.", teams: "Needs an Outlook work or school calendar." };
+
+/** Every place guests can pick from, usual one first. */
+function Places({ value, onChange, ready, hide, group }: { value: Location[]; onChange: (v: Location[]) => void; ready: Partial<Record<Location["kind"], boolean>>; hide?: Location["kind"]; group: boolean }) {
+  const shut = group && value.length > 0;
+  // What was typed comes back when a place is unticked by mistake.
+  const typed = useRef<Partial<Record<Location["kind"], Location>>>({});
+  const tick = (kind: Location["kind"], on: boolean) => {
+    const cur = value.find((l) => l.kind === kind);
+    if (cur) typed.current[kind] = cur;
+    onChange(on ? [...value, typed.current[kind] ?? (kind === "phone" ? { kind, caller: "owner" } : { kind })] : value.filter((l) => l !== cur));
+  };
+  return (
+    <fieldset className="grid gap-3">
+      <legend className="mb-1 text-sm font-medium">Where you meet</legend>
+      <p className="text-sm text-muted-foreground">Tick every place that works. Guests pick one when they book.</p>
+      {shut && <p className="text-sm text-muted-foreground">{ONE_GUEST}</p>}
+      {(["in_person", "google_meet", "zoom", "teams", "phone", "link"] as const).map((kind) => {
+        const l = value.find((x) => x.kind === kind), off = ready[kind] === false;
+        const set = (patch: Partial<Location>) => onChange(value.map((x) => (x === l ? { ...x, ...patch } : x)));
+        if (kind === hide && !l) return null;
+        return (
+          <div key={kind} className="grid gap-3">
+            <label className="flex items-center gap-3 text-sm"><Checkbox checked={!!l} disabled={(off || shut) && !l} onCheckedChange={(on) => tick(kind, on === true)} />{kind === "link" ? "Your own link" : PLACES[kind]}</label>
+            {off && <p className="pl-7 text-sm text-muted-foreground">{NOT_READY[kind]}</p>}
+            {l && kind === "in_person" && <div className="grid gap-3 pl-7">
+              <Field label="Area" id="loc_area" hint="Guests see this before they book."><Input id="loc_area" maxLength={80} value={l.area ?? ""} onChange={(e) => set({ area: e.target.value })} /></Field>
+              <Field label="Address" id="loc_address" hint="Only booked guests see this."><Input id="loc_address" maxLength={300} required value={l.address ?? ""} onChange={(e) => set({ address: e.target.value })} /></Field>
+            </div>}
+            {l && kind === "phone" && <div className="grid gap-3 pl-7">
+              <RadioGroup value={l.caller ?? "owner"} onValueChange={(c) => set({ caller: c as "owner" | "guest" })} aria-label="Who calls">
+                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="owner" />I call the guest</label>
+                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="guest" />The guest calls me</label>
+              </RadioGroup>
+              {l.caller === "guest" && <Field label="Your phone number" id="loc_number"><Input id="loc_number" type="tel" maxLength={30} required autoComplete="tel" value={l.number ?? ""} onChange={(e) => set({ number: e.target.value })} /></Field>}
+            </div>}
+            {l && kind === "link" && <div className="pl-7"><Field label="Meeting link" id="loc_url" hint="Guests get this link once they book."><Input id="loc_url" type="url" maxLength={500} required value={l.url ?? ""} onChange={(e) => set({ url: e.target.value })} /></Field></div>}
+          </div>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+function NumField({ id, label, hint, max, placeholder = "0", value, onChange, disabled }: { id: string; label: string; hint: string; max: number; placeholder?: string; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; disabled?: boolean }) {
+  return (
+    <Field label={label} id={id} hint={disabled ? "Several lengths or places only work with one guest per time." : hint}>
+      <Input disabled={disabled} id={id} type="number" min={0} max={max} placeholder={placeholder} inputMode="numeric" value={value} onChange={onChange} />
     </Field>
   );
 }

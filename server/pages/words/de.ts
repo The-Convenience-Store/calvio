@@ -188,6 +188,10 @@ export const DE = words({
     "Buchen Sie einen Termin mit {name}.",
   "Book time with me.":
     "Buchen Sie einen Termin bei mir.",
+  "How long?":
+    "Wie lange?",
+  "{n} min":
+    "{n} Min.",
   "{n} minutes":
     "{n} Minuten",
   "There's nothing to book here yet. Check back soon.":
@@ -264,6 +268,8 @@ export const DE = words({
     "Das hat nicht geklappt. Versuchen Sie es erneut.",
   "The cancellation did not go through. Try again.":
     "Die Absage hat nicht geklappt. Versuchen Sie es erneut.",
+  "1 can make it":
+    "1 kann",
   "{n} can make it":
     "{n} können",
   "{n} if needed":
@@ -384,6 +390,24 @@ export const DE = words({
     "Ihre Angaben",
   "The invite and joining details go here.":
     "Hierhin schicken wir die Einladung und alle Details.",
+  "Where do you want to meet?":
+    "Wo möchten Sie sich treffen?",
+  "You'll get the address once you book.":
+    "Die Adresse erhalten Sie nach der Buchung.",
+  "Phone call":
+    "Telefonat",
+  "{name} calls you.":
+    "{name} ruft Sie an.",
+  "Your phone number":
+    "Ihre Telefonnummer",
+  "You can cancel until 1 hour before.":
+    "Absagen ist bis 1 Stunde vorher möglich.",
+  "You can cancel until {n} hours before.":
+    "Absagen ist bis {n} Stunden vorher möglich.",
+  "You can cancel or move until 1 hour before.":
+    "Verschieben oder absagen ist bis 1 Stunde vorher möglich.",
+  "You can cancel or move until {n} hours before.":
+    "Verschieben oder absagen ist bis {n} Stunden vorher möglich.",
   "Phone number":
     "Telefonnummer",
   "{name} will call you on this number.":
@@ -444,6 +468,28 @@ export const DE = words({
     "Die freien Zeiten wurden nicht geladen. Prüfen Sie Ihre Verbindung und laden Sie die Seite neu.",
   "No open times in {month}. Try the next month.":
     "Keine freien Zeiten im {month}. Versuchen Sie es im nächsten Monat.",
+  "We couldn't make this booking.":
+    "Diese Buchung war nicht möglich.",
+  "Contact {name} another way.":
+    "Kontaktieren Sie {name} auf anderem Weg.",
+  "Add guests":
+    "Gäste hinzufügen",
+  "Guests":
+    "Gäste",
+  "Remove guest":
+    "Gast entfernen",
+  "They get the invite and any changes. Up to 10.":
+    "Sie erhalten die Einladung und alle Änderungen. Bis zu 10.",
+  "{email} is invited too.":
+    "{email} ist auch eingeladen.",
+  "{emails} are invited too.":
+    "{emails} sind auch eingeladen.",
+  "The week of {day} is full.":
+    "Die Woche vom {day} ist ausgebucht.",
+  "{month} is full.":
+    "{month} ist ausgebucht.",
+  "See {month}":
+    "{month} ansehen",
   "{time} is too far ahead to book.":
     "{time} liegt zu weit in der Zukunft.",
   "{time} is too far ahead to book, so it's left out.":
@@ -616,6 +662,46 @@ export const DE = words({
     "Diese Zeit ist schon vorbei",
   "That date is too far ahead. Book within {n} days.":
     "Dieses Datum liegt zu weit in der Zukunft. Buchen Sie innerhalb der nächsten {n} Tage.",
+  "That week is fully booked for this event. Pick another week.":
+    "Diese Woche ist für diesen Termin ausgebucht. Wählen Sie eine andere Woche.",
+  "That month is fully booked for this event. Pick another month.":
+    "Dieser Monat ist für diesen Termin ausgebucht. Wählen Sie einen anderen Monat.",
+  "We couldn't make this booking. Contact {name} another way.":
+    "Diese Buchung war nicht möglich. Kontaktieren Sie {name} auf anderem Weg.",
+  "Pick all that fit.":
+    "Wählen Sie alles Zutreffende.",
+  "Pick at least one.":
+    "Wählen Sie mindestens eine Option.",
+  'Pick from the choices for "{question}"':
+    "Wählen Sie bei „{question}“ aus den Optionen.",
+  "Changes are closed.":
+    "Änderungen sind nicht mehr möglich.",
+  "You could move or cancel until 1 hour before. To change it now, write to {name} at {email}.":
+    "Verschieben oder absagen war bis 1 Stunde vorher möglich. Um jetzt etwas zu ändern, schreiben Sie {name} an {email}.",
+  "You could cancel until 1 hour before. To change it now, write to {name} at {email}.":
+    "Absagen war bis 1 Stunde vorher möglich. Um jetzt etwas zu ändern, schreiben Sie {name} an {email}.",
+  "You could cancel until {n} hours before. To change it now, write to {name} at {email}.":
+    "Absagen war bis {n} Stunden vorher möglich. Um jetzt etwas zu ändern, schreiben Sie {name} an {email}.",
+  "You could move or cancel until {n} hours before. To change it now, write to {name} at {email}.":
+    "Verschieben oder absagen war bis {n} Stunden vorher möglich. Um jetzt etwas zu ändern, schreiben Sie {name} an {email}.",
+  "In person":
+    "Vor Ort",
+  "Pick one of the lengths offered":
+    "Wählen Sie eine der angebotenen Längen",
+  "Pick one of the places offered":
+    "Wählen Sie einen der angebotenen Orte",
+  "{guest} added you to their meeting with {name}.":
+    "{guest} hat Sie zu einem Termin mit {name} hinzugefügt.",
+  "The meeting {guest} added you to is at its new time.":
+    "Der Termin, zu dem {guest} Sie hinzugefügt hat, hat eine neue Zeit.",
+  "The meeting {guest} added you to is cancelled.":
+    "Der Termin, zu dem {guest} Sie hinzugefügt hat, wurde abgesagt.",
+  "Adding guests isn't open yet":
+    "Gäste hinzufügen ist noch nicht möglich",
+  "You can add up to 10 guests":
+    "Sie können bis zu 10 Gäste hinzufügen",
+  "You can't add guests to this booking":
+    "Zu dieser Buchung können Sie keine Gäste hinzufügen",
   "That day is fully booked for this event. Pick another day.":
     "Dieser Tag ist ausgebucht. Wählen Sie einen anderen.",
   "That time is no longer open":

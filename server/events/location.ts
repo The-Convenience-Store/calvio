@@ -7,7 +7,7 @@ export type Location =
   | { kind: "zoom" }
   | { kind: "teams" }
   | { kind: "phone"; caller: "owner" | "guest"; number?: string }
-  | { kind: "in_person"; address: string }
+  | { kind: "in_person"; address: string; /** What guests see before booking. */ area?: string }
   | { kind: "link"; url: string };
 /** A booking's copy, with the guest's number when the owner calls, and its own Zoom meeting. */
 export type BookedLocation = Location & { guest_phone?: string; meeting_id?: string; join_url?: string };
@@ -46,7 +46,9 @@ export function checkLocation(v: unknown, meetReady: boolean, zoomReady = false,
     case "in_person": {
       const address = String(l.address ?? "").trim();
       if (!address || address.length > 300) bad("Add an address, up to 300 characters");
-      return { kind: "in_person", address };
+      const area = String(l.area ?? "").trim();
+      if (area.length > 80) bad("Keep the area to 80 characters");
+      return { kind: "in_person", address, ...(area ? { area } : {}) };
     }
     case "link": {
       const url = String(l.url ?? "").trim();
@@ -60,6 +62,14 @@ export function checkLocation(v: unknown, meetReady: boolean, zoomReady = false,
   }
 }
 
+/** One place, or several for the guest to pick from: at most one of each kind. */
+export function checkPlaces(v: unknown, meetReady: boolean, zoomReady = false, teamsReady = false): Location | Location[] | null {
+  if (!Array.isArray(v)) return checkLocation(v, meetReady, zoomReady, teamsReady);
+  const list = v.map((x) => checkLocation(x, meetReady, zoomReady, teamsReady)).filter((l) => l !== null);
+  if (new Set(list.map((l) => l.kind)).size !== list.length) bad("Add each kind of place once each");
+  return list.length > 1 ? list : list[0] ?? null;
+}
+
 /** What guests see before booking. The link and the owner's number come after. */
 export function locationLabel(l: Location | null, host: string): string | null {
   if (!l) return null;
@@ -68,7 +78,7 @@ export function locationLabel(l: Location | null, host: string): string | null {
     case "zoom": return "Zoom";
     case "teams": return "Microsoft Teams";
     case "phone": return l.caller === "owner" ? say("Phone call, {name} calls you", { name: host }) : say("Phone call, you call {name}", { name: host });
-    case "in_person": return say("In person, {place}", { place: l.address });
+    case "in_person": return l.area ? say("In person, {place}", { place: l.area }) : say("In person");
     case "link": return say("Video call");
   }
 }

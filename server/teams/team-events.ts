@@ -1,5 +1,6 @@
 // A team's shared booking links: its address, its event types and who hosts them. A booking belongs to one host, on their own
 // calendar and plan. "round_robin" picks a free host for each one, "collective" finds a time when every host is free.
+import { isBlocked } from "../bookings/blocked.ts";
 import * as B from "../bookings/booking.ts";
 import { need, suspended, UserError, type Env, type EventType, type User } from "../bookings/booking.ts";
 import { hosted } from "../auth/auth.ts";
@@ -152,17 +153,18 @@ export async function holderOf(env: Env, user: User, bookingId: unknown): Promis
   return (await userById(env, b.user_id))!;
 }
 
-/** Everyone who could take a confirmed booking when it moves, starting with the host who has it. */
-export async function takers(env: Env, host: User, bookingId: string): Promise<User[]> {
-  const b = await env.DB.prepare(`SELECT b.event_type_id, e.team_id FROM bookings b JOIN event_types e ON e.id = b.event_type_id
-    WHERE b.id = ? AND b.user_id = ? AND b.status = 'confirmed' AND e.mode = 'round_robin' AND e.active = 1`).bind(bookingId, host.id).first<{ event_type_id: string; team_id: string }>();
+/** Everyone who could take a confirmed booking when it moves, starting with the host who has it. When the guest moves it, nobody who blocked them takes it over. */
+export async function takers(env: Env, host: User, bookingId: string, by: "owner" | "guest" = "owner"): Promise<User[]> {
+  const b = await env.DB.prepare(`SELECT b.event_type_id, b.guest_email, e.team_id FROM bookings b JOIN event_types e ON e.id = b.event_type_id
+    WHERE b.id = ? AND b.user_id = ? AND b.status = 'confirmed' AND e.mode = 'round_robin' AND e.active = 1`).bind(bookingId, host.id).first<{ event_type_id: string; guest_email: string; team_id: string }>();
   const p = b && await pageRow(env, "team_id", b.team_id);
   if (!p) return [host];
-  const others = (await hostsOf(env, p, b.event_type_id)).filter((h) => h.id !== host.id);
+  const others: User[] = [];
+  for (const h of await hostsOf(env, p, b.event_type_id)) if (h.id !== host.id && (by === "owner" || !await isBlocked(env.DB, [h.id], b.guest_email.toLowerCase()))) others.push(h);
   return [host, ...others.length ? await inTurn(env, { team: { team_id: p.team_id, owner: (await userById(env, p.owner_id))! }, hosts: others }) : []];
 }
 
-/** Open times for moving a booking. */
+/** Open times for moving a booking: every host's, as on the public page, since a time gone from here alone would tell a guest they're blocked. */
 export async function moveSlots(env: Env, host: User, b: { id: string }, et: EventType, mates: User[], from: number, days: number) {
   return teamSlots(env, { et, hosts: et.mode === "collective" ? [host, ...mates] : await takers(env, host, b.id) }, from, days, b.id);
 }
@@ -173,7 +175,7 @@ export async function moveBooking(env: Env, host: User, id: string, start: strin
   try { return { moved: await B.rescheduleBooking(env.DB, cal, host, id, start, by) }; } catch (e) {
     // A host whose calendar just didn't answer may well be free, so nobody takes their meeting for that.
     if (!(e instanceof UserError) || e.status >= 429) throw e;
-    for (const h of (await takers(env, host, id)).slice(1)) {
+    for (const h of (await takers(env, host, id, by)).slice(1)) {
       try {
         const moved = await B.rescheduleBooking(env.DB, cal, host, id, start, by, { user: h, room: await needRoom(env, h, "bookings_per_month", { guest: true }) });
         return { moved: { ...moved, host: h.name }, from: { user: host, event: had?.event ?? null } };

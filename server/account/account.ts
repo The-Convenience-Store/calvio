@@ -31,11 +31,11 @@ export async function exportData(env: Env, owner: User) {
     exported_at: new Date().toISOString(),
     profile: profileOf(owner),
     old_handles: (await all(env, "SELECT handle FROM old_handles WHERE user_id = ?", owner.id)).map((r: any) => r.handle),
-    event_types: json((await all(env, "SELECT * FROM event_types WHERE user_id = ? ORDER BY rowid", owner.id)).map((e: any) => e.team_id ? { ...e, slug: e.slug.split("~")[0] } : e), "questions", "location", "after_booking", "write_calendar", "repeats"),
+    event_types: json((await all(env, "SELECT * FROM event_types WHERE user_id = ? ORDER BY rowid", owner.id)).map((e: any) => e.team_id ? { ...e, slug: e.slug.split("~")[0] } : e), "questions", "location", "after_booking", "write_calendar", "repeats", "lengths"),
     availability: await all(env, "SELECT weekday, start_min, end_min FROM availability WHERE user_id = ? ORDER BY weekday, start_min", owner.id),
     date_overrides: await all(env, "SELECT date, start_min, end_min FROM date_overrides WHERE user_id = ? ORDER BY date, start_min", owner.id),
     bookings: json(await all(env, `SELECT id, event_type_id, start_utc, end_utc, guest_name, guest_email, guest_tz, guest_lang, answers, location, meet_url,
-      status, cancelled_by, cancel_reason, created_at, confirmed_for, no_show_at, poll_id, series_id, series_no, utm, ${EMAIL_DELIVERY} FROM bookings b WHERE user_id = ? ORDER BY start_utc`, owner.id), "answers", "location", "utm"),
+      status, cancelled_by, cancel_reason, created_at, confirmed_for, no_show_at, poll_id, series_id, series_no, change_hours, utm, ${EMAIL_DELIVERY} FROM bookings b WHERE user_id = ? ORDER BY start_utc`, owner.id), "answers", "location", "utm"),
     repeating_bookings: await all(env, "SELECT id, event_type_id, every_weeks, count, created_at FROM booking_series WHERE user_id = ? ORDER BY created_at", owner.id),
     waitlist: await listWaitlist(env, owner),
     meeting_notes: await allNotes(env, owner),
@@ -56,6 +56,8 @@ export async function exportData(env: Env, owner: User) {
     zoom: await zoomStatus(env, owner),
     custom_domain: (await getDomain(env, owner)).domain ?? null,
     text_reminders: { setup: await getSetup(env, owner), ...await textsOf(env, owner) },
+    blocked_guests: await all(env, "SELECT value, created_at FROM blocked_guests WHERE user_id = ? ORDER BY value", owner.id),
+    booking_guests: await all(env, "SELECT g.booking_id, g.email FROM booking_guests g JOIN bookings b ON b.id = g.booking_id WHERE b.user_id = ? ORDER BY g.booking_id, g.email", owner.id),
     guests_deleted: await all(env, "SELECT bookings, at FROM guest_erasures WHERE user_id = ? ORDER BY at", owner.id),
   };
 }
@@ -109,6 +111,7 @@ export async function deleteAccount(env: Env, owner: User) {
     ...handles.map((h) => env.DB.prepare("INSERT OR REPLACE INTO held_handles (handle, until) VALUES (?, ?)").bind(h, until)),
     // Mail about this owner's bookings goes too, except cancellations still to send: flush() drops those once sent.
     env.DB.prepare("DELETE FROM emails WHERE booking_id IN (SELECT id FROM bookings WHERE user_id = ?) AND NOT (status IN ('pending', 'sending') AND id LIKE 'cancelled:%')").bind(owner.id),
+    env.DB.prepare("DELETE FROM booking_guests WHERE booking_id IN (SELECT id FROM bookings WHERE user_id = ?)").bind(owner.id),
     // Whoever had a team's booking before may have left notes on it.
     env.DB.prepare("DELETE FROM meeting_notes WHERE booking_id IN (SELECT id FROM bookings WHERE user_id = ?)").bind(owner.id),
     ...["poll_votes", "poll_options"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE poll_id IN (SELECT id FROM polls WHERE user_id = ?)`).bind(owner.id)),
@@ -129,7 +132,7 @@ export async function deleteAccount(env: Env, owner: User) {
     // A team event type someone else has bookings for goes to that person, closed, as their bookings stay theirs. It stays the team's, whose rule on guests' details still holds.
     env.DB.prepare(`UPDATE event_types SET user_id = (SELECT b.user_id FROM bookings b WHERE b.event_type_id = event_types.id AND b.user_id <> ?1 LIMIT 1), mode = NULL, active = 0, slug = id || '~' || team_id
       WHERE user_id = ?1 AND team_id IS NOT NULL AND EXISTS (SELECT 1 FROM bookings b WHERE b.event_type_id = event_types.id AND b.user_id <> ?1)`).bind(owner.id),
-    ...["team_members", "event_type_hosts", "booking_hosts", "waitlist_entries", "custom_domains", "text_messages", "text_consents", "sms_stops", "sms_connections", "outlook_connections", "caldav_connections", "webhook_deliveries", "webhooks", "workflows", "once_links", "sessions", "mcp_tokens", "desktop_codes", "auth_states", "passkeys", "passwords", "identities", "old_handles", "date_overrides", "availability", "meeting_notes", "form_responses", "forms", "bookings", "booking_series", "polls", "event_types", "guest_erasures"]
+    ...["blocked_guests", "team_members", "event_type_hosts", "booking_hosts", "waitlist_entries", "custom_domains", "text_messages", "text_consents", "sms_stops", "sms_connections", "outlook_connections", "caldav_connections", "webhook_deliveries", "webhooks", "workflows", "once_links", "sessions", "mcp_tokens", "desktop_codes", "auth_states", "passkeys", "passwords", "identities", "old_handles", "date_overrides", "availability", "meeting_notes", "form_responses", "forms", "bookings", "booking_series", "polls", "event_types", "guest_erasures"]
       .map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(owner.id)),
     // A yes to product updates becomes a withdrawal, so the next install report tells the receiver to delete the email.
     env.DB.prepare("UPDATE update_emails SET withdrawn_at = ? WHERE user_id = ? AND withdrawn_at IS NULL").bind(Date.now(), owner.id),

@@ -2,7 +2,7 @@
 // Imports nothing, since the dashboard uses it too.
 
 /** email and number are only for routing forms (forms.ts); a booking always asks for an email of its own. */
-export type Kind = "short" | "long" | "phone" | "choice" | "email" | "number";
+export type Kind = "short" | "long" | "phone" | "choice" | "many" | "email" | "number";
 export type Question = { id: string; kind: Kind; label: string; required: boolean; options?: string[]; /** For kind number. */ min?: number; max?: number };
 
 export type Action =
@@ -19,7 +19,7 @@ export type Rule = { match: "all" | "any"; when: Condition[]; then: Action };
 
 /** The checks each kind of question can have. */
 export const OPS: Record<Question["kind"], Op[]> = {
-  short: ["is", "in", "contains"], long: ["contains"], phone: ["is", "contains"], choice: ["is", "in"], email: ["is", "email_domain", "free_email"], number: ["is", "between"],
+  short: ["is", "in", "contains"], long: ["contains"], phone: ["is", "contains"], choice: ["is", "in"], many: [], email: ["is", "email_domain", "free_email"], number: ["is", "between"],
 };
 
 // Kept short on purpose: the services most people's own addresses are on.

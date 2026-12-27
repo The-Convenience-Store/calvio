@@ -1,3 +1,4 @@
+import { changed } from "../test/d1.fake.ts";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -20,7 +21,7 @@ function setup(over: Record<string, unknown> = {}) {
     bind: (...a: unknown[]) => stmt(sql, a),
     first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
-    run: async () => ({ meta: { changes: (raw.prepare(sql).run as Function)(...args).changes } }),
+    run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
   });
   const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.run()); return out; } },
     APP_NAME: "booking", LINK_KEY: "link-key", origin: ORIGIN, ...over };

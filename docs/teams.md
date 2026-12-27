@@ -29,7 +29,7 @@ Hosts need an account here, and need to have connected Google Calendar, Zoom or 
 
 Your links look like `/team/studio-one/intro`, made from the team's name. An admin can change the address on the **Event types** screen. Links to the old address stop working, and nobody else can take it for 90 days.
 
-A limit on bookings per day counts each host on their own. Team event types take one guest per time. They can't be used in single-use links, polls or forms.
+A limit on bookings per day counts each host on their own. The limits per week and per month do too. Team event types take one guest per time. They can't be used in single-use links, polls or forms.
 
 Someone who leaves the team stops hosting right away and keeps the bookings they already have. On the hosted app a change made on the team page can take a minute to show.
 

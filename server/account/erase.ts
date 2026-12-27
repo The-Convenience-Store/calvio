@@ -11,6 +11,7 @@ export const TABLES = {
   guest: {
     bookings: "The guest's details are blanked. The time, event type and status stay.",
     emails: "Deleted. A last cancellation goes out first.",
+    booking_guests: "Deleted, with the booker's details or by the colleague's own address.",
     webhook_deliveries: "Deleted. A last cancellation goes out first.",
     meeting_notes: "Deleted.",
     poll_votes: "Deleted.",
@@ -22,7 +23,7 @@ export const TABLES = {
     once_links: "Kept. The booking's id only.",
     rate_limits: "Kept. A hash that clears by itself.",
   },
-  none: ["auth_states", "availability", "booking_hosts", "booking_series", "caldav_connections", "calendar_connections", "connect_states", "custom_domains", "date_overrides", "desktop_codes", "event_type_hosts", "event_types", "forms", "gone_subs", "guest_erasures",
+  none: ["auth_states", "availability", "blocked_guests", "booking_hosts", "booking_series", "caldav_connections", "calendar_connections", "connect_states", "custom_domains", "date_overrides", "desktop_codes", "event_type_hosts", "event_types", "forms", "gone_subs", "guest_erasures",
     "held_handles", "identities", "install", "ip_salts", "managed_types", "mcp_tokens", "meeting_locks", "old_handles", "outlook_connections", "passkeys", "passwords", "poll_options", "polls", "sms_connections", "sessions",
     "team_invites", "team_log", "team_members", "team_pages", "team_rules", "team_suspended", "teams", "telemetry_emails", "telemetry_installs", "unlinked_identities", "update_emails", "users", "webhooks", "workflows", "zoom_connections"],
 };
@@ -69,12 +70,16 @@ export async function findGuest(env: Env, owner: User, emailIn: unknown) {
   const email = clean(emailIn), now = Date.now(), who = whoIs(email), rows = await rowsOf(env, owner, who);
   const n = async (sql: string, ...args: string[]) => (await env.DB.prepare(sql).bind(...args).first<{ n: number }>())!.n;
   const [emails, notes, poll_answers, form_answers, waitlists] = await Promise.all([
-    ...["emails", "meeting_notes"].map((t) => n(`SELECT COUNT(*) AS n FROM ${t} WHERE ${THEIRS}`, owner.id, who)),
+    // Where they're only a colleague, the ones sent to them.
+    n(`SELECT COUNT(*) AS n FROM emails WHERE booking_id IN (SELECT id FROM bookings WHERE user_id = ?1) AND (to_addr IN (SELECT value FROM json_each(?2))
+      OR booking_id IN (SELECT id FROM bookings WHERE user_id = ?1 AND lower(guest_email) IN (SELECT value FROM json_each(?2))))`, owner.id, who),
+    n(`SELECT COUNT(*) AS n FROM meeting_notes WHERE ${THEIRS}`, owner.id, who),
     n(`SELECT COUNT(*) AS n FROM poll_votes WHERE ${VOTES}`, who, owner.id),
     n(`SELECT COUNT(*) AS n FROM form_responses WHERE ${FORMS}`, owner.id, who), n(`SELECT COUNT(*) AS n FROM waitlist_entries WHERE ${WAITS}`, owner.id, who)]);
   const meetings = rows.map((b) => ({ start: new Date(b.start_utc).toISOString(), event_title: b.title, status: b.status, upcoming: open(b, now) }));
+  const added = await n("SELECT COUNT(*) AS n FROM booking_guests g JOIN bookings b ON b.id = g.booking_id WHERE b.user_id = ? AND g.email IN (SELECT value FROM json_each(?))", owner.id, who);
   return {
-    email, waitlists, bookings: rows.length, upcoming: meetings.filter((m) => m.upcoming).length, meetings, emails, notes, poll_answers, form_answers,
+    email, waitlists, ...(added ? { added_to: added } : {}), bookings: rows.length, upcoming: meetings.filter((m) => m.upcoming).length, meetings, emails, notes, poll_answers, form_answers,
     // Past meetings only: upcoming ones leave the calendar as they're cancelled.
     past_in_calendars: [...new Set(rows.filter((b) => b.status === "confirmed" && b.end_utc <= now && b.calendar_event_id).map((b) => holderOf(b.calendar_event_id!)))],
     elsewhere: await elsewhere(env, owner, rows.some(zoomId)),
@@ -134,7 +139,7 @@ export function blank(env: Env, ids: string[], now = Date.now()) {
       cancel_reason = NULL, manage_hash = NULL, calendar_event_id = NULL, utm = NULL, erased_at = ? WHERE ${here.replace("booking_id", "id")}`).bind(now, ...ids),
     env.DB.prepare(`DELETE FROM emails WHERE ${here}${waiting}`).bind(...ids),
     env.DB.prepare(`DELETE FROM webhook_deliveries WHERE ${here} AND NOT (status IN ('pending', 'sending') AND event IN ('cancelled', 'declined'))`).bind(...ids),
-    env.DB.prepare(`DELETE FROM meeting_notes WHERE ${here}`).bind(...ids),
+    ...["meeting_notes", "booking_guests"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE ${here}`).bind(...ids)),
     // The number that said stop goes before the row that says whose it was.
     env.DB.prepare(`DELETE FROM sms_stops WHERE (user_id, phone) IN (SELECT user_id, phone FROM text_consents WHERE ${here})`).bind(...ids),
     ...["text_consents", "text_messages"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE ${here}`).bind(...ids)),
@@ -166,10 +171,18 @@ export async function eraseGuest(env: Env, owner: User, a: { email?: unknown; bo
   // Read before the bookings lose their email, which is how some of these are found.
   const forms = (await env.DB.prepare(`SELECT id FROM form_responses WHERE ${FORMS}`).bind(owner.id, who).all<{ id: string }>()).results.map((r) => r.id);
   const waits = (await env.DB.prepare(`SELECT id FROM waitlist_entries WHERE ${WAITS}`).bind(owner.id, who).all<{ id: string }>()).results.map((r) => r.id);
-  if (waits.length || ids.length || votes?.n || forms.length) {
+  // Where they were only a colleague of the guest who booked.
+  const theirBookings = "SELECT id FROM bookings WHERE user_id = ?1", them = "SELECT value FROM json_each(?2)";
+  const added = await env.DB.prepare(`SELECT 1 FROM booking_guests WHERE booking_id IN (${theirBookings}) AND email IN (${them})`).bind(owner.id, who).first();
+  if (added || waits.length || ids.length || votes?.n || forms.length) {
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare(`DELETE FROM poll_votes WHERE ${VOTES}`).bind(who, owner.id),
+      // The host's own emails name the colleagues.
+      env.DB.prepare(`DELETE FROM emails WHERE id LIKE '%:owner' AND booking_id IN (SELECT booking_id FROM booking_guests WHERE booking_id IN (${theirBookings}) AND email IN (${them}))`).bind(owner.id, who),
+      // Their own bookings are left to blank(), which keeps a cancellation still to send.
+      env.DB.prepare(`DELETE FROM emails WHERE booking_id IN (${theirBookings} AND lower(guest_email) NOT IN (${them})) AND to_addr IN (${them})`).bind(owner.id, who),
+      env.DB.prepare(`DELETE FROM booking_guests WHERE booking_id IN (${theirBookings}) AND email IN (${them})`).bind(owner.id, who),
       ...(waits.length ? [["emails", "booking_id"], ["waitlist_entries", "id"]].map(([t, c]) => env.DB.prepare(`DELETE FROM ${t} WHERE ${c} IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(waits))) : []),
       ...(forms.length ? [["form_responses", "id"], ["webhook_deliveries", "booking_id"]].map(([t, c]) => env.DB.prepare(`DELETE FROM ${t} WHERE ${c} IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(forms))) : []),
       ...(ids.length ? blank(env, ids, now) : []),

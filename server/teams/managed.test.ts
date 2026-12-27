@@ -177,3 +177,10 @@ test("a member's change never undoes one the admin makes at the same moment", as
   s.env.DB.prepare = prepare;
   assert.equal((await s.mine(s.bo))[0].minutes, 60);
 });
+
+test("locking the limits also locks whether guests can add colleagues", async () => {
+  const s = await shared(), et = await s.give({ locked: ["limits"], guests_off: true }), [mine] = await s.mine(s.bo);
+  await refused(s.call(s.bo, "update_event_type", { id: mine.id, guests_off: false }), /Locked by your team admin: booking limits/, 403);
+  await s.change(et.id, { guests_off: false });
+  assert.equal(s.n("SELECT SUM(guests_off) AS n FROM event_types"), 0);
+});

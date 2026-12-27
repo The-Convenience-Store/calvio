@@ -6,22 +6,26 @@ export type Profile = {
   email?: string | null; welcome?: string; timezone?: string; remind_24h?: boolean; remind_1h?: boolean; notify_minutes?: number; emails?: "on" | "off"; email_results?: "on" | "off"; setup_step?: number;
   logo_url?: string | null; brand_color?: string | null; open_color?: string | null; hide_app_name?: boolean; guest_sender?: string | null;
   /** One language for every guest. Null: each guest's own, out of guest_langs. */
-  guest_lang?: string | null; guest_langs?: { code: string; name: string }[];
+  guest_lang?: string | null; guest_langs?: { code: string; name: string }[]; colleague_guests?: "on" | "off";
 };
-export type Location = { kind: "google_meet" | "zoom" | "teams" | "phone" | "in_person" | "link" | "none"; caller?: "owner" | "guest"; number?: string; address?: string; url?: string };
-export type Question = { id?: string; kind: "short" | "long" | "phone" | "choice" | "email" | "number"; label: string; required: boolean; options?: string[]; min?: number; max?: number };
+export type Location = { kind: "google_meet" | "zoom" | "teams" | "phone" | "in_person" | "link" | "none"; caller?: "owner" | "guest"; number?: string; address?: string; /** What guests see before they book. */ area?: string; url?: string };
+export type Question = { id?: string; kind: "short" | "long" | "phone" | "choice" | "many" | "email" | "number"; label: string; required: boolean; options?: string[]; min?: number; max?: number };
 import type { Lock } from "../server/shared/locks";
 /** managed is set on one a team's admin gave to this person. needs is what they still have to connect to host it. */
 export type EventType = {
   managed?: { team: string; /** They're suspended from the team, so it takes no bookings. */ suspended?: true; locked: Lock[]; needs: string[]; /** Where the team lets it meet. Null means anywhere. */ places: string[] | null };
   id: string; slug: string; title: string; minutes: number; description: string; location: Location | null; questions: Question[];
+  /** Set when guests pick one of several. minutes is the usual one, and first here. */
+  lengths?: { minutes: number }[] | null;
+  /** Set when guests pick one of several. location is the first. */
+  places?: Location[];
   /** Over the plan's limit, so it takes no new bookings. */
   paused?: true;
   /** Guests can book it every so many weeks, up to max in one go. Null: one at a time. */
   repeats: { every: number[]; max: number } | null;
   /** 1 when guests can ask to hear if a time opens up. */
   waitlist?: number;
-  buffer_before: number; buffer_after: number; min_notice: number; max_days_ahead: number; daily_cap: number; requires_approval: number; hidden: number; seats: number;
+  buffer_before: number; buffer_after: number; min_notice: number; max_days_ahead: number; daily_cap: number; week_cap: number; month_cap: number; /** Guests can cancel or move until this many hours before. Null: any time. */ change_hours: number | null; requires_approval: number; hidden: number; seats: number; /** 1 when guests can't add colleagues to a booking. */ guests_off?: number;
   /** Hours before the start that guests are asked to confirm. Null: not asked. */
   confirm_hours: number | null;
   /** Hours before the start that an unconfirmed booking is cancelled. Null: never. */
@@ -33,7 +37,12 @@ export type EventType = {
 };
 
 export { PLACES } from "../server/events/places.ts";
-export const KINDS: Record<Question["kind"], string> = { short: "Short answer", long: "Long answer", phone: "Phone number", choice: "Single choice", email: "Email", number: "Number" };
+export const KINDS: Record<Question["kind"], string> = { short: "Short answer", long: "Long answer", phone: "Phone number", choice: "Single choice", many: "Pick several", email: "Email", number: "Number" };
+
+/** The one place a team's or managed type's form saves: only what belongs to its kind. */
+export const sentLocation = (l: Location): Location => l.kind === "phone"
+  ? (l.caller === "guest" ? { kind: "phone", caller: "guest", number: l.number } : { kind: "phone", caller: "owner" })
+  : l.kind === "in_person" ? { kind: "in_person", address: l.address, area: l.area } : l.kind === "link" ? { kind: "link", url: l.url } : { kind: l.kind };
 
 export const dur = (m: number) => (m % 60 ? m + " min" : m === 60 ? "1 hour" : m / 60 + " hours");
 
@@ -44,6 +53,8 @@ export function limitText(et: EventType) {
     et.min_notice ? dur(et.min_notice) + " notice" : null,
     et.max_days_ahead ? "up to " + et.max_days_ahead + " days ahead" : null,
     et.daily_cap ? "at most " + et.daily_cap + " a day" : null,
+    et.week_cap ? "at most " + et.week_cap + " a week" : null,
+    et.month_cap ? "at most " + et.month_cap + " a month" : null,
   ].filter(Boolean).join(", ");
 }
 

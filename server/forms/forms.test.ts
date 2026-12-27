@@ -1,3 +1,4 @@
+import { changed } from "../test/d1.fake.ts";
 import { test } from "node:test";
 import { platformFake } from "../test/platform.fake.ts";
 import assert from "node:assert/strict";
@@ -34,7 +35,7 @@ function setup(over: Record<string, unknown> = {}) {
     bind: (...a: unknown[]) => stmt(sql, a),
     first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
-    run: async () => ({ meta: { changes: (raw.prepare(sql).run as Function)(...args).changes } }),
+    run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
   });
   // No email key: forms work with emails off.
   const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.run()); return out; } },
@@ -97,7 +98,7 @@ test("a form that can't work is refused", async () => {
   await bad({ fallback: { kind: "message", text: " " } }, /Write the message/);
   await bad({ fallback: undefined }, /must go to/);
   // An event type still can't ask for the kinds only forms have.
-  await refused(s.call(ava, "update_event_type", { id: "ava_a", questions: [{ kind: "email", label: "x" }] }), /short, long, phone or choice/);
+  await refused(s.call(ava, "update_event_type", { id: "ava_a", questions: [{ kind: "email", label: "x" }] }), /short, long, phone, choice or many/);
 });
 
 test("answers lead to an event type, a page, a message or a polite no, and Try it says the same", async () => {

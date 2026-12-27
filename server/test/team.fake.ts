@@ -1,4 +1,5 @@
 // A team of made-up people on an in-memory database, for the team tests.
+import { changed } from "./d1.fake.ts";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
@@ -17,8 +18,8 @@ export async function setup({ zones = {} as Record<string, string>, ...over }: R
     bind: (...a: unknown[]) => stmt(sql, a),
     first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
-    run: async () => ({ meta: { changes: (raw.prepare(sql).run as Function)(...args).changes } }),
-    now: () => ({ meta: { changes: (raw.prepare(sql).run as Function)(...args).changes } }),
+    run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
+    now: () => ({ meta: { changes: changed(raw, sql, args) } }),
   });
   // A batch is one transaction, with nothing else in between.
   const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { raw.exec("BEGIN"); try { const out = s.map((x) => x.now()); raw.exec("COMMIT"); return out; } catch (e) { raw.exec("ROLLBACK"); throw e; } } },

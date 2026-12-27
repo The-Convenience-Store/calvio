@@ -1,3 +1,4 @@
+import { changed } from "../test/d1.fake.ts";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -26,7 +27,7 @@ beforeEach(async () => {
     bind: (...a: any[]) => stmt(sql, a),
     first: async () => raw.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: raw.prepare(sql).all(...args) }),
-    run: async () => ({ meta: { changes: raw.prepare(sql).run(...args).changes } }),
+    run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
   });
   env = { TOKEN_KEY: "11".repeat(32), APP_NAME: "booking", GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "g", GOOGLE_API_URL: G, GOOGLE_TOKEN_URL: G + "/token", GOOGLE_REVOKE_URL: G + "/revoke",
     MICROSOFT_CLIENT_ID: "m", MICROSOFT_CLIENT_SECRET: "m", MICROSOFT_API_URL: M,

@@ -1,11 +1,13 @@
 // A run: the same time every week, two or four, booked in one go. Each meeting is an ordinary booking with its own calendar event,
 // link and reminders. series_id only ties them together, so what works for one booking works for each of these.
+import { capFull, periods } from "./caps.ts";
+import { colleagues } from "./colleagues.ts";
 import * as B from "./booking.ts";
 import { EVERY, MAX_RUN, MONTH_BOOKINGS, need, OWNER_BOOKINGS_PER_DAY, TAKES, UserError, type Booking, type Env, type EventType, type Repeats, type Room, type User } from "./booking.ts";
 import { ownerCalendar } from "../calendar/calendar.ts";
 import { emailOn, linkKey, manageToken, notify } from "../mail/email.ts";
 import { limitBroken, localDay, tzOffset, zonedToUtc } from "../slots/slots.ts";
-import { ampm, dated, inLang, keepLang, say } from "../pages/words.ts";
+import { ampm, dated, inLang, keepLang, say, resay } from "../pages/words.ts";
 
 const DAY = 86_400_000;
 /** How far from its own date a meeting can be put when that date is taken. Neighbouring weeks never share a day. */
@@ -101,28 +103,33 @@ export async function bookRun(env: Env, user: User, et: EventType, a: RunInput, 
   });
   const shut = starts.filter((s) => !open.has(s));
   if (shut.length) throw gone(shut);
+  const full = await capFull(db, et, user.id, starts, tz);
+  if (full) throw inLang(lang, () => new UserError(resay(full), 409));
+  const others = guest ? await colleagues(db, [user], et, location, email, a.guests) : [];
 
   const now = Date.now(), key = linkKey(env)!, id = "run_" + crypto.randomUUID(), since = B.monthStart(tz), busy = B.idsOf([user]);
   const rows = await Promise.all(starts.map(async (s, i) => {
     const id = "bk_" + crypto.randomUUID();
-    return { id, hash: await B.hashToken(await manageToken(key, id)), s, e: s + long, no: i + 1, from: zonedToUtc(day(s), tz), to: zonedToUtc(day(s) + DAY, tz) };
+    const [d, w, m] = periods(et, s, tz);
+    return { id, hash: await B.hashToken(await manageToken(key, id)), s, e: s + long, no: i + 1, d0: d.from, d1: d.to, w0: w.from, w1: w.to, m0: m.from, m1: m.to };
   }));
   const col = (c: string) => `json_extract(value, '$.${c}') AS ${c}`;
   const clash = `x.start_utc - e.buffer_before * 60000 < q.e + ? AND x.end_utc + e.buffer_after * 60000 > q.s - ?`;
-  const R = `WITH r AS (SELECT ${["id", "hash", "s", "e", "no"].map(col).join(", ")}, json_extract(value, '$.from') AS d0, json_extract(value, '$.to') AS d1 FROM json_each(?))`, json = JSON.stringify(rows);
+  const R = `WITH r AS (SELECT ${["id", "hash", "s", "e", "no"].map(col).join(", ")}, ${["d0", "d1", "w0", "w1", "m0", "m1"].map(col).join(", ")} FROM json_each(?))`, json = JSON.stringify(rows);
   const after = et.buffer_after * 60_000, ahead = et.buffer_before * 60_000;
   // The same checks as one booking, for every date at once: overlap with buffers, the daily cap, a live event type and the plan's month.
   const [res] = await db.batch([
-    db.prepare(`${R} INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, origin, series_id, guest_lang, series_no)
-      SELECT r.id, ?, ?, r.s, r.e, ?, ?, ?, ?, ?, r.hash, ?, ?, 'confirmed', ?, ?, ?, ?, ?, r.no FROM r
+    db.prepare(`${R} INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, origin, series_id, guest_lang, series_no, change_hours)
+      SELECT r.id, ?, ?, r.s, r.e, ?, ?, ?, ?, ?, r.hash, ?, ?, 'confirmed', ?, ?, ?, ?, ?, r.no, ? FROM r
       WHERE NOT EXISTS (SELECT 1 FROM r q JOIN bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND x.status IN ${HELD} AND ${clash})
-        AND (? = 0 OR NOT EXISTS (SELECT 1 FROM r q WHERE (SELECT COUNT(DISTINCT start_utc) FROM bookings WHERE event_type_id = ? AND user_id = ? AND status IN ${HELD} AND start_utc >= q.d0 AND start_utc < q.d1) >= ?))
+        AND ${["d", "w", "m"].map((p) => `(? = 0 OR NOT EXISTS (SELECT 1 FROM r q WHERE (SELECT COUNT(DISTINCT start_utc) FROM bookings WHERE event_type_id = ? AND user_id = ? AND status IN ${HELD} AND start_utc >= q.${p}0 AND start_utc < q.${p}1 AND start_utc NOT IN (SELECT s FROM r)) + (SELECT COUNT(*) FROM r z WHERE z.s >= q.${p}0 AND z.s < q.${p}1) > ?))`).join(" AND ")}
         AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
         AND (? IS NULL OR (${MONTH_BOOKINGS}) + ? <= ?)`)
-      .bind(json, et.id, user.id, name, email, JSON.stringify(answers), JSON.stringify(location), location?.kind === "link" ? location.url : null, guestTz, now, now, guest ? "guest" : "owner", env.origin ?? null, id, lang,
+      .bind(json, et.id, user.id, name, email, JSON.stringify(answers), JSON.stringify(location), location?.kind === "link" ? location.url : null, guestTz, now, now, guest ? "guest" : "owner", env.origin ?? null, id, lang, et.change_hours ?? null,
         busy, busy, after, ahead,
-        et.daily_cap, et.id, user.id, et.daily_cap, et.id,
+        ...[et.daily_cap, et.week_cap, et.month_cap].flatMap((cap) => [cap, et.id, user.id, cap]), et.id,
         o.room?.max ?? null, user.id, since, n, o.room?.max ?? null),
+    ...others.map((e) => db.prepare("INSERT INTO booking_guests (booking_id, email) SELECT id, ? FROM bookings WHERE series_id = ?").bind(e, id)),
     db.prepare("INSERT INTO booking_series (id, user_id, event_type_id, every_weeks, count, created_at, working_at) SELECT ?1, ?, ?, ?, ?, ?6, ?6 WHERE EXISTS (SELECT 1 FROM bookings WHERE series_id = ?1)").bind(id, user.id, et.id, every, n, now),
     ...(o.from ? [db.prepare("UPDATE form_responses SET booking_id = ?1 WHERE id = ?2 AND user_id = ?3 AND booking_id IS NULL AND EXISTS (SELECT 1 FROM bookings WHERE id = ?1)").bind(rows[0].id, o.from.id, user.id)] : []),
   ]);
@@ -176,9 +183,9 @@ export async function runOf(env: Env, b: { id: string; series_id?: string | null
 }
 
 /** The meetings cancelling from this one on would cancel. from is a booking's id, or null for all that are still ahead. */
-export async function restOf(env: Env, seriesId: string, from: string | null) {
+export async function restOf(env: Env, seriesId: string, from: string | null, by: "owner" | "guest") {
   const list = (await env.DB.prepare(`SELECT id, start_utc, end_utc, status, series_no FROM bookings WHERE series_id = ?1 AND status IN ('confirmed', 'pending') AND end_utc > ?2
-    AND start_utc >= COALESCE((SELECT start_utc FROM bookings WHERE id = ?3 AND series_id = ?1), 0) ORDER BY start_utc`).bind(seriesId, Date.now(), from).all<Member>()).results;
+    AND start_utc >= COALESCE((SELECT start_utc FROM bookings WHERE id = ?3 AND series_id = ?1), 0) AND (?4 = 'owner' OR change_hours IS NULL OR ?2 <= start_utc - change_hours * 3600000) ORDER BY start_utc`).bind(seriesId, Date.now(), from, by).all<Member>()).results;
   return { list };
 }
 
@@ -187,7 +194,7 @@ export async function cancelRun(env: Env, user: User, seriesId: string, from: st
   const why = String(reason ?? "").trim(), db = env.DB;
   need(why.length <= 500, "Keep the reason to 500 characters or fewer");
   const gone = (await db.prepare(`UPDATE bookings SET status = 'cancelled', cancelled_by = ?1, cancel_reason = ?2, ics_seq = ics_seq + 1 WHERE series_id = ?3 AND user_id = ?4 AND status IN ('confirmed', 'pending') AND end_utc > ?5
-    AND start_utc >= COALESCE((SELECT start_utc FROM bookings WHERE id = ?6 AND series_id = ?3), 0) RETURNING id, start_utc, calendar_event_id, location`)
+    AND start_utc >= COALESCE((SELECT start_utc FROM bookings WHERE id = ?6 AND series_id = ?3), 0) AND (?1 = 'owner' OR change_hours IS NULL OR ?5 <= start_utc - change_hours * 3600000) RETURNING id, start_utc, calendar_event_id, location`)
     .bind(by, why || null, seriesId, user.id, Date.now(), from).all<{ id: string; start_utc: number; calendar_event_id: string | null; location: string | null }>()).results.sort((a, b) => a.start_utc - b.start_utc);
   need(gone.length, "No meetings left to cancel");
   const ids = gone.map((b) => b.id);

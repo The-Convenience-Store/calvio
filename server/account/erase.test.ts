@@ -1,3 +1,4 @@
+import { changed } from "../test/d1.fake.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -21,7 +22,7 @@ function d1() {
   const dir = join(import.meta.dirname, "../../migrations");
   for (const f of readdirSync(dir).sort()) raw.exec(readFileSync(join(dir, f), "utf8"));
   raw.exec("PRAGMA foreign_keys = ON");
-  const run = (sql: string, args: any[]) => ({ success: true, meta: { changes: Number(raw.prepare(sql).run(...args).changes) } });
+  const run = (sql: string, args: any[]) => ({ success: true, meta: { changes: changed(raw, sql, args) } });
   const stmt = (sql: string, args: any[] = []): any => ({
     bind: (...a: any[]) => { assert.ok(a.length <= 100, "D1 takes 100 values at most"); return stmt(sql, a); }, first: async () => raw.prepare(sql).get(...args) ?? null, all: async () => ({ results: raw.prepare(sql).all(...args) }),
     run: async () => run(sql, args), now: () => run(sql, args) });

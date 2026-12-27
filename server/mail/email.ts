@@ -160,7 +160,7 @@ export function icsFile(method: "REQUEST" | "CANCEL" | "PUBLISH", app: string, e
 export type Kind = "booked" | "requested" | "declined" | "moved" | "cancelled" | "remind24" | "remind1" | "email_failed" | "confirm" | "release" | "kept" | "handed";
 /** Emails about one meeting time, dropped if the booking has moved on by the time they'd go out. */
 const timed = (id: string) => /^(remind|confirm|release|wf:)/.test(id);
-type Ctx = { /** Where the guest's links start: the owner's own web address while it's live. */ site?: string; env: Env; user: User; et: EventType; b: Booking & { guest_tz?: string | null; guest_lang?: string | null; origin?: string | null; ics_seq?: number }; by?: "owner" | "guest" | "unconfirmed"; reason?: string | null; closed?: boolean;
+type Ctx = { /** Colleagues the guest added. */ others?: string[]; /** Where the guest's links start: the owner's own web address while it's live. */ site?: string; env: Env; user: User; et: EventType; b: Booking & { guest_tz?: string | null; guest_lang?: string | null; origin?: string | null; ics_seq?: number }; by?: "owner" | "guest" | "unconfirmed"; reason?: string | null; closed?: boolean;
   /** The guest's emails carry the owner's name as the sender. */
   asOwner?: boolean;
   /** Everyone the guest meets, when that's more than user. */
@@ -207,14 +207,14 @@ export function brandOf(user: User, origin: string, closed = false) {
 }
 
 /** The emails for one thing that happened: to the guest, and to the owner when they have an address. */
-export function buildMails(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" })[] {
+export function buildMails(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" | "with" })[] {
   const lang = c.b.guest_lang;
   if (!isLang(lang) || lang === "en") return inLang("en", () => mailsIn(kind, c));
   // The guest's in their language, the owner's in English.
-  return [...inLang(lang, () => mailsIn(kind, c)).filter((m) => m.who === "guest"), ...inLang("en", () => mailsIn(kind, c)).filter((m) => m.who === "owner")];
+  return [...inLang(lang, () => mailsIn(kind, c)).filter((m) => m.who !== "owner"), ...inLang("en", () => mailsIn(kind, c)).filter((m) => m.who === "owner")];
 }
 
-function mailsIn(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" })[] {
+function mailsIn(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" | "with" })[] {
   const { et, b } = c, user = c.hosts ? { ...c.user, name: nameList(c.hosts) } : c.user;
   const hour12 = ampm(user), origin = b.origin ?? "";
   const guestTz = b.guest_tz || user.timezone;
@@ -229,7 +229,7 @@ function mailsIn(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" })[] {
   // Meetings with a link each have it on their own page and in the calendar file.
   const join = kind !== "requested" && kind !== "handed" && alike && b.meet_url && /^https:/.test(b.meet_url) ? { label: say("Join meeting"), url: b.meet_url } : undefined;
   const ownerWhere = kind === "handed" ? null : bookingNote(b.location ?? null, c.lead ?? user.name, b.guest_name);
-  const mails: (Mail & { who: "guest" | "owner" })[] = [];
+  const mails: (Mail & { who: "guest" | "owner" | "with" })[] = [];
   // When the calendar already invited the guest, no file. A CalDAV event is only on the owner's calendar, so the guest still needs it.
   const invited = calendarInvites(b);
   const title = say("{event} with {name}", { event: et.title, name: user.name });
@@ -265,7 +265,7 @@ function mailsIn(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" })[] {
   const owner = (subject: string, title: string, intro: string, icsMethod?: "REQUEST" | "CANCEL", extra: Block[] = []) => {
     if (!user.email) return;
     const blocks: Block[] = [{ heading: et.title, lines: [...times(user.timezone), ...(ownerWhere ? [ownerWhere] : [])], link: join },
-      { heading: "Guest", lines: [b.guest_name, b.guest_email].filter(Boolean) }, ...extra, ...(kind === "cancelled" ? [] : answers)];
+      { heading: "Guest", lines: [b.guest_name, b.guest_email].filter(Boolean) }, ...(c.others?.length ? [{ heading: "Added by the guest", lines: c.others }] : []), ...extra, ...(kind === "cancelled" ? [] : answers)];
     const url = origin + "/dashboard#bookings";
     blocks.push(kind === "release" ? { heading: "Want to keep it?", lines: ["Choose Keep this meeting on the booking, or ask your guest."], link: { label: "Keep this meeting", url } }
       : { heading: "Your bookings", lines: [], link: { label: "Open your bookings", url } });
@@ -276,6 +276,19 @@ function mailsIn(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" })[] {
   const day = dated(b.start_utc, { weekday: "long", month: "long", day: "numeric", timeZone: guestTz }), host = { name: user.name }, both = { event: et.title, name: user.name };
   const deadline = (tz: string) => dated(b.release_at ?? 0, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", hour12, timeZone: tz });
   const reason = c.reason ? [{ heading: say("Reason"), lines: [c.reason] }] : [];
+  // Colleagues the guest added: their own mail and file, with no manage link or answers.
+  if (kind === "booked" || kind === "moved" || kind === "cancelled") for (const to of c.others ?? []) {
+    const off = kind === "cancelled", who = { guest: b.guest_name, name: user.name }, meetings = run ?? [b];
+    const subject = kind === "moved" ? say("{event} with {name} has moved", both) : off ? say("{event} with {name} is cancelled", both) : say("{event} with {name} is booked", both);
+    const heading = kind === "moved" ? say("Your meeting has moved") : off ? say("Your meeting is cancelled") : say("Your meeting is booked");
+    const intro = kind === "moved" ? say("The meeting {guest} added you to is at its new time.", who) : off ? say("The meeting {guest} added you to is cancelled.", who) : say("{guest} added you to their meeting with {name}.", who);
+    const method = off ? "CANCEL" as const : meetings.length > 1 ? "PUBLISH" as const : "REQUEST" as const;
+    mails.push({ who: "with", to, subject, replyTo: user.email || undefined, ...(c.asOwner ? { fromName: user.name } : {}),
+      ...render(heading, intro, [{ heading: et.title, lines: [...times(guestTz), ...(off || !guestWhere ? [] : [guestWhere])], link: off ? undefined : join }], say("Sent for {name}. Reply to reach them.", { name: user.name }), brand),
+      ics: { method, body: icsFile(method, c.env.APP_NAME, meetings.map((m) => ({ uid: uidOf(m, origin), seq: m.ics_seq ?? 0, start: m.start_utc, end: m.end_utc, summary: title,
+        description: guestDetail(m.location ?? null, user.name) ?? "", location: calendarWhere(m.location ?? null) ?? m.meet_url ?? undefined,
+        organizer: user.email ? { name: user.name, email: user.email } : undefined, ...(method === "PUBLISH" ? {} : { attendee: { name: to, email: to } }) }))) } });
+  }
   if (run && kind === "booked") {
     guest(say("{n} meetings of {event} with {name} are booked", { ...both, n: count }), say("Your meetings are booked"), `${say("You're booked with {name} for {n} meetings.", { ...host, n: count })}${files.length ? " " + say("Open the attached file to add them to your calendar.") : ""}`, true, "REQUEST");
     owner(`${many} booked by ${b.guest_name}`, "New bookings", `${b.guest_name} booked ${many} of ${et.title}.`, "REQUEST");
@@ -380,11 +393,15 @@ async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parame
     const mates = et.mode === "collective" ? await matesOf(env.DB, b.id) : [];
     const { from, actor, run: ids, ...rest } = extra, did = actor ?? user, doer = (u: User) => did.id === u.id ? undefined : did.name;
     const run = ids && (await env.DB.prepare("SELECT id, start_utc, end_utc, calendar_event_id, meet_url, location, ics_seq FROM bookings WHERE id IN (SELECT value FROM json_each(?)) ORDER BY start_utc").bind(JSON.stringify(ids)).all<RunMeeting>()).results.map((m) => ({ ...m, location: JSON.parse(String(m.location ?? "null")) as RunMeeting["location"] }));
-    const ctx = { site: await guestSite(env, user.id, b.origin ?? ""), run, env, et: typeFor(et, b), b: booking, ...rest, asOwner: await sendsAsOwner(env, user), handed: Boolean(from) };
+    // A cancellation only goes to those who were told of the meeting.
+    const others = (await env.DB.prepare(`SELECT g.email FROM booking_guests g WHERE g.booking_id = ?1 AND (?2 <> 'cancelled'
+      OR EXISTS (SELECT 1 FROM emails e JOIN bookings x ON x.id = e.booking_id WHERE e.to_addr = g.email AND (x.id = ?1 OR x.series_id = ?3)))`)
+      .bind(b.id, kind, (b as { series_id?: string | null }).series_id ?? null).all<{ email: string }>()).results.map((g) => g.email);
+    const ctx = { others, site: await guestSite(env, user.id, b.origin ?? ""), run, env, et: typeFor(et, b), b: booking, ...rest, asOwner: await sendsAsOwner(env, user), handed: Boolean(from) };
     // Guests hear about everyone who joins. Each of the others gets the same news as the host who holds the booking, in their own time.
     const own = { ...ctx, user, doer: doer(user), hosts: extra.closed || !mates.length ? undefined : [user, ...mates].map((u) => u.name) }, theirs = (m: { who: string }) => m.who === "owner";
     // A host who takes a booking over reads it as a new one, and the one who had it hears where it went.
-    const mails = [...(from ? [...buildMails(kind, own).filter((m) => !theirs(m)), ...buildMails("booked", own).filter(theirs)] : buildMails(kind, own)).map((m) => ({ ...m, id: `${key}:${m.who}` })),
+    const mails = [...(from ? [...buildMails(kind, own).filter((m) => !theirs(m)), ...buildMails("booked", own).filter(theirs)] : buildMails(kind, own)).map((m) => ({ ...m, id: m.who === "with" ? `${key}:with:${m.to}` : `${key}:${m.who}` })),
       ...(from ? buildMails("handed", { ...ctx, user: from.user, lead: user.name, b: { ...booking, calendar_event_id: from.event } }).filter(theirs).map((m) => ({ ...m, id: `${key}:${from.user.id}:owner` })) : []),
       ...(kind === "booked" || kind === "requested" || kind === "moved" || kind === "cancelled" || kind === "declined" ? mates.flatMap((u) => buildMails(kind, { ...ctx, user: u, lead: user.name, doer: doer(u) }).filter((m) => m.who === "owner").map((m) => ({ ...m, id: `${key}:${u.id}:owner` }))) : [])];
     await env.DB.batch(mails.map(({ who, id, ...m }) =>

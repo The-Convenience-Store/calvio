@@ -126,7 +126,7 @@ export function zoomMeetings(env: Env): Meetings {
       const res = await api(env, r, "/users/me/meetings", {
         method: "POST",
         // A group meeting is shared, so its topic isn't about one guest.
-        body: JSON.stringify({ topic: et.seats > 1 ? et.title : `${et.title} with ${b.guest_name}`, type: 2, start_time: new Date(b.start_utc).toISOString(), duration: et.minutes, timezone: "UTC" }),
+        body: JSON.stringify({ topic: et.seats > 1 ? et.title : `${et.title} with ${b.guest_name}`, type: 2, start_time: new Date(b.start_utc).toISOString(), duration: (b.end_utc - b.start_utc) / 60_000, timezone: "UTC" }),
       });
       const m = (await res.json()) as { id: number | string; join_url: string };
       return { id: String(m.id), url: m.join_url };

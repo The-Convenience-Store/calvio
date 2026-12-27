@@ -1,3 +1,4 @@
+import { changed } from "../test/d1.fake.ts";
 import { test } from "node:test";
 import { platformFake } from "../test/platform.fake.ts";
 import assert from "node:assert/strict";
@@ -19,7 +20,7 @@ function setup(over: Record<string, unknown> = {}) {
     bind: (...a: unknown[]) => stmt(sql, a),
     first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
-    run: async () => ({ meta: { changes: (raw.prepare(sql).run as Function)(...args).changes } }),
+    run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
   });
   const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.run()); return out; } },
     APP_NAME: "booking", LINK_KEY: "link-key", RESEND_API_KEY: "re_test", EMAIL_FROM: "Booking <hi@example.com>", origin: "https://book.test", ...over };
@@ -245,7 +246,9 @@ test("the 21st is refused, a day's limit makes the rest wait, and an unverified 
 test("the plan counts the ones that are on, and a self-hosted copy has no limit", async () => {
   const s = setup({ ACCOUNT_URL: "https://account.test", PLATFORM: platformFake("https://account.test") }), a = { trigger: "no_show", subject: "s", body: "b", confirm: true };
   const ava = s.owner("ava", { account_sub: "x", account_verified: 1, plan_json: JSON.stringify({ name: "T", limits: { workflows: 1 }, upgrade_url: null }), plan_at: Date.now() });
-  const [one, two] = await Promise.allSettled([s.call(ava, "add_workflow", a), s.call(ava, "add_workflow", a)]) as any[];
+  const both = await Promise.allSettled([s.call(ava, "add_workflow", a), s.call(ava, "add_workflow", a)]) as any[];
+  // Either may get there first.
+  const [one, two] = both[0].status === "fulfilled" ? both : [both[1], both[0]];
   assert.deepEqual([one.status, two.reason?.status], ["fulfilled", 402]);
   assert.equal(two.reason.message, "Your plan allows 1 email of your own.");
   const off = await s.call(ava, "add_workflow", { ...a, active: false });

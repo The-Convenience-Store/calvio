@@ -1,0 +1,135 @@
+// Colleagues a guest adds: their own mail and file, never the manage link, and none until the privacy words are approved.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { exportData } from "../account/account.ts";
+import { eraseGuest, findGuest } from "../account/erase.ts";
+import { runTool } from "../assistant/mcp.ts";
+import { DAY, setup } from "../test/owner.fake.ts";
+import type { EventType } from "./booking.ts";
+import { addedTo, withAdding } from "./colleagues.ts";
+
+async function host(env: object = { COLLEAGUE_GUESTS: "on" }) {
+  const s = setup(env), ava = s.owner("ava");
+  const run = (tool: string, args: Record<string, unknown> = {}) => runTool(s.env, ava, tool, args) as Promise<any>;
+  await run("create_event_type", { slug: "coach", title: "Coaching", minutes: 30 });
+  const slot = async (i = 0) => ((await (await s.req(`/api/slots?handle=ava&slug=coach&from=${new Date(Date.now() + DAY).toISOString()}&days=7`)).json()) as { slots: number[] }).slots[i];
+  const post = async (path: string, body: object) => { const r = await s.req(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { ...(await r.json() as any), status: r.status }; };
+  const book = async (guests: unknown, more: object = {}) => post("/api/book", { handle: "ava", slug: "coach", start: await slot(), name: "Gia", email: "gia@example.com", guests, ...more });
+  const added = () => s.raw.prepare("SELECT email FROM booking_guests ORDER BY email").all().map((r) => r.email);
+  const theirs = (to: string) => s.raw.prepare("SELECT mail FROM emails WHERE to_addr = ? ORDER BY created_at, id").all(to).map((r) => JSON.parse(String(r.mail)));
+  return { ...s, ava, run, slot, post, book, added, theirs };
+}
+
+test("colleagues get the booking, the move and the cancellation, with no manage link", async () => {
+  const s = await host();
+  await s.run("block_guest", { value: "no@example.com" });
+  const made = await s.book([" Kai@Example.com ", "kai@example.com", "gia@example.com", "no@example.com", "noor@example.com"]);
+  assert.equal(made.status, 201);
+  assert.deepEqual(s.added(), ["kai@example.com", "noor@example.com"]);
+  const token = made.manage_url.split("/").pop();
+  assert.equal((await s.post(`/api/manage/${token}/reschedule`, { start: await s.slot(3) })).status, 200);
+  assert.equal((await s.post(`/api/manage/${token}/cancel`, {})).status, 200);
+  const mails = s.theirs("kai@example.com");
+  assert.equal(mails.length, 3);
+  assert.deepEqual(mails.map((m) => m.ics.method), ["REQUEST", "REQUEST", "CANCEL"]);
+  for (const m of mails) assert.ok(!/\/manage\/|\{\{|gia@example/i.test(m.text + m.html + m.ics.body), m.subject);
+});
+
+test("adding guests is refused until it's switched on, on phone calls, and past ten", async () => {
+  const off = await host({});
+  assert.equal((await off.book(["kai@example.com"])).status, 400);
+  const s = await host();
+  assert.match((await s.book(Array.from({ length: 11 }, (_, i) => `c${i}@example.com`))).error, /up to 10/);
+  assert.equal((await s.book(["not an address"])).status, 400);
+  const { id } = s.raw.prepare("SELECT id FROM event_types WHERE slug = 'coach'").get() as { id: string };
+  await s.run("update_event_type", { id, guests_off: true });
+  assert.match((await s.book(["kai@example.com"])).error, /can't add guests/);
+  await s.run("update_event_type", { id, guests_off: false, location: { kind: "phone", caller: "owner" } });
+  assert.match((await s.book(["kai@example.com"], { phone: "+1 555 0100" })).error, /can't add guests/);
+  assert.deepEqual(s.added(), []);
+});
+
+test("a colleague can be exported and deleted by their own address, and goes with the booker's details", async () => {
+  const s = await host();
+  await s.book(["kai@example.com", "noor@example.com"]);
+  assert.equal((await exportData(s.env, s.ava) as any).booking_guests.length, 2);
+  const found = await findGuest(s.env, s.ava, "kai@example.com") as any;
+  assert.deepEqual([found.bookings, found.added_to, found.emails], [0, 1, 1]);
+  // The guest who booked, the owner and both colleagues each got one.
+  assert.equal((await findGuest(s.env, s.ava, "gia@example.com")).emails, 4);
+  await eraseGuest(s.env, s.ava, { email: "kai@example.com", bookings: 0 });
+  assert.deepEqual(s.added(), ["noor@example.com"]);
+  assert.equal(s.theirs("kai@example.com").length, 0);
+  await eraseGuest(s.env, s.ava, { email: "gia@example.com", bookings: 1 });
+  assert.deepEqual(s.added(), []);
+});
+
+test("a repeating booking tells colleagues once, about every meeting", async () => {
+  const s = await host();
+  const { id } = s.raw.prepare("SELECT id FROM event_types WHERE slug = 'coach'").get() as { id: string };
+  await s.run("update_event_type", { id, repeats: { every: [1], max: 4 } });
+  const first = await s.slot();
+  assert.equal((await s.book(["kai@example.com"], { start: first, repeat: { every_weeks: 1, starts: [first, first + 7 * DAY] } })).status, 201);
+  assert.equal(s.added().length, 2);
+  const mails = s.theirs("kai@example.com");
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].ics.body.match(/BEGIN:VEVENT/g).length, 2);
+});
+
+test("a try that fails doesn't count against a colleague", async () => {
+  const s = await host(), taken = await s.slot();
+  assert.equal((await s.book([], { start: taken })).status, 201);
+  for (let i = 0; i < 6; i++) assert.equal((await s.book(["kai@example.com"], { start: taken })).status, 400);
+  assert.equal((await s.book(["kai@example.com"])).status, 201);
+  assert.deepEqual(s.added(), ["kai@example.com"]);
+});
+
+test("the guest hears who was really added, and nothing about one who was left out", async () => {
+  const s = await host();
+  await s.run("block_guest", { value: "no@example.com" });
+  const made = await s.book(["noor@example.com", "no@example.com", "kai@example.com"]);
+  assert.deepEqual(made.guests, ["kai@example.com", "noor@example.com"]);
+  assert.deepEqual(await addedTo(s.env.DB, made.id), made.guests);
+  assert.ok(!("guests" in await s.book(undefined)));
+  const { id } = s.raw.prepare("SELECT id FROM event_types WHERE slug = 'coach'").get() as { id: string };
+  await s.run("update_event_type", { id, repeats: { every: [1], max: 4 } });
+  const first = await s.slot();
+  assert.deepEqual((await s.book(["kai@example.com"], { start: first, repeat: { every_weeks: 1, starts: [first, first + 7 * DAY] } })).guests, ["kai@example.com"]);
+});
+
+test("the page and the host are told when adding is off, or wouldn't work", async () => {
+  const on = await host(), off = await host({});
+  assert.deepEqual([(await on.run("get_profile")).colleague_guests, (await off.run("get_profile")).colleague_guests], ["on", "off"]);
+  const shut = (env: any, more: object) => withAdding(env, { guests_off: 0, seats: 1, location: null, ...more } as EventType).guests_off;
+  const call = { kind: "phone", caller: "owner" };
+  assert.equal(shut(on.env, {}), 0);
+  assert.equal(shut(on.env, { location: call, places: [call, { kind: "zoom" }] }), 0);
+  for (const [env, more] of [[off.env, {}], [on.env, { guests_off: 1 }], [on.env, { seats: 5 }], [on.env, { location: call }]] as const) assert.equal(shut(env, more), 1);
+});
+
+test("a made-up length can't lower a visitor's count of added colleagues", async () => {
+  const s = await host(), count = () => s.raw.prepare("SELECT * FROM rate_limits WHERE key LIKE 'adds:%'").all();
+  assert.equal((await s.book(["kai@example.com"])).status, 201);
+  const before = count();
+  assert.equal(before.length, 1);
+  assert.equal((await s.book({ length: -1000 })).status, 400);
+  assert.deepEqual(count(), before);
+});
+
+test("the host sees who was added, in their email and their bookings, until that colleague is deleted", async () => {
+  const s = await host(), listed = async () => (await s.run("list_bookings")).map((b: any) => b.colleagues);
+  await s.run("block_guest", { value: "no@example.com" });
+  assert.equal((await s.book(["noor@example.com", "kai@example.com", "no@example.com"])).status, 201);
+  assert.deepEqual(await listed(), [["kai@example.com", "noor@example.com"]]);
+  const [mail] = s.theirs("ava@example.com");
+  assert.match(mail.text, /Added by the guest\s+kai@example\.com\s+noor@example\.com/);
+  assert.ok(!mail.text.includes("no@example.com"));
+  assert.ok(!s.theirs("gia@example.com").some((m) => /kai@example/.test(m.text)));
+  await eraseGuest(s.env, s.ava, { email: "kai@example.com", bookings: 0 });
+  assert.deepEqual(await listed(), [["noor@example.com"]]);
+  assert.equal(s.raw.prepare("SELECT COUNT(*) AS n FROM emails WHERE mail LIKE '%kai@example.com%'").get()!.n, 0);
+  // The guest's own confirmation stays.
+  assert.equal(s.theirs("gia@example.com").length, 1);
+  assert.equal((await s.book([])).status, 201);
+  assert.deepEqual(await listed(), [["noor@example.com"], undefined]);
+});

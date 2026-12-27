@@ -3,7 +3,12 @@ import { limitBroken, localDay, openTimes, zonedToUtc, type Limits, type Window 
 import { checkTimezone, userByHandle } from "../account/profile.ts";
 import { checkAnswers, checkQuestions, type Answer, type Question } from "../events/questions.ts";
 import { PLACES } from "../events/places.ts";
-import { bookingNote, checkLocation, PHONE, type BookedLocation, type Location } from "../events/location.ts";
+import { capFull, capSql, inRoom } from "./caps.ts";
+import { colleagues } from "./colleagues.ts";
+import { changesClosed, closedWords } from "./cutoff.ts";
+import { checkLengths, firstPlace, keptByLengths, picked, placesOf, withOtherPlaces, type Length } from "../events/lengths.ts";
+import { refuseBlocked } from "./blocked.ts";
+import { bookingNote, checkLocation, checkPlaces, PHONE, type BookedLocation, type Location } from "../events/location.ts";
 import { manageToken } from "../mail/email.ts";
 import type { AfterBooking } from "./after.ts";
 import { LOCKS, type Lock } from "../shared/locks.ts";
@@ -48,6 +53,8 @@ export type Env = {
   OPERATOR_NAME?: string; CONTACT_EMAIL?: string;
   /** Days to keep a routing form's answers from people who never booked. Unset: 180. */
   FORM_RETENTION_DAYS?: string;
+  /** "on" lets guests add colleagues. Off until the privacy words are approved. */
+  COLLEAGUE_GUESTS?: string;
   /** Cloudflare Turnstile on the public booking form. Both set turns it on. */
   TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string;
   /** Owners' own web addresses (domains.ts), through Cloudflare custom hostnames. All three set, with APP_URL, turns them on.
@@ -63,8 +70,8 @@ export type Env = {
   origin?: string; waitUntil?: (p: Promise<unknown>) => void; local?: boolean;
 };
 export type User = { id: string; handle: string; name: string; email: string; timezone: string; welcome: string; hour12: number; photo_key: string | null; logo_key?: string | null; brand_color?: string | null; open_color?: string | null; hide_app_name?: number; /** One language for all their guests. Null: each guest's own. */ guest_lang?: string | null; account_verified?: number; remind_24h: number; remind_1h: number; notify_minutes?: number; setup_step?: number; token_name?: string; /** The calendar account that gets new bookings. Null: the first one connected. */ write_connection?: string | null };
-export type EventLimits = { buffer_before: number; buffer_after: number; min_notice: number; max_days_ahead: number; daily_cap: number };
-export type EventType = { id: string; user_id: string; slug: string; title: string; minutes: number; description: string; questions: Question[]; location: Location | null; requires_approval: number; hidden: number; seats: number;
+export type EventLimits = { buffer_before: number; buffer_after: number; min_notice: number; max_days_ahead: number; daily_cap: number; week_cap: number; month_cap: number };
+export type EventType = { guests_off?: number; lengths?: Length[] | null; /** Set when there are several. location is the first. */ places?: Location[]; /** Guests can cancel or move until this many hours before. Null: any time before. */ change_hours?: number | null; id: string; user_id: string; slug: string; title: string; minutes: number; description: string; questions: Question[]; location: Location | null; requires_approval: number; hidden: number; seats: number;
   /** Hours before the start that guests are asked whether they're coming. Null: not asked. */
   confirm_hours?: number | null;
   /** Hours before the start that an unconfirmed booking's time is freed. Null: never. release_since is when that was turned on. */
@@ -95,6 +102,8 @@ const LIMIT_RANGES: Record<keyof EventLimits, [number, number, string]> = {
   min_notice: [0, 43200, "Minimum notice must be 0 to 43200 minutes (30 days)"],
   max_days_ahead: [0, 730, "Days ahead must be 0 (no limit) to 730"],
   daily_cap: [0, 100, "Daily cap must be 0 (no limit) to 100"],
+  week_cap: [0, 700, "Bookings per week must be 0 (no limit) to 700"],
+  month_cap: [0, 3100, "Bookings per month must be 0 (no limit) to 3100"],
 };
 const LIMIT_KEYS = Object.keys(LIMIT_RANGES) as (keyof EventLimits)[];
 
@@ -103,6 +112,9 @@ const limitsOf = (et: EventLimits): Limits => ({
   maxDaysAhead: et.max_days_ahead,
 });
 export type Booking = {
+  /** Colleagues the guest added, for their own page. */
+  guests?: string[];
+  change_hours?: number | null;
   /** Set when the owner booked this from a poll. Everyone from one poll shares its meeting. */
   poll_id?: string | null;
   /** What the guest reads, such as de. Null is English. */
@@ -133,7 +145,8 @@ export const parsed = <T extends { questions?: unknown; answers?: unknown; locat
   ...(row.team_id && typeof row.slug === "string" ? { slug: row.slug.split("~")[0] } : {}),
   ...("questions" in row ? { questions: JSON.parse(String(row.questions ?? "[]")) } : {}),
   ...("answers" in row ? { answers: JSON.parse(String(row.answers ?? "[]")) } : {}),
-  ...("location" in row ? { location: JSON.parse(String(row.location ?? "null")) } : {}),
+  ...("location" in row ? placesOf(JSON.parse(String(row.location ?? "null"))) : {}),
+  ...("lengths" in row ? { lengths: JSON.parse(String(row.lengths ?? "null")) } : {}),
   ...("after_booking" in row ? { after_booking: JSON.parse(String(row.after_booking ?? "null")) } : {}),
   ...("write_calendar" in row ? { write_calendar: JSON.parse(String(row.write_calendar ?? "null")) } : {}),
   ...("repeats" in row ? { repeats: JSON.parse(String(row.repeats ?? "null")) } : {}),
@@ -159,7 +172,12 @@ export const matesOf = async (db: D1Database, bookingId: string) =>
   (await db.prepare(`SELECT u.* FROM booking_hosts h JOIN users u ON u.id = h.user_id WHERE h.booking_id = ? ORDER BY h.rowid`).bind(bookingId).all<User>()).results;
 
 /** The event type as this booking uses it: everyone booked from a poll shares one meeting, like a group session, whatever the event type's own places. */
-export const typeFor = (et: EventType, b: { poll_id?: string | null }): EventType => b.poll_id && et.seats <= 1 ? { ...et, seats: 2 } : et;
+export const typeFor = (et: EventType, b: { poll_id?: string | null; start_utc?: number; end_utc?: number }): EventType => ({
+  ...et,
+  // A booking keeps the length it was made with.
+  ...(b.end_utc ? { minutes: (b.end_utc - b.start_utc!) / 60_000 } : {}),
+  ...(b.poll_id && et.seats <= 1 ? { seats: 2 } : {}),
+});
 
 /** An outside calendar the owner connected. Busy times block slots; bookings become events. */
 export type Calendar = {
@@ -199,10 +217,13 @@ export class UserError extends Error {
   readonly status: 400 | 402 | 403 | 404 | 409 | 429 | 502 | 503;
   /** For a reason the store's delete page shows: it names this app and says what to do, in 200 characters at most. */
   readonly onPage?: string;
-  constructor(message: string, status: 400 | 402 | 403 | 404 | 409 | 429 | 502 | 503 = 400, onPage?: string) {
+  /** Sent beside the words, for a page that shows this refusal in its own way. */
+  readonly code?: string;
+  constructor(message: string, status: 400 | 402 | 403 | 404 | 409 | 429 | 502 | 503 = 400, onPage?: string, code?: string) {
     super(message);
     this.status = status;
     this.onPage = onPage;
+    this.code = code;
   }
 }
 
@@ -236,7 +257,8 @@ export async function guestSite(env: Env, userId: string, fallback: string) {
 }
 
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
-export const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+/** A dot at the end is the same address, so it would get round a block. */
+export const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]+[^\s@.]$/;
 
 export function need(ok: unknown, msg: string, status: 400 | 402 | 404 | 409 | 429 = 400): asserts ok {
   if (!ok) throw new UserError(msg, status);
@@ -255,7 +277,7 @@ export async function listEventTypes(db: D1Database, user: User) {
   return (await db.prepare("SELECT * FROM event_types WHERE user_id = ? AND team_id IS NULL AND active = 1 ORDER BY minutes, title").bind(user.id).all<EventType>()).results.map(parsed);
 }
 
-type EventInput = { slug: string; title: string; minutes: number; description?: string; questions?: unknown; location?: unknown; requires_approval?: unknown; hidden?: unknown; seats?: unknown; confirm_hours?: unknown; release_hours?: unknown;
+type EventInput = { guests_off?: unknown; lengths?: unknown; change_hours?: unknown; slug: string; title: string; minutes: number; description?: string; questions?: unknown; location?: unknown; requires_approval?: unknown; hidden?: unknown; seats?: unknown; confirm_hours?: unknown; release_hours?: unknown;
   /** Already checked by checkAfter in address.ts, which needs to know this server's own address. */
   after_booking?: AfterBooking | null;
   /** Already checked by writeChoice in calendar.ts, which knows the owner's calendars. */
@@ -275,6 +297,9 @@ function checkRepeats(v: unknown): Repeats | null {
 }
 
 function checkEvent(a: EventInput) {
+  const lengths = checkLengths(a.lengths);
+  // The first length is the usual one.
+  if (lengths) a = { ...a, minutes: lengths[0]!.minutes };
   need(SLUG.test(a.slug ?? ""), "Slug must be lowercase letters, digits and dashes");
   need(typeof a.title === "string" && a.title.trim() && a.title.length <= 100, "Title is required, up to 100 characters");
   need(Number.isInteger(a.minutes) && a.minutes >= 5 && a.minutes <= 480, "Minutes must be a whole number from 5 to 480");
@@ -286,20 +311,23 @@ function checkEvent(a: EventInput) {
   }
   const seats = a.seats ?? 1;
   need(Number.isInteger(seats) && (seats as number) >= 1 && (seats as number) <= 100, "Guests per time must be a whole number from 1 to 100");
+  const change = a.change_hours ?? null;
+  need(change === null || (Number.isInteger(change) && (change as number) >= 1 && (change as number) <= 720), "Hours before must be 1 to 720, or empty for any time before");
   const confirm = a.confirm_hours ?? null;
   need(confirm === null || (Number.isInteger(confirm) && (confirm as number) >= 2 && (confirm as number) <= 72), "Confirm hours must be 2 to 72, or empty to not ask");
   const release = a.release_hours ?? null;
   need(release === null || (Number.isInteger(release) && (release as number) >= 2 && confirm !== null && (release as number) <= (confirm as number) - 2),
     "Release hours must be at least 2, and at least 2 fewer than the confirm hours, or empty to never free the time");
   const mode = (a.mode ?? null) as Mode | null;
+  need(!lengths || ((seats as number) === 1 && mode === null), "Several lengths only work with one guest per time, on your own event types");
   if (mode !== null) {
     need(MODES.includes(mode), "mode is round_robin or collective");
     need(seats === 1, "A team event type takes one guest per time");
     need(!a.write_calendar, "A team event type's bookings go to each host's own calendar");
   }
   const repeats = checkRepeats(a.repeats);
-  return { seats: seats as number, slug: a.slug, title: a.title.trim(), minutes: a.minutes, description: String(a.description ?? "").slice(0, 1000), questions: checkQuestions(a.questions ?? []), ...limits, requires_approval: a.requires_approval ? 1 : 0, hidden: a.hidden ? 1 : 0,
-    confirm_hours: confirm as number | null, release_hours: release as number | null, after_booking: a.after_booking ?? null, write_calendar: a.write_calendar ?? null, mode,
+  return { guests_off: a.guests_off ? 1 : 0, lengths, seats: seats as number, slug: a.slug, title: a.title.trim(), minutes: a.minutes, description: String(a.description ?? "").slice(0, 1000), questions: checkQuestions(a.questions ?? []), ...limits, requires_approval: a.requires_approval ? 1 : 0, hidden: a.hidden ? 1 : 0,
+    change_hours: change as number | null, confirm_hours: confirm as number | null, release_hours: release as number | null, after_booking: a.after_booking ?? null, write_calendar: a.write_calendar ?? null, mode,
     // Every time in a run is booked at once, so it can't wait for approval or be shared, and a team's has no one host to hold them all.
     repeats: a.requires_approval || (seats as number) > 1 || mode !== null ? null : repeats,
     // One guest hears about one time, so it has to be one guest's to take, with one person.
@@ -311,6 +339,7 @@ export function sharedFields(a: Partial<EventInput>, cur: Omit<EventInput, "loca
   need(a.write_calendar == null, "Bookings go to each member's own calendar");
   if (a.confirm_hours === null && a.release_hours === undefined) a = { ...a, release_hours: null };
   const { hidden: _, mode: __, write_calendar: ___, waitlist: ____, ...f } = checkEvent({ ...cur, ...a, mode: null } as EventInput);
+  need(!f.lengths, "Several lengths only work on your own event types");
   const location = a.location === undefined ? cur?.location ?? null : checkLocation(a.location, true, true, true);
   return { ...f, location };
 }
@@ -338,12 +367,15 @@ export async function needPlace(db: D1Database, teamId: string, to: Location | n
 /** room: the plan's event type limit, checked in the insert so parallel requests can't pass it. */
 export async function createEventType(db: D1Database, user: User, a: EventInput, meetReady = false, zoomReady = false, teamsReady = false, room?: Room, team: string | null = null, managed: string | null = null) {
   need(Boolean(team) === (a.mode != null), "mode is only for a team's event types");
-  const location = a.location === undefined ? (meetReady ? { kind: "google_meet" as const } : null) : checkLocation(a.location, meetReady, zoomReady, teamsReady);
+  const location = a.location === undefined ? (meetReady ? { kind: "google_meet" as const } : null) : checkPlaces(a.location, meetReady, zoomReady, teamsReady);
+  need(!Array.isArray(location) || !team, "Several places only work on your own event types");
   const checked = checkEvent(a);
+  // Guests of one session share one meeting, so they can't each pick where it is.
+  need(!Array.isArray(location) || checked.seats <= 1, "Several places only work with one guest per time");
   const et = { id: "et_" + crypto.randomUUID(), user_id: user.id, ...checked, release_since: checked.release_hours === null ? null : Date.now(), location, team_id: team, managed_id: managed };
-  const res = await uniqueSlug(() => db.prepare(`INSERT INTO event_types (id, user_id, slug, title, minutes, description, questions, location, buffer_before, buffer_after, min_notice, max_days_ahead, daily_cap, requires_approval, hidden, seats, confirm_hours, release_hours, release_since, after_booking, write_calendar, repeats, waitlist, team_id, mode, managed_id)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${managed ? "NOT EXISTS (SELECT 1 FROM event_types WHERE managed_id = ? AND user_id = ? AND active = 1)" : `(${TYPES_USED}) < ?`}`)
-    .bind(et.id, et.user_id, stored(et), et.title, et.minutes, et.description, JSON.stringify(et.questions), JSON.stringify(location), ...LIMIT_KEYS.map((k) => et[k]), et.requires_approval, et.hidden, et.seats, et.confirm_hours, et.release_hours, et.release_since, et.after_booking && JSON.stringify(et.after_booking), et.write_calendar && JSON.stringify(et.write_calendar), et.repeats && JSON.stringify(et.repeats), et.waitlist, team, et.mode, managed,
+  const res = await uniqueSlug(() => db.prepare(`INSERT INTO event_types (id, user_id, slug, title, minutes, description, questions, location, buffer_before, buffer_after, min_notice, max_days_ahead, daily_cap, week_cap, month_cap, change_hours, lengths, guests_off, requires_approval, hidden, seats, confirm_hours, release_hours, release_since, after_booking, write_calendar, repeats, waitlist, team_id, mode, managed_id)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${managed ? "NOT EXISTS (SELECT 1 FROM event_types WHERE managed_id = ? AND user_id = ? AND active = 1)" : `(${TYPES_USED}) < ?`}`)
+    .bind(et.id, et.user_id, stored(et), et.title, et.minutes, et.description, JSON.stringify(et.questions), JSON.stringify(location), ...LIMIT_KEYS.map((k) => et[k]), et.change_hours, et.lengths && JSON.stringify(et.lengths), et.guests_off, et.requires_approval, et.hidden, et.seats, et.confirm_hours, et.release_hours, et.release_since, et.after_booking && JSON.stringify(et.after_booking), et.write_calendar && JSON.stringify(et.write_calendar), et.repeats && JSON.stringify(et.repeats), et.waitlist, team, et.mode, managed,
       ...(managed ? [managed, user.id] : [user.id, user.id, Math.min(room?.max ?? MAX_EVENT_TYPES, MAX_EVENT_TYPES)])).run());
   // They have it already.
   if (managed) return et;
@@ -358,30 +390,34 @@ export async function updateEventType(db: D1Database, user: User, id: string, a:
   const cur = parsed(row);
   // Nobody is asked any more, so nobody's time can be freed for not answering.
   if (a.confirm_hours === null && a.release_hours === undefined) a = { ...a, release_hours: null };
+  keptByLengths(cur, a);
   const next = checkEvent({ ...cur, ...a });
   need(Boolean(cur.team_id) === (next.mode !== null), "mode is only for a team's event types");
   const release_since = next.release_hours === null ? null : cur.release_since ?? Date.now();
   // Keeping Google Meet is fine even after the calendar is disconnected; choosing it anew needs the calendar.
   // Keeping Google Meet or Zoom is allowed after a disconnect, so other changes can still be saved.
-  const keeps = Boolean(cur.location) && cur.location?.kind === (a.location as Location | undefined)?.kind;
-  const location = a.location === undefined ? cur.location : checkLocation(a.location, meetReady || keeps, zoomReady || keeps, teamsReady || keeps);
+  const had = cur.places ?? (cur.location ? [cur.location] : []), sent = withOtherPlaces(cur.places, a.location);
+  const keeps = [sent].flat().every((l) => had.some((h) => h.kind === (l as Location | null | undefined)?.kind));
+  const location = sent === undefined ? cur.places ?? cur.location : checkPlaces(sent, meetReady || keeps, zoomReady || keeps, teamsReady || keeps);
+  need((!Array.isArray(location) && !next.lengths) || (!cur.team_id && !cur.managed_id), "Several places or lengths only work on your own event types");
+  need(!Array.isArray(location) || next.seats <= 1, "Several places only work with one guest per time");
   const m = cur.managed_id ? await db.prepare("SELECT locked, updated_at, team_id FROM managed_types WHERE id = ?").bind(cur.managed_id).first<{ locked: string; updated_at: number; team_id: string }>() : null;
   if (m) {
-    const to = { ...next, location }, at = (e: typeof to, f: keyof typeof to) => JSON.stringify(e[f] ?? null);
+    const to = { ...next, location: firstPlace(location) }, at = (e: typeof to, f: keyof typeof to) => JSON.stringify(e[f] ?? null);
     const fixed = (JSON.parse(m.locked) as Lock[]).filter((k) => LOCKS[k][1].some((f) => at(to, f) !== at(cur as unknown as typeof to, f)));
     if (fixed.length) throw new UserError("Locked by your team admin: " + fixed.map((k) => LOCKS[k][0].toLowerCase()).join(", "), 403);
     // It was hidden until its owner could host it.
-    if (cur.hidden && !next.hidden) checkLocation(location, meetReady, zoomReady, teamsReady);
+    if (cur.hidden && !next.hidden) checkLocation(firstPlace(location), meetReady, zoomReady, teamsReady);
   }
   const teamId = cur.team_id ?? m?.team_id;
-  if (teamId) await needPlace(db, teamId, location, cur.location);
+  if (teamId) await needPlace(db, teamId, firstPlace(location), cur.location);
   const res = await uniqueSlug(() => db.prepare(`UPDATE event_types SET slug = ?, title = ?, minutes = ?, description = ?, questions = ?, location = ?,
-    buffer_before = ?, buffer_after = ?, min_notice = ?, max_days_ahead = ?, daily_cap = ?, requires_approval = ?, hidden = ?, seats = ?, confirm_hours = ?, release_hours = ?, release_since = ?, after_booking = ?, write_calendar = ?, repeats = ?, waitlist = ?, mode = ? WHERE id = ? AND managed_id IS ? AND (managed_id IS NULL OR (SELECT updated_at FROM managed_types WHERE id = managed_id) = ?)`)
-    .bind(stored({ slug: next.slug, team_id: cur.team_id }), next.title, next.minutes, next.description, JSON.stringify(next.questions), JSON.stringify(location), ...LIMIT_KEYS.map((k) => next[k]), next.requires_approval, next.hidden, next.seats, next.confirm_hours, next.release_hours, release_since, next.after_booking && JSON.stringify(next.after_booking), next.write_calendar && JSON.stringify(next.write_calendar), next.repeats && JSON.stringify(next.repeats), next.waitlist, next.mode, id, cur.managed_id ?? null, m?.updated_at ?? null).run());
+    buffer_before = ?, buffer_after = ?, min_notice = ?, max_days_ahead = ?, daily_cap = ?, week_cap = ?, month_cap = ?, change_hours = ?, lengths = ?, guests_off = ?, requires_approval = ?, hidden = ?, seats = ?, confirm_hours = ?, release_hours = ?, release_since = ?, after_booking = ?, write_calendar = ?, repeats = ?, waitlist = ?, mode = ? WHERE id = ? AND managed_id IS ? AND (managed_id IS NULL OR (SELECT updated_at FROM managed_types WHERE id = managed_id) = ?)`)
+    .bind(stored({ slug: next.slug, team_id: cur.team_id }), next.title, next.minutes, next.description, JSON.stringify(next.questions), JSON.stringify(location), ...LIMIT_KEYS.map((k) => next[k]), next.change_hours, next.lengths && JSON.stringify(next.lengths), next.guests_off, next.requires_approval, next.hidden, next.seats, next.confirm_hours, next.release_hours, release_since, next.after_booking && JSON.stringify(next.after_booking), next.write_calendar && JSON.stringify(next.write_calendar), next.repeats && JSON.stringify(next.repeats), next.waitlist, next.mode, id, cur.managed_id ?? null, m?.updated_at ?? null).run());
   need(res.meta.changes === 1, "Your team admin just changed this event type. Open it again, then make your change.", 409);
   // Turned off, so deadlines already given are dropped.
   if (cur.release_since && !release_since) await db.prepare("UPDATE bookings SET release_at = NULL WHERE event_type_id = ? AND release_at IS NOT NULL").bind(id).run();
-  return { ...cur, ...next, release_since, location };
+  return { ...cur, ...next, release_since, places: undefined, ...placesOf(location) };
 }
 
 export async function deleteEventType(db: D1Database, user: User, id: string) {
@@ -483,7 +519,7 @@ export async function removeDateOverride(db: D1Database, user: User, date: strin
   return { date, removed: true };
 }
 
-/** Open times, and for a group event type the places left at each, keyed by start in UTC ms. excludeId: a booking being moved, so its own time counts as open. */
+/** Open times, the weeks and months that are full, and for a group event type the places left at each, keyed by start in UTC ms. excludeId: a booking being moved, so its own time counts as open. */
 export async function openSlots(db: D1Database, cal: Calendar, user: User, et: EventType, fromMs: number, days: number, excludeId = "") {
   need(Math.abs(fromMs - Date.now()) <= FAR, "From must be a date within ten years");
   days = Math.trunc(Number(days));
@@ -515,7 +551,7 @@ export async function openSlots(db: D1Database, cal: Calendar, user: User, et: E
     booked: rows.map((r) => r.et === et.id ? { sameType: true, start: r.start, end: r.end } : { sameType: false, start: r.start - r.bb * 60_000, end: r.end + r.ba * 60_000 }),
   });
   const places: Record<number, number> = et.seats > 1 ? Object.fromEntries(open.map((o) => [o.start, o.places])) : {};
-  return { slots: open.map((o) => o.start), places };
+  return { ...await inRoom(db, et, user.id, open.map((o) => o.start), user.timezone, fromMs, toMs, excludeId), places };
 }
 
 const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
@@ -544,16 +580,10 @@ export async function checkTime(db: D1Database, cal: Calendar, user: User, et: E
   const why = limitBroken(start, Date.now(), user.timezone, limitsOf(et));
   need(why !== "notice", et.min_notice ? `That time is too soon. Book at least ${notice(et.min_notice)} ahead.` : "That time has passed");
   need(why !== "ahead", `That date is too far ahead. Book within ${et.max_days_ahead} days.`);
-  const dayStart = zonedToUtc(localDay(start, user.timezone), user.timezone);
-  const dayEnd = zonedToUtc(localDay(start, user.timezone) + DAY, user.timezone);
-  if (et.daily_cap) {
-    const n = await db.prepare("SELECT COUNT(DISTINCT start_utc) AS n FROM bookings WHERE event_type_id = ? AND user_id = ? AND status IN ('confirmed', 'pending') AND id <> ? AND start_utc >= ? AND start_utc < ? AND start_utc <> ?")
-      .bind(et.id, user.id, excludeId, dayStart, dayEnd, start).first<{ n: number }>();
-    need((n?.n ?? 0) < et.daily_cap, "That day is fully booked for this event. Pick another day.");
-  }
+  const full = await capFull(db, et, user.id, [start], user.timezone, excludeId);
+  need(!full, full!);
   const { slots: open } = await sharedSlots(db, cal, [user, ...mates], et, start, 1, excludeId);
   need(open.includes(start), "That time is no longer open");
-  return { dayStart, dayEnd };
 }
 
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -604,16 +634,16 @@ export async function findOnce(db: D1Database, token: string) {
 
 /** Books through a single-use link. The link is claimed first, so two guests can't both use it, and released if the booking fails. */
 /** `ready` runs once the owner is known, before the link is used up, so a refusal leaves the link as it was. */
-export async function bookOnce(db: D1Database, cal: Calendar, token: string, a: Parameters<typeof book>[4], linkKey = "", ready: (owner: User, et: EventType) => Promise<Room | void> = async () => {}, guest = false) {
+export async function bookOnce(db: D1Database, cal: Calendar, token: string, a: Parameters<typeof book>[4], linkKey = "", ready: (owner: User, et: EventType) => Promise<Room | void> = async () => {}, guest = false, live = async (_owner: User, et: EventType) => et) {
   const found = await findOnce(db, token);
   need(found, "No such link", 404);
-  const room = await ready(found.user, found.et);
+  const et = picked(await live(found.user, found.et), a), room = await ready(found.user, et);
   const claimed = await db.prepare("UPDATE once_links SET used_at = ? WHERE token = ? AND used_at IS NULL").bind(Date.now(), token).run();
   need(claimed.meta.changes === 1, "This link has already been used");
   try {
-    const b = await book(db, cal, found.user, found.et, a, linkKey, guest, room || undefined);
+    const b = await book(db, cal, found.user, et, a, linkKey, guest, room || undefined);
     await db.prepare("UPDATE once_links SET booking_id = ? WHERE token = ?").bind(b.id, token).run();
-    return { ...found, b };
+    return { ...found, et, b };
   } catch (e) {
     await db.prepare("UPDATE once_links SET used_at = NULL WHERE token = ?").bind(token).run();
     throw e;
@@ -637,14 +667,15 @@ const WEB_ADDRESS = /:\/\/|\bwww\.|[\p{L}\p{N}-]\.\p{L}{2,}\/|[\p{L}\p{N}-]{2,}\
 /** What a stranger types as their name can't hold control characters or a web address. */
 export const oddName = (name: string) => /[\x00-\x1f\x7f]/.test(name) || WEB_ADDRESS.test(name);
 
-export type GuestInput = { start: string | number; name: string; email: string; answers?: unknown; phone?: unknown; timezone?: unknown; /** What they read, such as de. Kept for their later emails. */ guest_lang?: unknown };
+export type GuestInput = { /** Colleagues the guest adds. */ guests?: unknown; minutes?: unknown; place?: unknown; start: string | number; name: string; email: string; answers?: unknown; phone?: unknown; timezone?: unknown; /** What they read, such as de. Kept for their later emails. */ guest_lang?: unknown };
 /** Checks who is booking and what they answered. guest: they book for themselves. */
-export async function checkGuest(db: D1Database, user: User, et: EventType, a: GuestInput, guest: boolean, from?: FromForm | null, meetings = 1) {
+export async function checkGuest(db: D1Database, user: User, et: EventType, a: GuestInput, guest: boolean, from?: FromForm | null, meetings = 1, mates: User[] = []) {
   const name = String(a.name ?? "").trim();
   const email = String(a.email ?? "").trim().toLowerCase();
   need(name && name.length <= 100, "Name is required, up to 100 characters");
   need(!(guest ? oddName(name) : /[\x00-\x1f\x7f]/.test(name)), "Name looks wrong");
   need(EMAIL.test(email), "Email looks wrong");
+  if (guest) await refuseBlocked(db, [user, ...mates].map((h) => h.id).concat(et.user_id), email, user.name);
   const answers = checkAnswers(et.questions, a.answers);
   if (from) answers.push(...carried(from, answers, name, email));
   // The guest's own timezone, for their emails. A bad one from a browser falls back to the owner's rather than failing the booking.
@@ -667,8 +698,10 @@ export async function checkGuest(db: D1Database, user: User, et: EventType, a: G
 /** room: the plan's monthly booking limit, checked in the insert so parallel requests can't pass it. */
 export async function book(db: D1Database, cal: Calendar, user: User, et: EventType, a: GuestInput, linkKey = "", guest = false, room?: Room, from?: FromForm | null, mates: User[] = []) {
   const start = typeof a.start === "number" ? a.start : Date.parse(a.start);
-  const { name, email, answers, guestTz, location } = await checkGuest(db, user, et, a, guest, from);
-  const { dayStart, dayEnd } = await checkTime(db, cal, user, et, start, "", mates);
+  const { name, email, answers, guestTz, location } = await checkGuest(db, user, et, a, guest, from, 1, mates);
+  await checkTime(db, cal, user, et, start, "", mates);
+  // After the time is known to be open, so a try that fails doesn't count against a colleague.
+  const others = guest ? await colleagues(db, [user, ...mates], et, location, email, a.guests) : [];
   const b: Booking = {
     id: "bk_" + crypto.randomUUID(), event_type_id: et.id, user_id: user.id, start_utc: start, end_utc: start + et.minutes * 60_000,
     guest_name: name, guest_email: email, status: et.requires_approval ? "pending" : "confirmed", created_at: Date.now(), answers,
@@ -680,26 +713,27 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
   // session, the places left in that session, the daily cap, which counts sessions, that the event type is still live, for a guest's
   // pending booking, how many such holds this guest already has, and the plan's monthly limit.
   const hold = guest && b.status !== "confirmed" ? 1 : 0;
-  const since = monthStart(user.timezone), busy = idsOf([user, ...mates]);
+  const since = monthStart(user.timezone), busy = idsOf([user, ...mates]), caps = capSql(et, user.id, b.start_utc, user.timezone);
   const [res] = await db.batch([db.prepare(
-    `INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, guest_lang)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    `INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, guest_lang, change_hours)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
      WHERE NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND x.status IN ('confirmed', 'pending')
          AND x.start_utc - e.buffer_before * 60000 < ? AND x.end_utc + e.buffer_after * 60000 > ? AND NOT (x.event_type_id = ? AND x.start_utc = ?))
        AND (SELECT COUNT(*) FROM bookings WHERE event_type_id = ? AND user_id = ? AND start_utc = ? AND status IN ('confirmed', 'pending')) < ?
-       AND (? = 0 OR (SELECT COUNT(DISTINCT start_utc) FROM bookings WHERE event_type_id = ? AND user_id = ? AND status IN ('confirmed', 'pending') AND start_utc >= ? AND start_utc < ? AND start_utc <> ?) < ?)
+       AND ${caps.sql}
        AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
        AND (? = 0 OR (SELECT COUNT(*) FROM bookings WHERE user_id = ? AND guest_email = ? AND status = 'pending' AND start_utc > ?) < ?)
        AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?)`,
-  ).bind(b.id, b.event_type_id, b.user_id, b.start_utc, b.end_utc, b.guest_name, b.guest_email, JSON.stringify(answers), JSON.stringify(location), b.meet_url, await hashToken(token), guestTz, b.created_at, b.status, b.created_at, guest ? "guest" : "owner", b.guest_lang ?? null,
+  ).bind(b.id, b.event_type_id, b.user_id, b.start_utc, b.end_utc, b.guest_name, b.guest_email, JSON.stringify(answers), JSON.stringify(location), b.meet_url, await hashToken(token), guestTz, b.created_at, b.status, b.created_at, guest ? "guest" : "owner", b.guest_lang ?? null, et.change_hours ?? null,
     // Only a group session shares its time. For a team, someone else may hold a meeting at the same start that one of these people joins.
     busy, busy, b.end_utc + et.buffer_after * 60_000, b.start_utc - et.buffer_before * 60_000, et.team_id ? "" : et.id, b.start_utc,
     et.id, user.id, b.start_utc, et.seats,
-    et.daily_cap, et.id, user.id, dayStart, dayEnd, b.start_utc, et.daily_cap, et.id,
+    ...caps.binds, et.id,
     hold, user.id, email, b.created_at, HOLDS_PER_GUEST,
     room?.max ?? null, user.id, since, room?.max ?? null),
     ...(from ? [db.prepare("UPDATE form_responses SET booking_id = ?1 WHERE id = ?2 AND user_id = ?3 AND booking_id IS NULL AND EXISTS (SELECT 1 FROM bookings WHERE id = ?1)").bind(b.id, from.id, user.id)] : []),
-    ...mates.map((m) => db.prepare("INSERT INTO booking_hosts (booking_id, user_id) SELECT id, ? FROM bookings WHERE id = ?").bind(m.id, b.id))]);
+    ...mates.map((m) => db.prepare("INSERT INTO booking_hosts (booking_id, user_id) SELECT id, ? FROM bookings WHERE id = ?").bind(m.id, b.id)),
+    ...others.map((e) => db.prepare("INSERT INTO booking_guests (booking_id, email) SELECT id, ? FROM bookings WHERE id = ?").bind(e, b.id))]);
   if (res.meta.changes !== 1 && hold) {
     const held = await db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND guest_email = ? AND status = 'pending' AND start_utc > ?")
       .bind(user.id, email, b.created_at).first<{ n: number }>();
@@ -726,7 +760,8 @@ export async function bookPoll(db: D1Database, cal: Calendar, user: User, eventT
   await Promise.all(guests.map((g) => guestRoom(db, g.email).catch((e) => {
     throw e instanceof UserError ? new UserError(`${g.name} has been booked too many times today. Leave them out, or try again tomorrow.`, 429) : e;
   })));
-  const { dayStart, dayEnd } = await checkTime(db, cal, user, eventType, start);
+  await checkTime(db, cal, user, eventType, start);
+  const caps = capSql(et, user.id, start, user.timezone);
   const now = Date.now(), end = start + et.minutes * 60_000, since = monthStart(user.timezone);
   const live = "status IN ('confirmed', 'pending')";
   const left = async () => eventType.seats - ((await db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE event_type_id = ? AND start_utc = ? AND ${live}`).bind(et.id, start).first<{ n: number }>())?.n ?? 0);
@@ -741,20 +776,20 @@ export async function bookPoll(db: D1Database, cal: Calendar, user: User, eventT
   // One statement for every guest, with the same checks as a single booking: overlap with buffers, places, the daily cap, a live event type and the plan's month.
   // The poll is marked booked only if these rows went in, in the same transaction.
   const [res] = await db.batch([
-    db.prepare(`INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, manage_hash, guest_tz, scheduled_at, status, created_at, poll_id, guest_lang)
-      SELECT json_extract(j.value, '$.id'), ?, ?, ?, ?, json_extract(j.value, '$.name'), json_extract(j.value, '$.email'), '[]', ?, json_extract(j.value, '$.hash'), json_extract(j.value, '$.tz'), ?, 'confirmed', ?, ?, json_extract(j.value, '$.lang')
+    db.prepare(`INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, manage_hash, guest_tz, scheduled_at, status, created_at, poll_id, guest_lang, change_hours)
+      SELECT json_extract(j.value, '$.id'), ?, ?, ?, ?, json_extract(j.value, '$.name'), json_extract(j.value, '$.email'), '[]', ?, json_extract(j.value, '$.hash'), json_extract(j.value, '$.tz'), ?, 'confirmed', ?, ?, json_extract(j.value, '$.lang'), ?
       FROM json_each(?) j
       WHERE EXISTS (SELECT 1 FROM polls WHERE id = ? AND user_id = ? AND status = 'open')
         AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND x.${live}
           AND x.start_utc - e.buffer_before * 60000 < ? AND x.end_utc + e.buffer_after * 60000 > ? AND NOT (x.event_type_id = ? AND x.start_utc = ?))
         AND (SELECT COUNT(*) FROM bookings WHERE event_type_id = ? AND start_utc = ? AND ${live}) <= ?
-        AND (? = 0 OR (SELECT COUNT(DISTINCT start_utc) FROM bookings WHERE event_type_id = ? AND ${live} AND start_utc >= ? AND start_utc < ? AND start_utc <> ?) < ?)
+        AND ${caps.sql}
         AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
         AND (? IS NULL OR (${MONTH_BOOKINGS}) + ? <= ?)`)
-      .bind(et.id, user.id, start, end, JSON.stringify(et.location), now, now, option.poll_id, JSON.stringify(rows.map(({ token, ...r }) => r)),
+      .bind(et.id, user.id, start, end, JSON.stringify(et.location), now, now, option.poll_id, eventType.change_hours ?? null, JSON.stringify(rows.map(({ token, ...r }) => r)),
         option.poll_id, user.id, idsOf([user]), idsOf([user]), end + et.buffer_after * 60_000, start - et.buffer_before * 60_000, et.id, start,
         et.id, start, eventType.seats > 1 ? eventType.seats - n : 0,
-        et.daily_cap, et.id, dayStart, dayEnd, start, et.daily_cap, et.id,
+        ...caps.binds, et.id,
         room?.max ?? null, user.id, since, n, room?.max ?? null),
     db.prepare("UPDATE polls SET status = 'booked', option_id = ?, closed_at = ? WHERE id = ? AND status = 'open' AND EXISTS (SELECT 1 FROM bookings WHERE id = ?)").bind(option.id, now, option.poll_id, rows[0].id),
   ]);
@@ -960,18 +995,19 @@ const LISTED = `SELECT b.id, b.event_type_id, b.start_utc, b.end_utc, b.guest_na
         AND NOT EXISTS (SELECT 1 FROM emails m WHERE m.id = ${CONFIRM_MAIL} AND (m.status = 'failed' OR m.delivery IN ('bounced', 'blocked', 'complained'))) THEN b.release_at END AS release_at, e.title AS event_title, ${slugOf("e")} AS event_slug, e.seats AS seats,
       b.user_id AS host_id, u.name AS host_name, e.team_id AS team, (SELECT t.name FROM team_pages t WHERE t.team_id = e.team_id) AS team_name,
       CASE WHEN e.mode = 'collective' THEN (SELECT json_group_array(m.name) FROM booking_hosts h JOIN users m ON m.id = h.user_id WHERE h.booking_id = b.id) END AS joined,
+      (SELECT json_group_array(g.email) FROM booking_guests g WHERE g.booking_id = b.id) AS colleagues,
       (SELECT f.title FROM form_responses r JOIN forms f ON f.id = r.form_id WHERE r.booking_id = b.id) AS form
     FROM bookings b JOIN event_types e ON e.id = b.event_type_id JOIN users u ON u.id = b.user_id`;
-type Listed = Booking & { series_of: number | null; host_id: string; host_name: string; team: string | null; team_name: string | null; /** Names of the others who join, as JSON. */ joined: string | null; /** The routing form it came from. */ form: string | null; attendance: "coming" | "waiting" | null; event_title: string; event_slug: string; seats: number };
+type Listed = Booking & { series_of: number | null; host_id: string; host_name: string; team: string | null; team_name: string | null; /** Names of the others who join, as JSON. */ joined: string | null; /** Who the guest added, as JSON. */ colleagues: string; /** The routing form it came from. */ form: string | null; attendance: "coming" | "waiting" | null; event_title: string; event_slug: string; seats: number };
 
 function shapeListed(user: User, raw: Listed[], admin = false) {
   const rows = raw.map(parsed);
   const live = (b: Booking) => b.status === "confirmed" || b.status === "pending";
   const guests = (b: Booking) => rows.filter((x) => live(x) && x.event_type_id === b.event_type_id && x.start_utc === b.start_utc).length;
-  return rows.map(({ seats, poll_id, form, host_id, host_name, team, team_name, joined, series_id, series_no, series_of, ...b }) => ({ ...b,
+  return rows.map(({ seats, poll_id, form, colleagues, host_id, host_name, team, team_name, joined, series_id, series_no, series_of, ...b }) => ({ ...b,
     ...(series_id ? { series: { id: series_id, number: series_no!, of: series_of! } } : {}),
     // Who holds a team's booking. Only they and the team's admins can change it.
-    ...(team ? { team: team_name ?? "", host: { name: host_name, you: host_id === user.id }, can_change: admin || host_id === user.id, also_hosting: JSON.parse(joined ?? "[]") as string[] } : {}), ...(form ? { form } : {}), ...(poll_id ? { poll_id } : {}), where: bookingNote(b.location ?? null, host_name, b.guest_name),
+    ...(team ? { team: team_name ?? "", host: { name: host_name, you: host_id === user.id }, can_change: admin || host_id === user.id, also_hosting: JSON.parse(joined ?? "[]") as string[] } : {}), ...(colleagues !== "[]" ? { colleagues: (JSON.parse(colleagues) as string[]).sort() } : {}), ...(form ? { form } : {}), ...(poll_id ? { poll_id } : {}), where: bookingNote(b.location ?? null, host_name, b.guest_name),
     ...(seats > 1 ? { group: { places: seats, guests: guests(b) } } : poll_id ? { group: { places: null, guests: guests(b) } } : {}) }));
 }
 
@@ -1007,6 +1043,10 @@ export async function listPastBookings(db: D1Database, user: User, offset = 0, n
 }
 
 export async function cancelBooking(db: D1Database, cal: Calendar, user: User, id: string, by: "owner" | "guest" = "owner", reason?: unknown) {
+  if (by === "guest") {
+    const at = await db.prepare("SELECT id, start_utc, change_hours FROM bookings WHERE id = ? AND user_id = ?").bind(id, user.id).first<Booking>();
+    need(!at || !changesClosed(at), closedWords(at ?? {}, user), 409);
+  }
   const why = String(reason ?? "").trim();
   need(why.length <= 500, "Keep the reason to 500 characters or fewer");
   const res = await db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_by = ?, cancel_reason = ?, ics_seq = ics_seq + 1 WHERE id = ? AND user_id = ? AND status IN ('confirmed', 'pending') AND end_utc > ?")
@@ -1087,26 +1127,28 @@ export async function markComing(db: D1Database, id: string, userId: string, sta
 export async function rescheduleBooking(db: D1Database, cal: Calendar, user: User, id: string, startIn: string | number, by: "owner" | "guest" = "owner", to?: { user: User; room?: Room }) {
   const cur = await db.prepare("SELECT * FROM bookings WHERE id = ? AND user_id = ? AND status = 'confirmed' AND end_utc > ?").bind(id, user.id, Date.now()).first<Booking>();
   need(cur, "No open booking with that id");
+  if (by === "guest") need(!changesClosed(cur), closedWords(cur, user), 409);
   const et = await db.prepare("SELECT * FROM event_types WHERE id = ?").bind(cur.event_type_id).first<EventType>();
   need(et && (et as unknown as { active: number }).active, "This event type was deleted, so its bookings can't be moved. Cancel and book again.");
-  const e = parsed(et);
+  const e = { ...parsed(et), minutes: (cur.end_utc - cur.start_utc) / 60_000 };
   need(typeFor(e, cur).seats <= 1, "Group bookings can't be moved. Cancel this one and book another time.");
   const start = typeof startIn === "number" ? startIn : Date.parse(startIn);
   need(start !== cur.start_utc, "That's the time it's already booked for");
   await guestRoom(db, cur.guest_email);
   const mates = e.mode === "collective" ? await matesOf(db, id) : [], host = to?.user ?? user, busy = idsOf([host, ...mates]);
-  const { dayStart, dayEnd } = await checkTime(db, cal, host, e, start, id, mates);
+  await checkTime(db, cal, host, e, start, id, mates);
+  const caps = capSql(e, host.id, start, host.timezone, id);
   const end = start + e.minutes * 60_000;
   // What's already made is the old host's, so a new one starts without it.
   const had = parsed(cur), { meeting_id: zoomId, join_url: _, ...place } = had.location ?? ({} as Partial<BookedLocation>);
   const row = await db.prepare(
-    `UPDATE bookings SET start_utc = ?, end_utc = ?, confirmed_for = ?, release_at = NULL, scheduled_at = ?, ics_seq = ics_seq + 1, user_id = ?${to ? ", calendar_event_id = NULL, calendar_connection = NULL, location = ?, meet_url = ?" : ""} WHERE id = ? AND user_id = ? AND status = 'confirmed'
+    `UPDATE bookings SET start_utc = ?, end_utc = ?, confirmed_for = ?, release_at = NULL, scheduled_at = ?, change_hours = CASE WHEN ? THEN change_hours END, ics_seq = ics_seq + 1, user_id = ?${to ? ", calendar_event_id = NULL, calendar_connection = NULL, location = ?, meet_url = ?" : ""} WHERE id = ? AND user_id = ? AND status = 'confirmed'
        AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types t ON t.id = x.event_type_id WHERE ${TAKES("x")} AND x.id <> ? AND x.status IN ('confirmed', 'pending')
          AND x.start_utc - t.buffer_before * 60000 < ? AND x.end_utc + t.buffer_after * 60000 > ?)
-       AND (? = 0 OR (SELECT COUNT(*) FROM bookings WHERE event_type_id = ? AND user_id = ? AND id <> ? AND status IN ('confirmed', 'pending') AND start_utc >= ? AND start_utc < ?) < ?)
+       AND ${caps.sql}
        AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?) RETURNING *`,
-  ).bind(start, end, by === "guest" ? start : null, Date.now(), host.id, ...(to ? [had.location ? JSON.stringify(place) : null, had.location?.kind === "link" ? had.location.url : null] : []), id, user.id, busy, busy, id, end + e.buffer_after * 60_000, start - e.buffer_before * 60_000,
-    e.daily_cap, e.id, host.id, id, dayStart, dayEnd, e.daily_cap, to?.room?.max ?? null, host.id, monthStart(host.timezone), to?.room?.max ?? null).first<Booking>();
+  ).bind(start, end, by === "guest" ? start : null, Date.now(), by === "guest" ? 1 : 0, host.id, ...(to ? [had.location ? JSON.stringify(place) : null, had.location?.kind === "link" ? had.location.url : null] : []), id, user.id, busy, busy, id, end + e.buffer_after * 60_000, start - e.buffer_before * 60_000,
+    ...caps.binds, to?.room?.max ?? null, host.id, monthStart(host.timezone), to?.room?.max ?? null).first<Booking>();
   need(row, "That time was just taken");
   await guestRoom(db, cur.guest_email, 1);
   const moved = { id, status: "confirmed", start: new Date(start).toISOString(), end: new Date(end).toISOString() };

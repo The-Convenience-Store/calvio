@@ -1,4 +1,5 @@
 // Owners open all day on a server of their own, and requests to it.
+import { changed } from "./d1.fake.ts";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
@@ -16,7 +17,7 @@ export function setup(over: Record<string, unknown> = {}) {
     bind: (...a: unknown[]) => stmt(sql, a),
     first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
-    run: async () => ({ meta: { changes: (raw.prepare(sql).run as Function)(...args).changes } }),
+    run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
   });
   const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.run()); return out; } }, APP_NAME: "booking", LINK_KEY: "link-key", RESEND_API_KEY: "re_test", EMAIL_FROM: "Booking <hi@example.com>", ...over };
   const before = globalThis.fetch;

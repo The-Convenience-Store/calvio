@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyText, reloadForNewBuild } from "../../web/format.ts";
+import { copyText, reloadForNewBuild, sentLocation } from "../../web/format.ts";
+
+test("saving a team's in-person place keeps its area", () => {
+  assert.deepEqual(sentLocation({ kind: "in_person", address: "12 Sample Street", area: "Kolkata", url: "x" }), { kind: "in_person", address: "12 Sample Street", area: "Kolkata" });
+});
 
 test("copyText says when the browser refused the copy", async () => {
   const put = (writeText: (t: string) => Promise<void>) => Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText } }, configurable: true });

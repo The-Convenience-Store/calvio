@@ -1,3 +1,4 @@
+import { changed } from "../test/d1.fake.ts";
 import { test, beforeEach, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -17,7 +18,7 @@ function testDb() {
     bind: (...a: unknown[]) => stmt(sql, a),
     first: async () => (db.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (db.prepare(sql).all as Function)(...args) }),
-    run: async () => ({ success: true, meta: { changes: (db.prepare(sql).run as Function)(...args).changes } }),
+    run: async () => ({ success: true, meta: { changes: changed(db, sql, args) } }),
   });
   return { raw: db, prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.run()); return out; } };
 }

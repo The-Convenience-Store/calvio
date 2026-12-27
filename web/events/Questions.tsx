@@ -22,7 +22,7 @@ export type Draft = Omit<Question, "id" | "options" | "min" | "max"> & { id: str
 export const newId = () => "q_" + crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 export const lines = (text: string) => text.split("\n").map((o) => o.trim()).filter(Boolean);
 export const toDraft = ({ options, min, max, ...q }: Question): Draft => ({ ...q, id: q.id ?? newId(), optionsText: (options ?? []).join("\n"), minText: String(min ?? ""), maxText: String(max ?? "") });
-export const fromDraft = ({ optionsText, minText, maxText, ...q }: Draft): Question => ({ ...q, label: q.label.trim(), ...(q.kind === "choice" ? { options: lines(optionsText) } : {}),
+export const fromDraft = ({ optionsText, minText, maxText, ...q }: Draft): Question => ({ ...q, label: q.label.trim(), ...(q.kind === "choice" || q.kind === "many" ? { options: lines(optionsText) } : {}),
   ...(q.kind === "number" ? { min: minText === "" ? undefined : Number(minText), max: maxText === "" ? undefined : Number(maxText) } : {}) });
 
 /** Up to 10 questions to add, order and remove. For event types and forms. */
@@ -42,7 +42,7 @@ export function QuestionList({ qs, setQs, kinds }: { qs: Draft[]; setQs: (qs: Dr
                 <SelectContent>{kinds.map((k) => <SelectItem key={k} value={k}>{KINDS[k]}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            {q.kind === "choice" && (
+            {(q.kind === "choice" || q.kind === "many") && (
               <Field label="Choices" id={"opts-" + q.id} hint="One per line, at least two.">
                 <Textarea id={"opts-" + q.id} rows={3} value={q.optionsText} onChange={(e) => update(i, { optionsText: e.target.value })} />
               </Field>
