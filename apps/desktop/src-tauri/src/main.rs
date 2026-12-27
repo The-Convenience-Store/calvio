@@ -147,6 +147,9 @@ fn menus(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    // No keychain box for as long as the app runs: a new build is refused what an older one saved, and signs in again.
+    #[cfg(target_os = "macos")]
+    let _quiet = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())

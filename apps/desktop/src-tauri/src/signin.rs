@@ -92,14 +92,32 @@ fn keychain(app: &AppHandle, server: &str) -> Option<keyring::Entry> {
 }
 
 pub fn saved(app: &AppHandle, server: &str) -> Option<String> {
-    keychain(app, server)?.get_password().ok().filter(|t| token_ok(t))
+    #[cfg(target_os = "macos")]
+    let token = mac::read(None, &app.config().identifier, server);
+    #[cfg(not(target_os = "macos"))]
+    let token = keychain(app, server)?.get_password().ok();
+    token.filter(|t| token_ok(t))
+}
+
+fn remove(app: &AppHandle, server: &str) {
+    #[cfg(target_os = "macos")]
+    mac::delete(None, &app.config().identifier, server);
+    #[cfg(not(target_os = "macos"))]
+    if let Some(k) = keychain(app, server) {
+        let _ = k.delete_credential();
+    }
+}
+
+fn save(app: &AppHandle, server: &str, token: &str) -> Result<(), String> {
+    // On a Mac, saving over an entry reads it first, which fails on one an older build made.
+    #[cfg(target_os = "macos")]
+    remove(app, server);
+    keychain(app, server).ok_or("no keychain")?.set_password(token).map_err(|e| e.to_string())
 }
 
 /// Signing out removes the saved session too, and what the menu bar knew.
 pub fn forget(app: &AppHandle, server: &str) {
-    if let Some(k) = keychain(app, server) {
-        let _ = k.delete_credential();
-    }
+    remove(app, server);
     menu_bar::tell(app, Ask::SignedOut(server.to_string()));
 }
 
@@ -162,7 +180,7 @@ fn sign_in(app: &AppHandle, server: &str) -> Result<(), String> {
     let name = crate::name(app);
     let done = wait_for(&listener, Duration::from_mins(10), |line| {
         let code = code_from_request(line)?;
-        let done = redeem(server, &code, &verifier, |token| keychain(app, server).ok_or("no keychain")?.set_password(token).map_err(|e| e.to_string()));
+        let done = redeem(server, &code, &verifier, |token| save(app, server, token));
         let page = end_page(&name, &done);
         if let Err(Failed::Other(e)) = &done {
             eprintln!("desktop sign-in code didn't work: {e}");
@@ -287,9 +305,68 @@ document.documentElement.append(f); f.submit(); }})()"#
     )
 }
 
+/// The Mac ties an entry to the build that saved it. These never ask the person: main switches the questions off.
+#[cfg(target_os = "macos")]
+mod mac {
+    use security_framework::item::{ItemClass, ItemSearchOptions};
+    use security_framework::os::macos::keychain::SecKeychain;
+    use security_framework::os::macos::passwords::find_generic_password;
+
+    /// The saved session, or None when there is none or this build may not read it. Nothing is deleted here: a keychain
+    /// that is only locked is refused too, and saving and signing out delete first anyway.
+    /// `keychain` is None for the person's own; tests name their own file.
+    pub fn read(keychain: Option<&SecKeychain>, service: &str, account: &str) -> Option<String> {
+        let (secret, _) = find_generic_password(keychain.map(std::slice::from_ref), service, account).ok()?;
+        String::from_utf8(secret.to_owned()).ok()
+    }
+
+    /// Deletes without reading.
+    pub fn delete(keychain: Option<&SecKeychain>, service: &str, account: &str) {
+        let mut entry = ItemSearchOptions::new();
+        entry.class(ItemClass::generic_password()).service(service).account(account);
+        if let Some(k) = keychain {
+            entry.keychains(std::slice::from_ref(k));
+        }
+        let _ = entry.delete();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An entry made by another program stands in for one an older build saved. It lives in a keychain file of its own,
+    /// made with a home of its own, so the person's keychains and their list are never touched.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_entry_this_build_may_not_read_is_replaced_without_a_question() {
+        use security_framework::os::macos::{keychain::SecKeychain, passwords::find_generic_password};
+        let _quiet = SecKeychain::disable_user_interaction().expect("questions off, or this test could open a box");
+        let home = std::env::temp_dir().join(format!("calvio-keychain-test-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("Library/Preferences")).unwrap();
+        let file = home.join("made-up.keychain");
+        let path = file.to_str().unwrap();
+        let security = |args: &[&str]| {
+            let done = std::process::Command::new("/usr/bin/security").args(args).env("HOME", &home).env("CFFIXED_USER_HOME", &home).status();
+            assert!(done.is_ok_and(|s| s.success()), "security {args:?}");
+        };
+        security(&["create-keychain", "-p", "made-up", path]);
+        security(&["add-generic-password", "-s", "made-up-service", "-a", "made-up-account", "-w", "old-made-up", path]);
+
+        let keychain = SecKeychain::open(&file).unwrap();
+        let found = || find_generic_password(Some(std::slice::from_ref(&keychain)), "made-up-service", "made-up-account");
+        let refused = || found().is_err_and(|e| e.code() != -25300); // -25300 is "no such entry"
+        assert!(refused(), "refused, not missing");
+        assert_eq!(super::mac::read(Some(&keychain), "made-up-service", "made-up-account"), None);
+        assert!(refused(), "reading leaves it there");
+        super::mac::delete(Some(&keychain), "made-up-service", "made-up-account");
+        assert!(found().is_err_and(|e| e.code() == -25300), "gone");
+        keychain.set_generic_password("made-up-service", "made-up-account", b"new-made-up").unwrap();
+        assert_eq!(super::mac::read(Some(&keychain), "made-up-service", "made-up-account").as_deref(), Some("new-made-up"));
+        super::mac::delete(Some(&keychain), "made-up-service", "made-up-account");
+        assert!(found().is_err_and(|e| e.code() == -25300));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn spots_the_servers_hand_off_to_the_account_service() {
