@@ -8,6 +8,7 @@
 #![allow(clippy::many_single_char_names, clippy::similar_names)]
 
 pub mod ics;
+pub mod series;
 mod wasm;
 
 pub const DAY: i64 = 86_400_000;
