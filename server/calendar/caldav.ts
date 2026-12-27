@@ -1,7 +1,7 @@
 // CalDAV calendars: iCloud, Fastmail, Nextcloud and any other server that speaks CalDAV.
 // The owner gives the server's address, their username and an app password, which is stored encrypted with TOKEN_KEY.
 import { hosted } from "../auth/auth.ts";
-import type { Booking, Env, EventType, Room, User } from "../bookings/booking.ts";
+import type { Booking, Env, EventType, Room, User, Shared } from "../bookings/booking.ts";
 import { overLimit, UserError } from "../bookings/booking.ts";
 import { needBusy, pick, RECONNECT, Refused, remove, rows, save, type Account } from "./connections.ts";
 import { publicUrl } from "../mail/address.ts";
@@ -253,6 +253,24 @@ export function movedEvent(text: string, startMs: number, endMs: number) {
   return text.slice(0, a) + ev.map(fold).join("\r\n") + text.slice(z);
 }
 
+/** The stored event file with the title, notes and place everyone on it may read. Only the VEVENT's own lines change: an alarm inside it has a description of its own. */
+export function sharedEvent(text: string, shared: Shared) {
+  const a = text.search(/^BEGIN:VEVENT/m), z = text.slice(a).search(/^END:VEVENT/m) + a;
+  if (a < 0 || z < a) throw new Error("CalDAV event has no VEVENT");
+  // X-ALT-DESC and Apple's map entry are copies a calendar app keeps of the notes and the place.
+  const ours = shared.where === undefined ? /^(SUMMARY|DESCRIPTION|X-ALT-DESC)[;:]/i : /^(SUMMARY|DESCRIPTION|X-ALT-DESC|LOCATION|X-APPLE-STRUCTURED-LOCATION)[;:]/i;
+  let inside = 0;
+  const [begin, ...kept] = text.slice(a, z).replace(/\r?\n[ \t]/g, "").split(/\r?\n/).filter((l) => {
+    if (/^BEGIN:/i.test(l)) inside++;
+    else if (/^END:/i.test(l)) inside--;
+    else return inside > 1 || !ours.test(l);
+    return true;
+  });
+  const fresh = [`SUMMARY:${icsText(shared.title)}`, ...(shared.notes ? [`DESCRIPTION:${icsText(shared.notes)}`] : []), ...(shared.where ? [`LOCATION:${icsText(shared.where)}`] : [])];
+  // The slice ends in a line break, so the last line kept is empty.
+  return text.slice(0, a) + [begin!, ...fresh, ...kept].map(fold).join("\r\n") + text.slice(z);
+}
+
 /** The event's address, only if it's on the server now connected. After reconnecting elsewhere, the old server mustn't get the new login. */
 const ownUrl = (r: CaldavRow, ref: string) => {
   const url = ref.slice(PREFIX.length);
@@ -266,7 +284,7 @@ async function must(res: Response, what: string) {
 
 const fileUrl = (b: Booking, calendar: string) => new URL(encodeURIComponent(`${b.id}@booking`) + ".ics", calendar.endsWith("/") ? calendar : calendar + "/").toString();
 
-/** What calendar.ts asks of one CalDAV account. Its events carry no guest list, so there's no setGuests. */
+/** What calendar.ts asks of one CalDAV account. Its events carry no guest list. */
 export const caldavAccount = (env: Env, r: CaldavRow): Account => ({
   busy: (user, fromMs, toMs) => busyTimes(env, user, r, fromMs, toMs),
   async createEvent(user, et, b, calendar) {
@@ -289,6 +307,21 @@ export const caldavAccount = (env: Env, r: CaldavRow): Account => ({
     const moved = movedEvent(await got.text(), startMs, endMs);
     const etag = got.headers.get("etag");
     await must(await dav(env, auth, "PUT", url, moved, etag ? { "if-match": etag } : {}), "move event");
+  },
+  // No guest list is written: a server could send mail for one. A shared entry's words are all that changes.
+  async setGuests(_user, ref, _guests, _quiet, _hide, shared) {
+    const url = shared && ownUrl(r, ref);
+    if (!url) return;
+    const auth = await authOf(env, r);
+    for (let again = true; ; again = false) {
+      const got = await dav(env, auth, "GET", url);
+      if (got.status === 404) return;
+      if (!got.ok) throw new Error(`CalDAV read event answered ${got.status}`);
+      const text = sharedEvent(await got.text(), shared), etag = got.headers.get("etag");
+      const put = await dav(env, auth, "PUT", url, text, etag ? { "if-match": etag } : {});
+      // Changed between the read and the write: read it once more.
+      if (put.status !== 412 || !again) return void await must(put, "update event");
+    }
   },
   async forgetEvent(b, calendar) {
     await must(await dav(env, await authOf(env, r), "DELETE", fileUrl(b, calendar)), "remove event");

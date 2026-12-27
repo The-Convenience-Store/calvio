@@ -10,11 +10,12 @@ const flat = (file: string) => file.replace(/\r\n[ \t]/g, "");
 /** An owner on an Apple-style calendar, an event for one guest that Gustavo books, then room for more. */
 async function shared(location?: object) {
   const w = setup({ TOKEN_KEY: "11".repeat(32) });
-  const files = new Map<string, string>(), puts: { match: string | null }[] = [], before = globalThis.fetch;
+  const files = new Map<string, string>(), puts: { match: string | null }[] = [], stale = { times: 0 }, before = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.origin !== D) return before(input, init);
     const method = init?.method ?? "GET";
+    if (method === "PUT" && stale.times) { stale.times--; return new Response("", { status: 412 }); }
     if (method === "PUT") { puts.push({ match: new Headers(init!.headers).get("if-match") }); files.set(url.pathname, String(init!.body)); return new Response(null, { status: 201 }); }
     if (method === "GET") return files.has(url.pathname) ? new Response(files.get(url.pathname), { headers: { etag: '"v1"' } }) : new Response("", { status: 404 });
     if (method === "DELETE") { files.delete(url.pathname); return new Response(null, { status: 204 }); }
@@ -37,7 +38,7 @@ async function shared(location?: object) {
   // What a calendar app adds: its own alarm, with a description that isn't ours.
   files.set(path, files.get(path)!.replace("END:VEVENT", "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminder\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nEND:VEVENT"));
   await w.call(u, "update_event_type", { id: et.id, seats: 3 });
-  return { ...w, u, book, file, puts };
+  return { ...w, u, book, file, puts, stale };
 }
 const clean = (file: string) => {
   assert.doesNotMatch(file, /Gustavo|private reason|555 0100|^ATTENDEE/im);
@@ -61,3 +62,10 @@ for (const [what, location] of [["video call", undefined], ["phone call the owne
     clean(w.file());
   });
 }
+
+test("apple: an entry changed between the read and the write is read once more", async () => {
+  const w = await shared();
+  w.stale.times = 1;
+  await w.book("Dana");
+  clean(w.file());
+});
