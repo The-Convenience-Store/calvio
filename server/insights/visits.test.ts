@@ -26,8 +26,10 @@ async function host(more: Record<string, unknown> = {}, env: Record<string, unkn
   const picked = (more: object = {}, ip?: string) => visit({ step: "picked", ...more }, ip);
   const times = async () => ((await (await send(`/api/slots?handle=ava&slug=coach&from=${new Date(Date.now() + DAY).toISOString()}&days=20`)).json()) as { slots: number[] }).slots;
   const seen = async () => (await run("get_insights")).visits;
+  /** Rows written so far, as SQLite counts them. */
+  const changes = () => (s.raw.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
   const rows = () => s.raw.prepare("SELECT kind, source, visits, no_time, picked, booked FROM visits ORDER BY kind, source").all().map((r) => ({ ...r })) as any[];
-  return { ...s, ava, run, send, post, visit, picked, times, seen, rows };
+  return { ...s, ava, run, send, post, visit, picked, times, seen, rows, changes };
 }
 
 test("a visit, a picked time and a booking are counted by where the guest came from", async () => {
@@ -117,6 +119,23 @@ test("a deleted type with visits and no bookings isn't listed", async () => {
   assert.deepEqual((await s.run("get_insights")).event_types, []);
 });
 
+test("a long site name keeps its end, where the real domain is", async () => {
+  const s = await host();
+  await s.visit({ site: "accounts.google.com.sign-in.check.attacker.example" });
+  assert.equal(s.rows()[0].source, "ounts.google.com.sign-in.check.attacker.example".slice(-40));
+});
+
+test("reloads at the same moment write once", async () => {
+  const s = await host(), real = s.env.DB.prepare;
+  // Every read answers late, so all twenty have looked before any of them writes.
+  const late = (st: any): any => ({ ...st, bind: (...a: unknown[]) => late(st.bind(...a)), first: async () => { await new Promise((r) => setTimeout(r, 5)); return st.first(); } });
+  s.env.DB.prepare = (sql: string) => late(real(sql));
+  await s.times(); // the day's salt is made before counting starts
+  const before = s.changes();
+  await Promise.all(Array.from({ length: 20 }, () => s.visit()));
+  assert.equal(s.changes() - before, 2, "one reload row and one total");
+});
+
 test("only JSON is taken", async () => {
   const s = await host();
   const form = await s.send("/api/visit", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ handle: "ava", slug: "coach" }) });
@@ -128,10 +147,9 @@ test("a quick reload writes nothing, and picks are once a day, so never more tha
   const s = await host();
   await s.visit();
   await s.picked();
-  const real = s.env.DB.prepare, writes: string[] = [];
-  s.env.DB.prepare = (sql: string) => (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql) && writes.push(sql), real(sql));
+  const before = s.changes();
   for (let n = 0; n < 40; n++) { await s.visit(); await s.picked(); }
-  assert.deepEqual(writes, []);
+  assert.equal(s.changes(), before);
   // An hour on, the visit counts again and the pick doesn't.
   const later = Date.now() + 3_600_000;
   t.mock.method(Date, "now", () => later);

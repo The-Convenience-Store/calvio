@@ -1,6 +1,6 @@
 // Visits to booking pages, for their owner: daily totals by source. No cookie, and nothing kept on the guest's device.
 import { getOwner } from "../auth/auth.ts";
-import { isoDay, overLimit, type Env } from "../bookings/booking.ts";
+import { isoDay, type Env } from "../bookings/booking.ts";
 import { localDay } from "../slots/slots.ts";
 
 const DAY = 86_400_000, SOON = 7 * DAY, KEEP_DAYS = 100, TAG_FROM = 5, SOURCES_A_DAY = 10;
@@ -20,7 +20,7 @@ function sourceOf(seen: Seen, here: string): [string, string] {
   const tag = typeof seen.tag === "string" && !seen.tag.includes("@") ? seen.tag.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").slice(0, 40) : "";
   if (tag) return ["tag", tag];
   const site = typeof seen.site === "string" ? seen.site.toLowerCase() : "";
-  return HOST.test(site) && site !== here ? ["site", site.slice(0, 40)] : ["direct", ""];
+  return HOST.test(site) && site !== here ? ["site", site.slice(-40)] : ["direct", ""];
 }
 
 export const aDay = (env: Env) => env.VISITS_A_DAY === "off" ? Infinity : /^\d+$/.test(env.VISITS_A_DAY ?? "") ? Number(env.VISITS_A_DAY) : A_DAY;
@@ -60,11 +60,13 @@ async function own(env: Env, req: Request, link: Link) {
 export async function countStep(env: Env, req: Request, ip: string, link: Link, body: Seen & { step?: unknown; first?: unknown }) {
   const step = body.step === "picked" ? "picked" : "visit", db = env.DB;
   if (await stopped(env, link) || await own(env, req, link)) return;
-  const key = (of: string) => `seen:${of}:${link.id}:${ip}`, row = (of: string) => db.prepare("SELECT at FROM rate_limits WHERE key = ?").bind(key(of)).first<{ at: number }>();
-  if (step === "picked" && !await row("visit")) return;
+  const key = (of: string) => `seen:${of}:${link.id}:${ip}`;
+  if (step === "picked" && !await db.prepare("SELECT 1 FROM rate_limits WHERE key = ?").bind(key("visit")).first()) return;
   // Read before writing, so a reload writes nothing.
+  // One statement, which writes nothing for a reload, however many arrive at once.
   const minutes = step === "picked" ? 1440 : 30, minute = Math.floor(Date.now() / 60_000);
-  if ((await row(step))?.at === minute - (minute % minutes) || await overLimit(db, key(step), 1, minutes)) return;
+  if (!await db.prepare("INSERT INTO rate_limits (key, n, at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET at = excluded.at WHERE at <> excluded.at RETURNING n")
+    .bind(key(step), minute - (minute % minutes)).first()) return;
   // A first time that isn't ahead of now says nothing either way.
   const now = Date.now(), first = body.first, noTime = link.minNotice < NEVER_SOON && (first === "none" || typeof first === "number" && first > now + SOON);
   await add(db, link, sourceOf(body, new URL(req.url).hostname), step === "picked" ? { picked: 1 } : { visits: 1, noTime: noTime ? 1 : 0 });
