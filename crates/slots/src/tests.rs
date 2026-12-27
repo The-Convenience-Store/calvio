@@ -71,6 +71,18 @@ fn a_day_off_override_clears_the_day() {
 }
 
 #[test]
+fn the_day_week_and_month_of_a_start() {
+    // Monday 14 December and Sunday 20 December are one week, and December ends in the next year.
+    let shift = |d: i64| MON + d * DAY - 19_800_000;
+    let december = [(shift(-13), shift(18))];
+    assert_eq!(periods(&IST, at(6, 0)), [(shift(0), shift(1)), (shift(0), shift(7)), december[0]]);
+    assert_eq!(periods(&IST, at(6, 0) + 6 * DAY), [(shift(6), shift(7)), (shift(0), shift(7)), december[0]]);
+    // 14 March is 23 hours long in New York, and it ends its week.
+    let (midnight, next) = (SPRING - 2 * H, SPRING + 21 * H);
+    assert_eq!(periods(&NewYork, SPRING), [(midnight, next), (midnight - 6 * DAY, next), (midnight - 13 * DAY, next + 17 * DAY)]);
+}
+
+#[test]
 fn notice_and_days_ahead() {
     let l = Limits { min_notice: 60, max_days_ahead: 1, ..Limits::default() };
     assert_eq!(limit_broken(&Fixed(0), MON + 30 * MIN, MON, &l), Some(Broken::Notice));

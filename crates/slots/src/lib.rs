@@ -32,6 +32,18 @@ pub fn local_day(z: &impl Zone, ms: i64) -> i64 {
     wall - wall.rem_euclid(DAY)
 }
 
+/// The day, the week from Monday and the calendar month of the zone that `start` falls in, each as (from, to), end exclusive.
+pub fn periods(z: &impl Zone, start: i64) -> [(i64, i64); 3] {
+    let day = local_day(z, start);
+    let n = day.div_euclid(DAY);
+    // Day 0 was a Thursday.
+    let monday = day - (n + 3).rem_euclid(7) * DAY;
+    let (y, m, _) = ics::civil_from_days(n);
+    let (next_y, next_m) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+    let month = |y, m| ics::days_from_civil(y, m, 1) * DAY;
+    [(day, day + DAY), (monday, monday + 7 * DAY), (month(y, m), month(next_y, next_m))].map(|(from, to)| (zoned_to_utc(z, from), zoned_to_utc(z, to)))
+}
+
 /// Minutes, except `max_days_ahead` (days); 0 means no limit for it.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Limits {

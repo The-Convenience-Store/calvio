@@ -1,5 +1,5 @@
 // Limits on how many sessions of an event type fit in a day, a week (from Monday) and a calendar month of the owner's timezone.
-import { localDay, zonedToUtc } from "../slots/slots.ts";
+import { localDay, periodsOf } from "../slots/slots.ts";
 
 const DAY = 86_400_000;
 export type Caps = { id: string; daily_cap: number; week_cap: number; month_cap: number; seats?: number };
@@ -7,12 +7,11 @@ const HELD = "('confirmed', 'pending')";
 
 /** The day, week and month a start falls in, each with its limit and what to say when it's full. */
 export function periods(et: Caps, start: number, tz: string) {
-  const day = localDay(start, tz), date = new Date(day), monday = day - ((date.getUTCDay() + 6) % 7) * DAY;
-  const month = (n: number) => zonedToUtc(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + n, 1), tz);
+  const [day, week, month] = periodsOf(start, tz) as [[number, number], [number, number], [number, number]];
   return [
-    { cap: et.daily_cap, from: zonedToUtc(day, tz), to: zonedToUtc(day + DAY, tz), full: "That day is fully booked for this event. Pick another day." },
-    { cap: et.week_cap, from: zonedToUtc(monday, tz), to: zonedToUtc(monday + 7 * DAY, tz), full: "That week is fully booked for this event. Pick another week." },
-    { cap: et.month_cap, from: month(0), to: month(1), full: "That month is fully booked for this event. Pick another month." },
+    { cap: et.daily_cap, from: day[0], to: day[1], full: "That day is fully booked for this event. Pick another day." },
+    { cap: et.week_cap, from: week[0], to: week[1], full: "That week is fully booked for this event. Pick another week." },
+    { cap: et.month_cap, from: month[0], to: month[1], full: "That month is fully booked for this event. Pick another month." },
   ];
 }
 

@@ -64,6 +64,7 @@ const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) 
   held_events(): number;
   local_day_of(ms: number): number;
   utc_of_wall(wall: number): number;
+  periods_of(ms: number): number;
   broken_limit(start: number, now: number, minNotice: number, maxDaysAhead: number): number;
 };
 const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
@@ -84,6 +85,11 @@ function call(numbers: number[], run: () => number, what: string): [number, numb
     const why = n <= -10 ? UNREAD[-n - 10] : REFUSED[-n];
     throw new Error(`${what}: ${why ?? "code " + n}`);
   }
+  return pairs(n);
+}
+
+/** The n pairs the engine left in its buffer. */
+function pairs(n: number): [number, number][] {
   const out = new Float64Array(wasm.memory.buffer, wasm.buffer(n * 2), n * 2);
   return Array.from({ length: n }, (_, i) => [out[2 * i], out[2 * i + 1]]);
 }
@@ -93,6 +99,9 @@ export const zonedToUtc = (wallAsUtc: number, tz: string): number => inZone(tz, 
 
 /** The calendar date (as Date.UTC midnight) that instant `ms` falls on in `tz`. */
 export const localDay = (ms: number, tz: string): number => inZone(tz, () => wasm.local_day_of(ms));
+
+/** The day, the week from Monday and the month `ms` falls in, in `tz`, each as [from, to). */
+export const periodsOf = (ms: number, tz: string): [number, number][] => inZone(tz, () => pairs(wasm.periods_of(ms)));
 
 /** Per event type limits. Minutes, except maxDaysAhead (days, 0 = no limit). */
 export type Limits = { bufferBefore: number; bufferAfter: number; minNotice: number; maxDaysAhead: number };

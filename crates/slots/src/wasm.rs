@@ -234,6 +234,13 @@ pub extern "C" fn utc_of_wall(wall: f64) -> f64 {
     zoned_to_utc(&Host, wall as i64) as f64
 }
 
+/// Writes back the (from, to) of the day, week and month `ms` falls in, and returns 3.
+#[allow(clippy::cast_possible_truncation)]
+#[unsafe(no_mangle)]
+pub extern "C" fn periods_of(ms: f64) -> i32 {
+    BUF.with_borrow_mut(|b| answer(b, crate::periods(&Host, ms as i64).into_iter()))
+}
+
 /// 0 when no limit is broken, else 1 notice, 2 too far ahead.
 #[allow(clippy::cast_possible_truncation)]
 #[unsafe(no_mangle)]
