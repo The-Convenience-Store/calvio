@@ -1,6 +1,7 @@
 import { picked } from "./events/lengths.ts";
 import { addedTo, colleaguesOn, withAdding } from "./bookings/colleagues.ts";
 import { changesClosed, closedWords, movesUsed, movesWords } from "./bookings/cutoff.ts";
+import { countBooked, countStep, pruneVisits } from "./insights/visits.ts";
 import * as B from "./bookings/booking.ts";
 import { calendarRoom, guestRoom, liveEventTypes, needLive, needRoom } from "./plan/plan.ts";
 import * as A from "./auth/auth.ts";
@@ -154,6 +155,9 @@ const guestPage = (page: string, url: URL, turnstile = false, status = 200) =>
   url.searchParams.get("embed") === "1" ? new Response(embedPage(page), { status, headers: withTurnstile(EMBED_HEADERS, turnstile) }) : html(page, status, withTurnstile(HTML_HEADERS, turnstile));
 
 /** The team in a booking page's handle, such as team/studio-one, or null for a person's. */
+/** Work the answer doesn't wait for. A failure is logged and changes nothing else. */
+const later = (env: B.Env, work: () => Promise<unknown>) => { const done = work().catch((e) => console.error("visit count failed", e)); env.waitUntil?.(done); };
+const linkOf = (user: B.User, et: { id: string; min_notice: number }) => ({ id: et.id, minNotice: et.min_notice, ownerId: user.id, tz: user.timezone });
 const teamHandle = (h: unknown) => typeof h === "string" && h.startsWith("team/") ? h.slice(5) : null;
 /** Every host's accounts were checked when the team's event type was saved. */
 const ALL_READY = { meet: true, teams: true };
@@ -188,7 +192,7 @@ export async function capBody(req: Request, max: number): Promise<Request | null
 }
 
 /** What a guest can reach on an owner's own web address. Everything else, sign-in, the dashboard and MCP included, isn't there. A new guest route is added here and scoped in onOwnAddress. */
-const OWN_PATHS = /^\/(manage|once|waitlist|photos)\/|^\/api\/(slots|series|book|waitlist|form|manage)(\/|$)|^\/(privacy|terms|embed\.js)$|^\/app\/(fonts\/|(favicon|calendar)\.svg$)/;
+const OWN_PATHS = /^\/(manage|once|waitlist|photos)\/|^\/api\/(slots|visit|series|book|waitlist|form|manage)(\/|$)|^\/(privacy|terms|embed\.js)$|^\/app\/(fonts\/|(favicon|calendar)\.svg$)/;
 /** Plain words in the visitor's language, with nothing of the app or of any owner. */
 const nothingHere = (req: Request, env: B.Env) => new Response(inLang(voiceFor(req, env), () => say("Page not found")), { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 
@@ -626,6 +630,19 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     return Response.json({ dates: await planRun(env, user, et, { start: Number(q.get("start")), every: Number(q.get("every")), count: Number(q.get("count")) }, rules) });
   }
 
+  // The booking page says it was seen, or that a time was picked. It's counted after the answer has gone, so it never slows or breaks a page.
+  if (path === "/api/visit" && req.method === "POST") {
+    // JSON only, so another site can't have its own visitors send this.
+    if (!req.headers.get("content-type")?.startsWith("application/json")) return err(415, "Send JSON");
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (body && typeof body === "object") later(env, async () => {
+      const slug = String(body.slug ?? ""), team = teamHandle(body.handle) ? await E.findTeamEvent(env, teamHandle(body.handle)!, slug) : null;
+      const { user, et } = team ? { user: team.team.owner, et: team.et } : await B.findPublic(env.DB, String(body.handle ?? ""), slug);
+      await countStep(env, req, ip, linkOf(user, et), body);
+    });
+    return new Response(null, { status: 204 });
+  }
+
   if (path === "/api/book" && req.method === "POST") {
     if (await B.overLimit(env.DB, "book:" + ip, 10)) return err(429, "Too many requests. Wait a minute and try again.");
     const body = (await req.json().catch(() => null)) as any;
@@ -651,6 +668,7 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
       // Each meeting counts, once they're booked: a time taken meanwhile costs one try, not the whole run.
       await B.overLimit(env.DB, `day:${user.id}:${ip}`, Infinity, 1440, run.bookings.length - 1);
       await Promise.all([X.keepYes(env, user, et, run.bookings.map((b) => b.id), body, lang), ...run.bookings.map((b) => B.keepUtm(env, b.id, body.utm))]);
+      if (body.seen) later(env, () => countBooked(env, req, linkOf(user, et), body.seen));
       const list = await finishRun(env, run.id), invited = emailOn(env) || list.some(calendarInvites), b = list.find((x) => x.id === first.id);
       return Response.json({ id: first.id, ...(body.guests?.length ? { guests: await addedTo(env.DB, first.id) } : {}), starts: run.bookings.map((x) => x.start), start: first.start, end: first.end, invited, ...afterBooked(et, first.start, invited),
         // Each meeting has its own link unless they all happen at the same one.
@@ -667,6 +685,7 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
         return { user, et: one, b: await B.book(env.DB, ownerCalendar(env), user, one, body, linkKey(env), true, room, from) };
       });
     await Promise.all([X.keepYes(env, user, et, [b.id], body, lang), B.keepUtm(env, b.id, body.utm)]);
+    if (body.seen && !body.once) later(env, () => countBooked(env, req, linkOf(team ? team.team.owner : user, et), body.seen));
     await notify(env, b.status === "pending" ? "requested" : "booked", b.id, { origin: env.origin });
     const invited = emailOn(env) || calendarInvites(b);
     return Response.json({ id: b.id, ...(body.guests?.length ? { guests: await addedTo(env.DB, b.id) } : {}), pending: b.status === "pending", start: b.start_utc, end: b.end_utc, invited, ...(team ? { host: theirs(user, () => B.nameList([user, ...(got!.mates)].map((u) => u.name))) } : {}),
@@ -907,7 +926,7 @@ export default {
         ["email", drain(() => flush(env, undefined, 50, offerStands))],
         ["webhooks", drain(() => flushHooks(env, 50))],
       ]);
-      await each([["visitor addresses", () => B.forgetAddresses(env.DB)]]);
+      await each([["visitor addresses", () => B.forgetAddresses(env.DB)], ["old visits", () => pruneVisits(env.DB)]]);
       // First, so a run that stops early in the work below has already sent what was waiting.
       await send();
       await each([

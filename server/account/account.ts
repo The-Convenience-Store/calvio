@@ -20,6 +20,7 @@ import { dropRules, ownedWithOthers } from "../teams/teams.ts";
 
 import { takeBack } from "../teams/managed.ts";
 import { forgetInLogs } from "../teams/log-names.ts";
+import { visitExport } from "../insights/visits.ts";
 export const HOLD_DAYS = 30;
 
 const all = async (env: Env, sql: string, id: string) => (await env.DB.prepare(sql).bind(id).all()).results;
@@ -38,6 +39,7 @@ export async function exportData(env: Env, owner: User) {
       status, cancelled_by, cancel_reason, created_at, confirmed_for, no_show_at, poll_id, series_id, series_no, change_hours, moves_left, utm, ${EMAIL_DELIVERY} FROM bookings b WHERE user_id = ? ORDER BY start_utc`, owner.id), "answers", "location", "utm"),
     repeating_bookings: await all(env, "SELECT id, event_type_id, every_weeks, count, created_at FROM booking_series WHERE user_id = ? ORDER BY created_at", owner.id),
     waitlist: await listWaitlist(env, owner),
+    visits: await visitExport(env.DB, owner.id),
     meeting_notes: await allNotes(env, owner),
     polls: await allPolls(env, owner),
     ...(await allForms(env, owner)),
@@ -132,6 +134,7 @@ export async function deleteAccount(env: Env, owner: User) {
     // A team event type someone else has bookings for goes to that person, closed, as their bookings stay theirs. It stays the team's, whose rule on guests' details still holds.
     env.DB.prepare(`UPDATE event_types SET user_id = (SELECT b.user_id FROM bookings b WHERE b.event_type_id = event_types.id AND b.user_id <> ?1 LIMIT 1), mode = NULL, active = 0, slug = id || '~' || team_id
       WHERE user_id = ?1 AND team_id IS NOT NULL AND EXISTS (SELECT 1 FROM bookings b WHERE b.event_type_id = event_types.id AND b.user_id <> ?1)`).bind(owner.id),
+    env.DB.prepare("DELETE FROM visits WHERE event_type_id IN (SELECT id FROM event_types WHERE user_id = ?)").bind(owner.id),
     ...["blocked_guests", "team_members", "event_type_hosts", "booking_hosts", "waitlist_entries", "custom_domains", "text_messages", "text_consents", "sms_stops", "sms_connections", "outlook_connections", "caldav_connections", "webhook_deliveries", "webhooks", "workflows", "once_links", "sessions", "mcp_tokens", "desktop_codes", "auth_states", "passkeys", "passwords", "identities", "old_handles", "date_overrides", "availability", "meeting_notes", "form_responses", "forms", "bookings", "booking_series", "polls", "event_types", "guest_erasures"]
       .map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(owner.id)),
     // A yes to product updates becomes a withdrawal, so the next install report tells the receiver to delete the email.

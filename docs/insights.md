@@ -1,6 +1,6 @@
 # Insights
 
-See how your bookings are going, under **Insights** in the dashboard. It's counted from the bookings you already have. Nothing new is collected, and nothing is sent anywhere.
+See how your bookings are going, under **Insights** in the dashboard. Bookings are counted from the bookings you already have. Visits to your booking pages are kept as daily totals, without cookies. Calvio sends them nowhere unless you connect an assistant and ask it.
 
 Choose the last 30 days, this month, the last 90 days or your own dates, up to 366 days. You can look at one event type on its own.
 
@@ -13,6 +13,6 @@ Choose the last 30 days, this month, the last 90 days or your own dates, up to 3
 | Popular times | When confirmed meetings start, by weekday and hour in your timezone. |
 | Event types | Bookings, cancelled and no-shows for each event type. Ones nobody booked show 0, and deleted ones stay while they have bookings in those dates. |
 
-Everything is counted by the day the meeting takes place, not the day it was booked. Dates can be in the future. Requests still waiting for you aren't counted.
+Bookings are counted by the day the meeting takes place, not the day it was booked, and visits by the day of the visit. Dates can be in the future. Requests still waiting for you aren't counted.
 
 Your AI reads the same numbers with `get_insights`. Ask it "which event type do people cancel most?" The answer never holds a guest's name, email or answers.

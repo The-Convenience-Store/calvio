@@ -166,7 +166,7 @@ test("fast month clicks show only the newest month's times", async () => {
   });
   const document = { getElementById: (id: string) => els.get(id) ?? els.set(id, node()).get(id), createElement: node, querySelector: node, querySelectorAll: () => [] };
   const pending: { from: Date; done: (slots: number[]) => void }[] = [];
-  const fetch = (url: string) => new Promise((done) => pending.push({
+  const fetch = (url: string) => url === "/api/visit" ? Promise.resolve({ ok: true }) : new Promise((done) => pending.push({
     from: new Date(new URL(url, "http://x").searchParams.get("from")!),
     done: (slots) => done({ ok: true, json: async () => ({ slots }) }),
   }));
@@ -224,7 +224,8 @@ function runBookingPage(type: Record<string, unknown> = et as unknown as Record<
     constructor(...a: unknown[]) { if (a.length) super(...(a as [number])); else super(2027, 0, 1, 9); }
   }
   const pending: { url: URL; body: any; done: (body: Record<string, unknown>, ok?: boolean) => void }[] = [];
-  const fetch = (url: string, init?: { body?: string }) => new Promise((resolve) => pending.push({
+  const sent: any[] = [];
+  const fetch = (url: string, init?: { body?: string }) => url === "/api/visit" ? Promise.resolve({ ok: sent.push(JSON.parse(init!.body!)) }) : new Promise((resolve) => pending.push({
     url: new URL(url, "http://x"),
     body: init?.body ? JSON.parse(init.body) : null,
     done: (body, ok = true) => resolve({ ok, status: 200, json: async () => body }),
@@ -241,8 +242,34 @@ function runBookingPage(type: Record<string, unknown> = et as unknown as Record<
     r.onchange!();
   };
   const tick = () => new Promise((r) => setTimeout(r, 0));
-  return { $, pending, tick, places, pickPlace };
+  return { $, pending, tick, places, pickPlace, sent };
 }
+
+test("the page reports one visit, with the first free time, and one picked time", async () => {
+  const { $, pending, tick, sent } = runBookingPage(), at = new Date(2027, 0, 19, 10).getTime();
+  assert.equal(sent.length, 0, "nothing before the first free day is known");
+  pending[0].done({ slots: [at, at + 3_600_000] });
+  await tick();
+  assert.deepEqual(sent.map((v) => [v.step, v.first, v.handle, v.slug]), [["visit", at, user.handle, et.slug]]);
+  $("times").querySelectorAll(".slot")[0].onclick!();
+  $("back").onclick!();
+  $("times").querySelectorAll(".slot")[1].onclick!();
+  $("next").onclick!();
+  pending[1].done({ slots: [] });
+  await tick();
+  assert.deepEqual(sent.map((v) => v.step), ["visit", "picked"]);
+});
+
+test("the visit says none when no month has a time, and nothing once the guest turned the month", async () => {
+  const none = runBookingPage();
+  for (let n = 0; n < 3; n++) { none.pending[n].done({ slots: [] }); await none.tick(); }
+  assert.deepEqual(none.sent.map((v) => v.first), ["none"]);
+  const turned = runBookingPage();
+  turned.$("next").onclick!();
+  turned.pending[1].done({ slots: [new Date(2027, 1, 3, 10).getTime()] });
+  await turned.tick();
+  assert.deepEqual(turned.sent.map((v) => [v.step, "first" in v]), [["visit", false]]);
+});
 
 test("a full week shows one muted line under the calendar, dated by its Monday", async () => {
   const { $, pending, tick } = runBookingPage();
@@ -422,7 +449,7 @@ test("Change time goes back to the day the guest chose, without reloading", asyn
   }
   const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
   let loads = 0;
-  const fetch = async () => { loads++; return { ok: true, json: async () => ({ slots: [at(3, 10), at(29, 10), at(29, 11)] }) }; };
+  const fetch = async (url: string) => { if (url !== "/api/visit") loads++; return { ok: true, json: async () => ({ slots: [at(3, 10), at(29, 10), at(29, 11)] }) }; };
   const js = scripts(bookingPage(user, et))[0];
   new Function("document", "fetch", "matchMedia", "Date", "ResizeObserver", "location", js)(document, fetch, () => ({ matches: false }), FakeDate, class { observe() {} }, { search: "" });
   const tick = () => new Promise((r) => setTimeout(r, 0));

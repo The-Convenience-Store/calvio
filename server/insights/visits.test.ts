@@ -1,0 +1,158 @@
+// Visits to booking pages: what's counted, what the owner is shown, and that a count that fails never stops a booking.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import worker from "../index.ts";
+import { deleteAccount, exportData } from "../account/account.ts";
+import { sessionCookie } from "../auth/auth.ts";
+import { hashToken } from "../bookings/booking.ts";
+import { runTool } from "../assistant/mcp.ts";
+import { DAY, setup } from "../test/owner.fake.ts";
+import { pruneVisits } from "./visits.ts";
+
+async function host(more: Record<string, unknown> = {}) {
+  const s = setup(), ava = s.owner("ava");
+  const run = (tool: string, args: Record<string, unknown> = {}) => runTool(s.env, ava, tool, args) as Promise<any>;
+  await run("create_event_type", { slug: "coach", title: "Coaching", minutes: 30, ...more });
+  const jobs: Promise<unknown>[] = [];
+  /** A request, and everything it left to do after its answer. */
+  const send = async (path: string, init?: RequestInit) => {
+    const res = await worker.fetch(new Request("https://book.test" + path, init), s.env, { waitUntil: (p: Promise<unknown>) => jobs.push(p) } as any);
+    await Promise.all(jobs.splice(0));
+    return res;
+  };
+  const post = (path: string, body: object, ip = "203.0.113.1", headers: Record<string, string> = {}) =>
+    send(path, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip, ...headers }, body: JSON.stringify(body) });
+  const visit = (more: object = {}, ip?: string, headers?: Record<string, string>) => post("/api/visit", { handle: "ava", slug: "coach", step: "visit", ...more }, ip, headers);
+  const picked = (more: object = {}, ip?: string) => visit({ step: "picked", ...more }, ip);
+  const times = async () => ((await (await send(`/api/slots?handle=ava&slug=coach&from=${new Date(Date.now() + DAY).toISOString()}&days=20`)).json()) as { slots: number[] }).slots;
+  const seen = async () => (await run("get_insights")).visits;
+  const rows = () => s.raw.prepare("SELECT kind, source, visits, no_time, picked, booked FROM visits ORDER BY kind, source").all().map((r) => ({ ...r })) as any[];
+  return { ...s, ava, run, send, post, visit, picked, times, seen, rows };
+}
+
+test("a visit, a picked time and a booking are counted by where the guest came from", async () => {
+  const s = await host(), [start] = await s.times();
+  const from = { site: "News.Example.com" };
+  assert.equal((await s.visit(from)).status, 204);
+  await s.picked(from);
+  const booked = await s.post("/api/book", { handle: "ava", slug: "coach", start, name: "Gia", email: "gia@example.com", seen: from });
+  assert.equal(booked.status, 201);
+  assert.deepEqual(s.rows(), [{ kind: "site", source: "news.example.com", visits: 1, no_time: 0, picked: 1, booked: 1 }]);
+  const got = await s.run("get_insights");
+  assert.deepEqual(got.visits, { total: 1, picked_time: 1, booked: 1, no_free_time: 0, sources: [{ kind: "site", name: "news.example.com", visits: 1, picked_time: 1, booked: 1 }] });
+  assert.deepEqual(got.event_types[0].visits, { total: 1, picked_time: 1, booked: 1, no_free_time: 0 });
+});
+
+test("a quick reload isn't counted again, and picked needs a visit from the same address", async () => {
+  const s = await host();
+  await s.picked({}, "203.0.113.9");
+  assert.deepEqual(s.rows(), []);
+  await s.visit();
+  await s.visit();
+  await s.picked();
+  await s.picked();
+  assert.deepEqual(s.rows(), [{ kind: "direct", source: "", visits: 1, no_time: 0, picked: 1, booked: 0 }]);
+});
+
+test("a tag is named only from 5 visits, and each step is capped at the one before", async () => {
+  const s = await host();
+  for (let n = 0; n < 4; n++) await s.visit({ tag: "For Sam" }, `203.0.113.${n}`);
+  for (let n = 0; n < 5; n++) await s.visit({ tag: "autumn" }, `198.51.100.${n}`);
+  s.raw.prepare("UPDATE visits SET booked = 9 WHERE source = 'autumn'").run();
+  assert.deepEqual((await s.seen()).sources, [{ kind: "tag", name: "autumn", visits: 5, picked_time: 0, booked: 0 }, { kind: "other", name: null, visits: 4, picked_time: 0, booked: 0 }]);
+  const out = JSON.stringify((await exportData(s.env, s.ava)).visits);
+  assert.match(out, /autumn/);
+  assert.doesNotMatch(out, /sam/);
+});
+
+test("10 tags and sites a day for one link, then they go to Other; an address with @ is not kept", async () => {
+  const s = await host();
+  await Promise.all(Array.from({ length: 12 }, (_, n) => s.visit({ tag: "t" + n }, `203.0.113.${n}`)));
+  await s.visit({ tag: "sam@example.com" }, "198.51.100.1");
+  const rows = s.rows();
+  assert.equal(rows.filter((r) => r.kind === "tag").length, 10);
+  assert.deepEqual(rows.filter((r) => r.kind !== "tag").map((r) => [r.kind, r.visits]), [["direct", 1], ["other", 2]]);
+  assert.doesNotMatch(JSON.stringify(rows), /@/);
+});
+
+test("no free time in the next 7 days is flagged, and a time in the past says nothing", async () => {
+  const s = await host(), now = Date.now();
+  const cases = [["none", 1], [now + 8 * DAY, 1], [now + 6 * DAY, 0], [now - DAY, 0], ["junk", 0], [undefined, 0]] as const;
+  for (const [n, [first]] of cases.entries()) await s.visit({ first }, `203.0.113.${n}`);
+  assert.equal(s.rows()[0].no_time, cases.reduce((t, c) => t + c[1], 0));
+  assert.equal((await s.seen()).no_free_time, 2);
+});
+
+test("with 7 days or more of minimum notice there's no number", async () => {
+  const s = await host({ min_notice: 10080 });
+  await s.visit({ first: "none" });
+  assert.equal(s.rows()[0].no_time, 0);
+  const got = await s.run("get_insights");
+  assert.equal(got.visits.no_free_time, null);
+  assert.equal(got.event_types[0].visits.no_free_time, null);
+});
+
+test("only JSON is taken, and one address is held to 30 a minute", async () => {
+  const s = await host();
+  const form = await s.send("/api/visit", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ handle: "ava", slug: "coach" }) });
+  assert.equal(form.status, 415);
+  assert.deepEqual(s.rows(), []);
+  for (let n = 0; n < 31; n++) await s.visit();
+  assert.equal((s.raw.prepare("SELECT n FROM rate_limits WHERE key LIKE 'visit:visit:%'").get() as { n: number }).n, 31);
+  s.raw.prepare("DELETE FROM rate_limits WHERE key LIKE 'seen:%'").run();
+  await s.visit();
+  assert.equal(s.rows()[0].visits, 1);
+});
+
+test("the owner's own visits and bookings, signed in, aren't counted", async () => {
+  const s = await host(), [start] = await s.times();
+  s.raw.prepare("INSERT INTO sessions (id_hash, user_id, expires_at) VALUES (?, 'ava', ?)").run(await hashToken("tok"), Date.now() + DAY);
+  const cookie = sessionCookie(new Request("https://book.test/"), "tok").split(";")[0]!;
+  await s.visit({}, undefined, { cookie });
+  await s.post("/api/book", { handle: "ava", slug: "coach", start, name: "Gia", email: "gia@example.com", seen: {} }, undefined, { cookie });
+  assert.deepEqual(s.rows(), []);
+});
+
+test("with the visits table missing, pages and bookings still work", async (t) => {
+  const s = await host(), [start] = await s.times(), errors = t.mock.method(console, "error", () => {});
+  s.raw.exec("DROP TABLE visits");
+  assert.equal((await s.send("/ava/coach")).status, 200);
+  assert.equal((await s.visit()).status, 204);
+  const booked = await s.post("/api/book", { handle: "ava", slug: "coach", start, name: "Gia", email: "gia@example.com", seen: {} });
+  assert.equal(booked.status, 201);
+  assert.ok(errors.mock.calls.some((c) => c.arguments[0] === "visit count failed"));
+});
+
+test("a count that hangs doesn't hold up the answer", async () => {
+  const s = await host(), [start] = await s.times(), real = s.env.DB.prepare;
+  const never = new Promise<never>(() => {}), stuck: any = { bind: () => stuck, run: () => never, first: () => never, all: () => never };
+  s.env.DB.prepare = (sql: string) => (/\bvisits\b/.test(sql) ? stuck : real(sql));
+  const after: Promise<unknown>[] = [], ctx = { waitUntil: (p: Promise<unknown>) => after.push(p) } as any;
+  const post = (path: string, body: object) => worker.fetch(new Request("https://book.test" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), s.env, ctx);
+  const late = new Promise<never>((_, no) => setTimeout(() => no(new Error("the answer waited for the count")), 2000).unref());
+  assert.equal((await Promise.race([post("/api/visit", { handle: "ava", slug: "coach" }), late])).status, 204);
+  assert.equal((await Promise.race([post("/api/book", { handle: "ava", slug: "coach", start, name: "Gia", email: "gia@example.com", seen: {} }), late])).status, 201);
+});
+
+test("totals are kept 100 days and go with the account", async () => {
+  const s = await host(), today = Math.floor(Date.now() / DAY);
+  const id = (await s.run("list_event_types"))[0].id as string;
+  const old = (day: number) => s.insert("visits", { event_type_id: id, day, kind: "direct", source: "", visits: 1 });
+  old(today - 101);
+  old(today - 100);
+  await pruneVisits(s.env.DB, today * DAY + 3_600_000);
+  assert.equal(s.rows().length, 2);
+  await pruneVisits(s.env.DB, today * DAY);
+  assert.equal(s.rows().length, 1);
+  await deleteAccount(s.env, s.ava);
+  assert.equal(s.rows().length, 0);
+});
+
+test("the page sends its counts and keeps nothing on the guest's device", async () => {
+  const s = await host(), page = await (await s.send("/ava/coach")).text(), home = await (await s.send("/ava")).text();
+  const script = page.slice(page.lastIndexOf("<script>") + 8, page.lastIndexOf("</script>"));
+  assert.match(script, /fetch\("\/api\/visit"/);
+  assert.doesNotMatch(page + home, /localStorage|sessionStorage|document\.cookie|indexedDB/);
+  assert.match(home, /tags\.push\(\["via", via\]\)/);
+  for (const html of [page, home]) for (const [, js] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function("return async () => {" + js + "}");
+});

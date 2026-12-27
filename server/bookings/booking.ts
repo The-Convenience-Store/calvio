@@ -436,6 +436,8 @@ export async function deleteEventType(db: D1Database, user: User, id: string) {
     db.prepare("DELETE FROM event_types WHERE id = ?1 AND user_id = ?2 AND active = 0 AND NOT EXISTS (SELECT 1 FROM bookings WHERE event_type_id = ?1) AND NOT EXISTS (SELECT 1 FROM polls WHERE event_type_id = ?1)").bind(id, user.id),
   ]);
   need(res.meta.changes === 1, "No such event", 404);
+  // Its visit totals have no one to show them to now.
+  await db.prepare("DELETE FROM visits WHERE event_type_id = ?1 AND NOT EXISTS (SELECT 1 FROM event_types WHERE id = ?1)").bind(id).run();
   return { id, deleted: true };
 }
 

@@ -23,6 +23,8 @@ function setup() {
 const JAN = { from: "2027-01-01", to: "2027-01-31" };
 const at = (d: number, h = 10, m = 0) => Date.UTC(2027, 0, d, h, m);
 
+const none = { total: 0, picked_time: 0, booked: 0, no_free_time: 0 };
+
 test("every status lands in the right number, and only this owner's bookings count", async () => {
   const s = setup(), ava = s.user("ava"), bob = s.user("bob");
   s.type("intro", "ava"); s.type("group", "ava"); s.type("unused", "ava"); s.type("old", "ava", 0); s.type("older", "ava", 0); s.type("bobs", "bob");
@@ -35,8 +37,9 @@ test("every status lands in the right number, and only this owner's bookings cou
   assert.deepEqual(r, {
     ...JAN, timezone: "UTC", bookings: 13, cancelled: { total: 5, by_you: 1, by_guests: 2, unconfirmed: 1 }, declined: 1, no_shows: { total: 0, meetings_over: 8, percent: 0 },
     popular_times: [{ weekday: 3, hour: 10, meetings: 4 }, { weekday: 2, hour: 10, meetings: 2 }, { weekday: 0, hour: 23, meetings: 1 }, { weekday: 3, hour: 15, meetings: 1 }],
-    event_types: [{ id: "intro", title: "T intro", deleted: false, bookings: 7, cancelled: 3, no_shows: 0 }, { id: "group", title: "T group", deleted: false, bookings: 5, cancelled: 1, no_shows: 0 },
-      { id: "old", title: "T old", deleted: true, bookings: 1, cancelled: 1, no_shows: 0 }, { id: "unused", title: "T unused", deleted: false, bookings: 0, cancelled: 0, no_shows: 0 }],
+    visits: { ...none, sources: [] },
+    event_types: [{ id: "intro", title: "T intro", deleted: false, bookings: 7, cancelled: 3, no_shows: 0, visits: none }, { id: "group", title: "T group", deleted: false, bookings: 5, cancelled: 1, no_shows: 0, visits: none },
+      { id: "old", title: "T old", deleted: true, bookings: 1, cancelled: 1, no_shows: 0, visits: none }, { id: "unused", title: "T unused", deleted: false, bookings: 0, cancelled: 0, no_shows: 0, visits: none }],
   });
   const one = await insights(s.db, ava, { ...JAN, event_type_id: "group" });
   assert.deepEqual([one.bookings, one.cancelled.total, one.event_types.length, one.popular_times], [5, 1, 1, [{ weekday: 3, hour: 10, meetings: 4 }]]);

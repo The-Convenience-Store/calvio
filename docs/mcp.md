@@ -84,7 +84,7 @@ Your AI can bring your event types and hours across from another booking tool, h
 | `find_slots` | Finds open start times for an event type, with the places left for group events. |
 | `book` | Books an open time for a guest, and gives back their link to move or cancel. `guest_lang` chooses the [language](languages.md) of their emails and booking page. With `repeat`, it books the same time every 1, 2 or 4 weeks and first lists every date. See [Repeating bookings](repeating.md). **Asks first.** |
 | `list_bookings` | Lists upcoming bookings and requests waiting for you, with how many places are taken for group events, and cancelled or declined ones with the reason if you ask. Each says whether the guest's email arrived and whether they've confirmed. With `unconfirmed`, only guests who were asked and haven't answered. With `past`, meetings that already happened, newest first, 50 at a time. With `team_id`, every booking of a team you're an admin of. |
-| `get_insights` | Counts your bookings between two days, with cancelled and declined ones, no-shows, popular times and each event type. See [Insights](insights.md). |
+| `get_insights` | Counts your bookings between two days, with cancelled and declined ones, no-shows, popular times and each event type, and the visits to your booking pages. See [Insights](insights.md). |
 | `mark_coming` | Marks a booking's guest as coming, when they told you so another way. |
 | `keep_booking` | Keeps a booking that's about to be cancelled because its guest hasn't confirmed. |
 | `get_embed_code` | Gives the code that puts booking or a form on your own website, inline, as a popup or as a floating button. |

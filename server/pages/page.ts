@@ -112,8 +112,11 @@ ${brandStyle(user)}</head>
 ${legal()}
 </div>
 <script>
-// Campaign tags on this link go with the guest to the event type they pick.
-const tags = [...new URLSearchParams(location.search)].filter(([k]) => k.startsWith("utm_"));
+// Campaign tags on this link go with the guest to the event type they pick. So does the site they came from, for the owner's visit counts.
+const here = new URLSearchParams(location.search), tags = [...here].filter(([k]) => k.startsWith("utm_"));
+let via = here.get("via");
+if (!via) try { const from = new URL(document.referrer); if (from.host !== location.host) via = from.hostname; } catch {}
+if (via) tags.push(["via", via]);
 if (tags.length) for (const a of document.querySelectorAll(".events a")) { const q = new URLSearchParams(a.search); for (const [k, v] of tags) q.set(k, v); a.search = q.toString(); }
 </script>
 </body>
@@ -936,6 +939,23 @@ function pickDay(k, byUser) {
 
 function message(text) { const t = $("times"); t.textContent = ""; t.append(el("p", "empty", text)); $("timesStatus").textContent = text; }
 
+// Counted for the owner: once when the first free day is known, once when a time is picked. Nothing is kept on this device.
+const seen = cfg.move || cfg.once ? null : (() => {
+  const q = new URLSearchParams(location.search);
+  let site = "";
+  try { site = new URL(document.referrer).hostname; } catch {}
+  return { tag: q.get("utm_source") || q.get("via") || "", site };
+})();
+const counted = new Set();
+function count(step, first) {
+  if (!seen || counted.has(step)) return;
+  counted.add(step);
+  fetch("/api/visit", { method: "POST", headers: JSON_IN, keepalive: true, body: JSON.stringify({ handle: cfg.handle, slug: cfg.slug, step, first, ...seen }) }).catch(() => {});
+}
+// The first free time says nothing once the guest has turned to another month, or came for a later one.
+let turned = false;
+const firstFree = (t) => turned || want > Date.now() ? undefined : t;
+
 // Each load gets a number; only the newest one may draw, so fast month clicks never mix months.
 async function loadMonth() {
   const mine = ++req;
@@ -955,10 +975,13 @@ async function loadMonth() {
   } catch { if (mine === req) message(say("Open times did not load. Check your connection and refresh.")); return; }
   if (isMonthFull()) {
     autoNext = 0; drawMonth(); $("times").textContent = ""; $("timesStatus").textContent = say("{month} is full.", { month: monthOnly.format(view) });
+    // The page doesn't look past a full month, so one that ends within 7 days says nothing about them.
+    count("visit", firstFree(new Date(view.getFullYear(), view.getMonth() + 1, 1) - Date.now() > 7 * 864e5 ? "none" : undefined));
     return true;
   }
   if (!byDay.size && autoNext-- > 0) { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); return loadMonth(); }
   autoNext = 0;
+  count("visit", firstFree(byDay.size ? byDay.values().next().value[0] : "none"));
   if (byDay.size) pickDay(byDay.keys().next().value);
   else { drawMonth(); message(say("No open times in {month}. Try the next month.", { month: monthOnly.format(view) })); }
   return true;
@@ -1047,6 +1070,7 @@ async function loadRun() {
 if (cfg.most) { for (const x of document.querySelectorAll('[name="every"]')) x.onchange = loadRun; $("many").onchange = loadRun; }
 
 function pickTime(s) {
+  count("picked");
   chosen = s;
   $("when").textContent = longDay.format(s) + ", " + timeFmt.format(s);
   $("whenRow").hidden = false;
@@ -1088,9 +1112,9 @@ function addGuestRow() {
 }
 if (cfg.guests && $("addGuest")) $("addGuest").onclick = addGuestRow;
 
-$("prev").onclick = () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); loadMonth(); };
-$("next").onclick = () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); loadMonth(); };
-$("seeNext").onclick = () => { $("next").focus(); view = new Date(view.getFullYear(), view.getMonth() + 1, 1); loadMonth(); };
+$("prev").onclick = () => { turned = true; view = new Date(view.getFullYear(), view.getMonth() - 1, 1); loadMonth(); };
+$("next").onclick = () => { turned = true; view = new Date(view.getFullYear(), view.getMonth() + 1, 1); loadMonth(); };
+$("seeNext").onclick = () => { turned = true; $("next").focus(); view = new Date(view.getFullYear(), view.getMonth() + 1, 1); loadMonth(); };
 // Only a place where the owner calls needs a number.
 for (const x of document.querySelectorAll('[name="place"]')) x.onchange = () => {
   placeKind = x.value;
@@ -1186,7 +1210,7 @@ $("form").onsubmit = async (e) => {
   let r, body = {};
   try {
     r = await fetch("/api/book", { method: "POST", headers: JSON_IN,
-      body: JSON.stringify({ handle: cfg.handle, slug: cfg.slug, once: cfg.once || undefined, form_response: cfg.from, minutes: cfg.minutes, place: spot?.value, start: first, repeat: starts && { every_weeks: run.every, starts }, name: nm.value.trim(), email: em.value.trim(), timezone: tz, phone: ph ? ph.value.trim() : undefined, answers, text_phone: textTo || undefined, text_ok: textTo ? true : undefined, utm: Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => k.startsWith("utm_"))),
+      body: JSON.stringify({ handle: cfg.handle, slug: cfg.slug, once: cfg.once || undefined, form_response: cfg.from, seen: seen || undefined, minutes: cfg.minutes, place: spot?.value, start: first, repeat: starts && { every_weeks: run.every, starts }, name: nm.value.trim(), email: em.value.trim(), timezone: tz, phone: ph ? ph.value.trim() : undefined, answers, text_phone: textTo || undefined, text_ok: textTo ? true : undefined, utm: Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => k.startsWith("utm_"))),
         ...(guestsOn ? { guests: guestEmails } : {}), turnstile: f.elements.namedItem("cf-turnstile-response")?.value }) });
     body = await r.json().catch(() => ({}));
   } catch { r = { ok: false }; }
@@ -1351,7 +1375,7 @@ export function privacyPage(env: Env): string {
   <p>If you give a mobile number and tick the box for a text reminder, we keep the number, when you agreed and the words you agreed to. The number and the reminder go to Twilio, the owner's text provider, which sends it. Reply STOP to a text and no more are sent. We keep that you said stop, so it holds.</p>
   <p>When you answer a poll about times, we keep your name, email, timezone and answers for the owner to see. They're deleted 30 days after the poll closes.</p>
   <p>When you fill in an owner's form, we keep your answers for the owner to see. If you book from it, they're kept with the booking. If you don't, they're deleted after ${keepDays(env)} days.</p>
-  <p>If the link you booked through has campaign tags, such as which newsletter it was in, we keep those tags with the booking for the owner.</p>
+  <p>If the link you booked through has campaign tags, such as which newsletter it was in, we keep those tags with the booking for the owner. We count visits to a booking page for its owner, and where they came from: a campaign tag or a site's name. The owner sees totals.</p>
   <p>If you join a waitlist, we keep your name, email, timezone, page language and the days you chose until you book, leave or those days pass.</p>
   <p>Owners can keep private notes about their meetings. Only they and the AI tools they connect can read them. Ask the owner if you want to see or delete them.</p>
   <h2>Calendars</h2>
@@ -1370,7 +1394,7 @@ export function privacyPage(env: Env): string {
   <h2>Signing in</h2>${env.ACCOUNT_URL ? `
   <p>You sign in with your account at ${esc(new URL(env.ACCOUNT_URL).host)}. It gives us your name, email and plan, and keeps the list of assistants you approve.</p>` : ""}
   <p>For owners, we keep the email and account id each sign-in method gives us, a fingerprint of a password and a passkey's public key.</p>
-  <p>We don't store your internet address, only a scrambled form of it for about a day to stop floods of requests.</p>
+  <p>We don't store your internet address, only a scrambled form of it for about a day, to stop floods of requests, so quick reloads of a booking page aren't counted again, and to match a picked time to its visit. For that it's kept with the page you opened.</p>
   <p>Where a page checks that you're not a robot, Cloudflare sees your internet address to do it.</p>
   <h2>Teams</h2>
   <p>A team keeps a log of who changed what for a year, without guests' names.</p>

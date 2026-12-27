@@ -17,7 +17,7 @@ Not yet released. Calvio has booking links, event types, Google, Outlook and Cal
 - Your own logo and colours on your booking pages, in guest emails and on the website button, under **Branding** in Settings. Any colour works, by day and at night, and its shade is adjusted when text would be hard to read.
 - A switch that hides the app's name from guests. Emails then come under your name.
 - Choose what guests see after they book, under **After booking** on an event type. Show your own message with links, or send them to a page on your site. Nothing about the guest is passed to that page.
-- **Insights**, a screen with your bookings, cancelled and declined ones, no-shows, popular times and how each event type is doing. Your AI gets the same numbers with `get_insights`.
+- **Insights**, a screen with your bookings, cancelled and declined ones, no-shows, popular times and how each event type is doing. Your AI gets the same numbers with `get_insights`, along with visits to your booking pages: how many picked a time and booked, where they came from, and how many saw no free time in the next 7 days.
 - **Polls**, on the Bookings screen. Offer a group a few times, let each person say which work, then book the best one for everybody. Your AI can do it too.
 - **Free the time when nobody confirms**, under **Ask guests to confirm** on an event type. It's off until you turn it on. You and the guest are both warned first, and the meeting stays unless both emails to the guest are known to have arrived.
 - **Your own emails**, in Settings. Write a reminder, a follow-up or a note to yourself in your own words, and choose how long before or after a meeting it goes out. Your AI can do it too.
