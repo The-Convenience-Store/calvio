@@ -21,8 +21,9 @@ function setup(over: Record<string, unknown> = {}) {
     first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
     run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
+    inBatch() { return /^\s*SELECT/i.test(sql) ? this.all() : this.run(); },
   });
-  const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.run()); return out; } },
+  const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.inBatch()); return out; } },
     APP_NAME: "booking", LINK_KEY: "link-key", RESEND_API_KEY: "re_test", EMAIL_FROM: "Booking <hi@example.com>", origin: "https://book.test", ...over };
   const insert = (table: string, row: Record<string, any>) => raw.prepare(`INSERT INTO ${table} (${Object.keys(row)}) VALUES (${Object.keys(row).map(() => "?")})`).run(...Object.values(row));
   const owner = (id: string, more: Record<string, unknown> = {}) => {

@@ -25,8 +25,9 @@ function testDb() {
     first: async () => (db.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (db.prepare(sql).all as Function)(...args) }),
     run: async () => ({ success: true, meta: { changes: changed(db, sql, args) } }),
+    inBatch() { return /^\s*SELECT/i.test(sql) ? this.all() : this.run(); },
   });
-  return { raw: db, prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.run()); return out; } };
+  return { raw: db, prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.inBatch()); return out; } };
 }
 
 const ORIGIN = "https://book.test";

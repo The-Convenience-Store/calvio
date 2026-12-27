@@ -19,7 +19,7 @@ export async function setup({ zones = {} as Record<string, string>, ...over }: R
     first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
     run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
-    now: () => ({ meta: { changes: changed(raw, sql, args) } }),
+    now: () => (/^\s*SELECT/i.test(sql) ? { results: (raw.prepare(sql).all as Function)(...args) } : { meta: { changes: changed(raw, sql, args) } }),
   });
   // A batch is one transaction, with nothing else in between.
   const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { raw.exec("BEGIN"); try { const out = s.map((x) => x.now()); raw.exec("COMMIT"); return out; } catch (e) { raw.exec("ROLLBACK"); throw e; } } },

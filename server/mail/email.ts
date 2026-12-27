@@ -376,15 +376,22 @@ async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parame
     // Kept even while emails are off, so reminders sent after they're turned on have full links.
     if (extra.origin) await env.DB.prepare("UPDATE bookings SET origin = ? WHERE id = ? AND origin IS NULL").bind(extra.origin, bookingId).run();
     if (!emailOn(env)) return;
-    const b = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?").bind(bookingId).first<Ctx["b"] & { answers: unknown; location: unknown; scheduled_at?: number | null; erased_at: number | null }>();
+    // One batch counts as one query, and a busy hour of reminders comes close to the limit on those.
+    const of = (sql: string, ...more: string[]) => env.DB.prepare(sql).bind(bookingId, ...more);
+    const [found, owners, types, guests] = await env.DB.batch([
+      of("SELECT * FROM bookings WHERE id = ?"),
+      of("SELECT * FROM users WHERE id = (SELECT user_id FROM bookings WHERE id = ?)"),
+      of(TYPE_BY_ID.replace("e.id = ?", "e.id = (SELECT event_type_id FROM bookings WHERE id = ?)")),
+      // A cancellation only goes to those who were told of the meeting.
+      of(`SELECT g.email FROM booking_guests g WHERE g.booking_id = ?1 AND (?2 <> 'cancelled'
+        OR EXISTS (SELECT 1 FROM emails e JOIN bookings x ON x.id = e.booking_id WHERE e.to_addr = g.email AND (x.id = ?1 OR x.series_id = (SELECT series_id FROM bookings WHERE id = ?1))))`, kind),
+    ]);
+    const b = found.results[0] as (Ctx["b"] & { answers: unknown; location: unknown; scheduled_at?: number | null; erased_at: number | null }) | undefined;
     // A deleted guest has nobody to write to.
     if (!b || b.erased_at) return;
     // The reminder was due for a time this booking has since moved from.
     if (extra.scheduled !== undefined && b.scheduled_at !== extra.scheduled) return;
-    const [user, et] = await Promise.all([
-      env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(b.user_id).first<User>(),
-      env.DB.prepare(TYPE_BY_ID).bind(b.event_type_id).first<EventType>(),
-    ]);
+    const user = owners.results[0] as User | undefined, et = types.results[0] as EventType | undefined;
     if (!user || !et) return;
     const booking = { ...b, answers: JSON.parse(String(b.answers ?? "[]")), location: JSON.parse(String(b.location ?? "null")) };
     // Each move bumps ics_seq and sets scheduled_at, so moving back to an earlier time still mails and reminds again.
@@ -393,10 +400,7 @@ async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parame
     const mates = et.mode === "collective" ? await matesOf(env.DB, b.id) : [];
     const { from, actor, run: ids, ...rest } = extra, did = actor ?? user, doer = (u: User) => did.id === u.id ? undefined : did.name;
     const run = ids && (await env.DB.prepare("SELECT id, start_utc, end_utc, calendar_event_id, meet_url, location, ics_seq FROM bookings WHERE id IN (SELECT value FROM json_each(?)) ORDER BY start_utc").bind(JSON.stringify(ids)).all<RunMeeting>()).results.map((m) => ({ ...m, location: JSON.parse(String(m.location ?? "null")) as RunMeeting["location"] }));
-    // A cancellation only goes to those who were told of the meeting.
-    const others = (await env.DB.prepare(`SELECT g.email FROM booking_guests g WHERE g.booking_id = ?1 AND (?2 <> 'cancelled'
-      OR EXISTS (SELECT 1 FROM emails e JOIN bookings x ON x.id = e.booking_id WHERE e.to_addr = g.email AND (x.id = ?1 OR x.series_id = ?3)))`)
-      .bind(b.id, kind, (b as { series_id?: string | null }).series_id ?? null).all<{ email: string }>()).results.map((g) => g.email);
+    const others = (guests.results as { email: string }[]).map((g) => g.email);
     const ctx = { others, site: await guestSite(env, user.id, b.origin ?? ""), run, env, et: typeFor(et, b), b: booking, ...rest, asOwner: await sendsAsOwner(env, user), handed: Boolean(from) };
     // Guests hear about everyone who joins. Each of the others gets the same news as the host who holds the booking, in their own time.
     const own = { ...ctx, user, doer: doer(user), hosts: extra.closed || !mates.length ? undefined : [user, ...mates].map((u) => u.name) }, theirs = (m: { who: string }) => m.who === "owner";
@@ -450,6 +454,9 @@ async function warnLimit(env: Env, user: User, bookingId: string, origin: string
 // Mail it refuses outright (a bad address, say) won't get better, so that stops early and the owner hears sooner.
 const MAX_TRIES = 30, MAX_REFUSED = 6, MAX_WAIT_MIN = 60;
 
+/** The last mails of a closed account or a deleted guest leave no copy behind. */
+const cleanUp = (env: Env, id: string) => env.DB.prepare("DELETE FROM emails WHERE id = ? AND status IN ('sent', 'failed') AND NOT EXISTS (SELECT 1 FROM bookings WHERE id = emails.booking_id AND erased_at IS NULL)").bind(id);
+
 /** Sends what's due. Rows are claimed first, so two runs at once never send the same email. */
 /** stands: offerStands from waitlist.ts, which the scheduled run passes in. Offers are left waiting without it, since they're checked right before they go. */
 export async function flush(env: Env, send: Sender = resend(env), limit = 20, stands?: (env: Env, id: string, start: number) => Promise<boolean>) {
@@ -492,8 +499,9 @@ export async function flush(env: Env, send: Sender = resend(env), limit = 20, st
       const providerId = await send(m, r.id);
       sent++;
       // It went out: a failed mark leaves the row claimed, never pending, and a later retry reuses the key so the provider drops it.
-      await env.DB.prepare("UPDATE emails SET status = 'sent', sent_at = ?, error = NULL, provider_id = ? WHERE id = ?").bind(Date.now(), providerId ?? null, r.id).run()
+      await env.DB.batch([env.DB.prepare("UPDATE emails SET status = 'sent', sent_at = ?, error = NULL, provider_id = ? WHERE id = ?").bind(Date.now(), providerId ?? null, r.id), cleanUp(env, r.id)])
         .catch((e) => console.error("email sent but not marked", r.id, e));
+      continue;
     } catch (e) {
       const tries = r.attempts + 1, over = tries >= (/Resend (400|422)/.test(String(e)) ? MAX_REFUSED : MAX_TRIES);
       console.error("email not sent", r.id, "try", tries, e);
@@ -501,8 +509,7 @@ export async function flush(env: Env, send: Sender = resend(env), limit = 20, st
         .bind(over ? "failed" : "pending", tries, Date.now() + Math.min(2 ** tries, MAX_WAIT_MIN) * 60_000, String(e).slice(0, 300), r.id).run();
       if (over) await warnOwner(env, r.id, r.booking_id);
     }
-    // The last mails of a closed account or a deleted guest leave no copy behind.
-    await env.DB.prepare("DELETE FROM emails WHERE id = ? AND status IN ('sent', 'failed') AND NOT EXISTS (SELECT 1 FROM bookings WHERE id = emails.booking_id AND erased_at IS NULL)").bind(r.id).run();
+    await cleanUp(env, r.id).run();
   }
   return sent;
 }

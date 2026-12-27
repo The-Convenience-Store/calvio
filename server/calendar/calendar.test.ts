@@ -28,10 +28,11 @@ beforeEach(async () => {
     first: async () => raw.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: raw.prepare(sql).all(...args) }),
     run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
+    inBatch() { return /^\s*SELECT/i.test(sql) ? this.all() : this.run(); },
   });
   env = { TOKEN_KEY: "11".repeat(32), APP_NAME: "booking", GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "g", GOOGLE_API_URL: G, GOOGLE_TOKEN_URL: G + "/token", GOOGLE_REVOKE_URL: G + "/revoke",
     MICROSOFT_CLIENT_ID: "m", MICROSOFT_CLIENT_SECRET: "m", MICROSOFT_API_URL: M,
-    DB: { prepare: (sql: string) => stmt(sql), batch: async (all: any[]) => { const out = []; for (const x of all) out.push(await x.run()); return out; } } };
+    DB: { prepare: (sql: string) => stmt(sql), batch: async (all: any[]) => { const out = []; for (const x of all) out.push(await x.inBatch()); return out; } } };
   for (const id of ["ava", "bo"]) raw.prepare("INSERT INTO users (id, handle, name, email, timezone) VALUES (?, ?, ?, ?, 'UTC')").run(id, id, id, id + "@example.com");
   raw.prepare("INSERT INTO event_types (id, user_id, slug, title, minutes) VALUES ('et', 'ava', 'chat', 'Chat', 30)").run();
   user = raw.prepare("SELECT * FROM users WHERE id = 'ava'").get();

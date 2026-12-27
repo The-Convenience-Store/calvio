@@ -22,8 +22,9 @@ function setup(over: Record<string, unknown> = {}) {
     first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
     run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
+    inBatch() { return /^\s*SELECT/i.test(sql) ? this.all() : this.run(); },
   });
-  const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.run()); return out; } },
+  const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.inBatch()); return out; } },
     APP_NAME: "booking", LINK_KEY: "link-key", origin: ORIGIN, ...over };
   const person = (id: string, name = id) => {
     raw.prepare("INSERT INTO users (id, handle, name, email, timezone, account_sub) VALUES (?, ?, ?, ?, 'UTC', ?)").run(id, id, name, id + "@example.com", "sub_" + id);

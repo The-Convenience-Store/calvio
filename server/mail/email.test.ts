@@ -102,7 +102,7 @@ test("the manage link is filled in only for the guest, even when owner text hold
     { id: "booked:bk_1:owner", booking_id: "bk_1", mail: JSON.stringify(o), attempts: 0 }];
   const stmt = { bind: () => stmt, all: async () => ({ results: rows }), run: async () => ({}) };
   const sent: Mail[] = [];
-  const n = await flush({ RESEND_API_KEY: "k", EMAIL_FROM: "a@b.c", LINK_KEY: "secret", DB: { prepare: () => stmt } } as never, async (m) => { sent.push(m); });
+  const n = await flush({ RESEND_API_KEY: "k", EMAIL_FROM: "a@b.c", LINK_KEY: "secret", DB: { prepare: () => stmt, batch: async (all: any[]) => { for (const x of all) await x.run(); } } } as never, async (m) => { sent.push(m); });
   assert.equal(n, 2);
   const token = await manageToken("secret", "bk_1");
   assert.ok(sent[0].text.includes("/manage/" + token));
@@ -116,7 +116,7 @@ test("a sent email is never put back to pending when marking it sent fails, and 
     const stmt = { bind: () => stmt, all: async () => ({ results: [{ id: "booked:bk_1:guest", booking_id: "bk_1", mail: JSON.stringify(g), attempts: 0 }] }),
       run: async () => { runs.push(sql); if (sql.includes("'sent'") && !sql.includes("DELETE")) throw new Error("D1 down"); return {}; } };
     return stmt;
-  } };
+  }, batch: async (all: any[]) => { for (const x of all) await x.run(); } };
   const keys: string[] = [];
   const n = await flush({ RESEND_API_KEY: "k", EMAIL_FROM: "a@b.c", LINK_KEY: "secret", DB } as never, async (_m, key) => { keys.push(key); });
   assert.equal(n, 1);
@@ -130,7 +130,7 @@ test("a manage link is filled in even where the calendar file folds inside its p
     const body = fold("DESCRIPTION:" + "x".repeat(pad) + " %MANAGE_URL% end") + "\r\n";
     let sent: any;
     const row = { id: "booked:b1:guest", booking_id: "b1", mail: JSON.stringify({ to: "g@example.com", subject: "s", text: "t", html: "h", ics: { method: "REQUEST", body } }), attempts: 0 };
-    const db = { prepare: (sql: string) => ({ bind: () => ({ all: async () => ({ results: sql.startsWith("UPDATE emails SET status = 'sending'") ? [row] : [] }), run: async () => ({}), first: async () => null }) }) };
+    const db = { prepare: (sql: string) => ({ bind: () => ({ all: async () => ({ results: sql.startsWith("UPDATE emails SET status = 'sending'") ? [row] : [] }), run: async () => ({}), first: async () => null }) }), batch: async (all: any[]) => { for (const x of all) await x.run(); } };
     await flush({ DB: db, RESEND_API_KEY: "k", EMAIL_FROM: "a@example.com", LINK_KEY: "key" } as any, async (m) => { sent = m; });
     const flat = sent.ics.body.replace(/\r\n /g, "");
     assert.ok(flat.includes(await manageToken("key", "b1")) && !flat.includes("MANAGE_URL"), "pad " + pad);

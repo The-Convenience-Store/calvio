@@ -22,7 +22,7 @@ function d1() {
   raw.exec("PRAGMA foreign_keys = ON");
   const stmt = (sql: string, args: any[] = []): any => ({
     bind: (...a: any[]) => stmt(sql, a), first: async () => raw.prepare(sql).get(...args) ?? null, all: async () => ({ results: raw.prepare(sql).all(...args) }),
-    run: async () => ({ success: true, meta: { changes: changed(raw, sql, args) } }), now: () => ({ success: true, meta: { changes: changed(raw, sql, args) } }) });
+    run: async () => ({ success: true, meta: { changes: changed(raw, sql, args) } }), now: () => /^\s*SELECT/i.test(sql) ? { results: raw.prepare(sql).all(...args) } : ({ success: true, meta: { changes: changed(raw, sql, args) } }) });
   // Like D1, a batch is one transaction.
   return { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { raw.exec("BEGIN"); try { const out = s.map((x) => x.now()); raw.exec("COMMIT"); return out; } catch (e) { raw.exec("ROLLBACK"); throw e; } } };
 }

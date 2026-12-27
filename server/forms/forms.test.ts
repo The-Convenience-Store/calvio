@@ -36,9 +36,10 @@ function setup(over: Record<string, unknown> = {}) {
     first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
     all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
     run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
+    inBatch() { return /^\s*SELECT/i.test(sql) ? this.all() : this.run(); },
   });
   // No email key: forms work with emails off.
-  const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.run()); return out; } },
+  const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.inBatch()); return out; } },
     APP_NAME: "booking", LINK_KEY: "link-key", origin: "https://book.test", ...over };
   const insert = (table: string, row: Record<string, any>) => raw.prepare(`INSERT INTO ${table} (${Object.keys(row)}) VALUES (${Object.keys(row).map(() => "?")})`).run(...Object.values(row));
   const owner = (id: string) => {
