@@ -65,6 +65,7 @@ const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) 
   local_day_of(ms: number): number;
   utc_of_wall(wall: number): number;
   periods_of(ms: number): number;
+  in_room(): number;
   broken_limit(start: number, now: number, minNotice: number, maxDaysAhead: number): number;
 };
 const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
@@ -102,6 +103,15 @@ export const localDay = (ms: number, tz: string): number => inZone(tz, () => was
 
 /** The day, the week from Monday and the month `ms` falls in, in `tz`, each as [from, to). */
 export const periodsOf = (ms: number, tz: string): [number, number][] => inZone(tz, () => pairs(wasm.periods_of(ms)));
+
+type RoomAsk = { weekCap: number; monthCap: number; seats: number; fromMs: number; toMs: number; nowMs: number; open: number[]; taken: number[] };
+/** What the week and month caps leave of the open times, and the first date of each full week and month (crates/slots/src/lib.rs). */
+export function roomLeft(o: RoomAsk, tz: string): { open: number[]; weeks: number[]; months: number[] } {
+  const ask = [o.weekCap, o.monthCap, o.seats, o.fromMs, o.toMs, o.nowMs, o.open.length, ...o.open, o.taken.length, ...o.taken];
+  const out = inZone(tz, () => call(ask, wasm.in_room, "the slot engine refused the request"));
+  const of = (kind: number) => out.filter(([k]) => k === kind).map(([, v]) => v);
+  return { open: of(0), weeks: of(1), months: of(2) };
+}
 
 /** Per event type limits. Minutes, except maxDaysAhead (days, 0 = no limit). */
 export type Limits = { bufferBefore: number; bufferAfter: number; minNotice: number; maxDaysAhead: number };

@@ -3,7 +3,7 @@
 // a request that doesn't match gets a negative error code, never a guess.
 #![allow(unsafe_code)]
 
-use crate::{Ask, Booked, Limits, Override, Window, Zone, ics, local_day, open_times, zoned_to_utc};
+use crate::{Ask, Booked, Limits, Override, RoomAsk, Window, Zone, ics, local_day, open_times, zoned_to_utc};
 use std::cell::RefCell;
 
 /// Bump with any change to the layouts below, in step with server/slots/slots.ts.
@@ -101,6 +101,18 @@ pub fn read_ask(buf: &[f64]) -> Result<Ask, Refused> {
     let booked = (0..r.count(3)?).map(|_| Ok(Booked { same_type: r.within(0, 1)? == 1, start: r.num()?, end: r.num()? })).collect::<Result<_, Refused>>()?;
     r.done()?;
     Ok(Ask { minutes, step, from, to, now, limits, daily_cap, seats, windows, overrides, busy, hole, booked })
+}
+
+/// version, length, `week_cap`, `month_cap`, seats, from, to, now, then counted lists: open starts, taken starts.
+pub fn read_room(buf: &[f64]) -> Result<RoomAsk, Refused> {
+    let mut r = Reader::open(buf)?;
+    let caps = [r.within(0, 10_000)?, r.within(0, 10_000)?];
+    let seats = r.within(1, 10_000)?;
+    let (from, to, now) = (r.num()?, r.num()?, r.num()?);
+    let open = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
+    let taken = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
+    r.done()?;
+    Ok(RoomAsk { caps, seats, from, to, now, open, taken })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -239,6 +251,20 @@ pub extern "C" fn utc_of_wall(wall: f64) -> f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn periods_of(ms: f64) -> i32 {
     BUF.with_borrow_mut(|b| answer(b, crate::periods(&Host, ms as i64).into_iter()))
+}
+
+/// Reads a room ask from the buffer and writes back (kind, value) pairs: 0 an open time, 1 a full week, 2 a full month.
+/// Returns how many, or minus a `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn in_room() -> i32 {
+    BUF.with_borrow_mut(|b| match read_room(b) {
+        Ok(ask) => {
+            let room = crate::in_room(&Host, &ask);
+            let lists = [room.open, room.weeks, room.months];
+            answer(b, (0..).zip(lists).flat_map(|(kind, list)| list.into_iter().map(move |v| (kind, v))))
+        }
+        Err(e) => -(e as i32),
+    })
 }
 
 /// 0 when no limit is broken, else 1 notice, 2 too far ahead.

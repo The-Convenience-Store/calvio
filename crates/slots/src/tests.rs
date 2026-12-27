@@ -119,6 +119,21 @@ fn the_day_week_and_month_of_a_start() {
 }
 
 #[test]
+fn a_full_week_or_month_takes_its_times_off_and_is_named() {
+    let (monday, next) = (at(9, 0), at(9, 0) + 7 * DAY);
+    let room = |caps, seats, to, open: Vec<i64>| in_room(&Fixed(0), &RoomAsk { caps, seats, from: MON, to, now: 0, open, taken: vec![monday] });
+    let two = MON + 14 * DAY;
+    let is = |open: Vec<i64>, weeks: Vec<i64>, months: Vec<i64>| Room { open, weeks, months };
+    // The booked time itself stays, so its week isn't called full.
+    assert_eq!(room([1, 0], 1, two, vec![monday, at(10, 0), next]), is(vec![monday, next], vec![], vec![]));
+    assert_eq!(room([1, 0], 1, two, vec![at(10, 0), next]), is(vec![next], vec![MON], vec![]));
+    assert_eq!(room([0, 1], 1, two, vec![at(10, 0), next]), is(vec![], vec![], vec![MON - 13 * DAY]));
+    // A group session after the dates asked may still have places.
+    assert_eq!(room([1, 0], 3, MON + H, vec![]), is(vec![], vec![], vec![]));
+    assert_eq!(room([0, 0], 1, two, vec![at(10, 0)]), is(vec![at(10, 0)], vec![], vec![]));
+}
+
+#[test]
 fn notice_and_days_ahead() {
     let l = Limits { min_notice: 60, max_days_ahead: 1, ..Limits::default() };
     assert_eq!(limit_broken(&Fixed(0), MON + 30 * MIN, MON, &l), Some(Broken::Notice));

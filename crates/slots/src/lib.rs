@@ -44,6 +44,52 @@ pub fn periods(z: &impl Zone, start: i64) -> [(i64, i64); 3] {
     [(day, day + DAY), (monday, monday + 7 * DAY), (month(y, m), month(next_y, next_m))].map(|(from, to)| (zoned_to_utc(z, from), zoned_to_utc(z, to)))
 }
 
+/// What the week and month caps leave of a list of open times.
+#[derive(PartialEq, Eq, Debug)]
+pub struct Room {
+    pub open: Vec<i64>,
+    /// The full weeks and months, each as the calendar date (UTC midnight) of its first day.
+    pub weeks: Vec<i64>,
+    pub months: Vec<i64>,
+}
+
+pub struct RoomAsk {
+    /// Sessions per week and per month, 0 means no limit.
+    pub caps: [i64; 2],
+    pub seats: i64,
+    pub from: i64,
+    pub to: i64,
+    pub now: i64,
+    pub open: Vec<i64>,
+    /// The start of every session already booked, once each.
+    pub taken: Vec<i64>,
+}
+
+/// Takes the times in a full week or month off the list, and says which of them between `from` and `to` are full.
+pub fn in_room(z: &impl Zone, a: &RoomAsk) -> Room {
+    let within = |s: i64, p: (i64, i64)| s >= p.0 && s < p.1;
+    let shut = |i: usize, p: (i64, i64)| a.caps[i] > 0 && i64::try_from(a.taken.iter().filter(|&&s| within(s, p)).count()).unwrap_or(i64::MAX) >= a.caps[i];
+    // A time already booked stays: a group session with places left takes more guests without taking more of the cap.
+    let open: Vec<i64> = a.open.iter().copied().filter(|&s| a.taken.contains(&s) || !(0..2).any(|i| shut(i, periods(z, s)[i + 1]))).collect();
+    // Only one with a booking in it can be full. A group session with places left still takes guests, so its week isn't
+    // called full, and one outside the dates asked may still have places, so then nothing is said.
+    let joinable = |p| a.seats > 1 && a.taken.iter().any(|&s| within(s, p) && (s >= a.to || (s < a.from && s > a.now)));
+    let full = |i: usize| {
+        let mut days: Vec<i64> = a
+            .taken
+            .iter()
+            .map(|&s| periods(z, s)[i + 1])
+            .filter(|&p| p.0 < a.to && p.1 > a.from && shut(i, p) && !joinable(p) && !open.iter().any(|&s| within(s, p)))
+            .map(|p| local_day(z, p.0))
+            .collect();
+        days.sort_unstable();
+        days.dedup();
+        days
+    };
+    let (weeks, months) = (full(0), full(1));
+    Room { open, weeks, months }
+}
+
 /// Minutes, except `max_days_ahead` (days); 0 means no limit for it.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Limits {
