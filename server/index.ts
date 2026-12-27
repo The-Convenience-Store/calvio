@@ -880,9 +880,11 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     const { user, et } = found;
     // An old handle: send people to the current link for good.
     if (user.handle !== handle) return new Response(null, { status: 301, headers: { Location: "/" + user.handle + "/" + parts[1] + url.search } });
-    if (await paused(env, user, et)) return guestPage(theirs(user, () => pausedPage(user)), url, false, 404);
-    const from = url.searchParams.has("r") ? await responseFor(env, user, et.id, url.searchParams.get("r")) : null;
-    const [ready, texts, live] = await Promise.all([readyPlaces(env, user), X.offered(env, user, et), livePlaces(env, user, et)]);
+    // Asked beside the plan check, and only looked at once that has let the page through, so a failed read can't hide a paused page.
+    const reads = Promise.all([url.searchParams.has("r") ? responseFor(env, user, et.id, url.searchParams.get("r")) : null, readyPlaces(env, user), X.offered(env, user, et), livePlaces(env, user, et)]);
+    const [off] = await Promise.all([paused(env, user, et), reads.catch(() => {})]);
+    if (off) return guestPage(theirs(user, () => pausedPage(user)), url, false, 404);
+    const [from, ready, texts, live] = await reads;
     const seen = live.seats > 1 && await guestsSee(env, user, live);
     const page = guestPage(theirs(user, () => bookingPage(user, { ...withAdding(env, live), guests_seen: seen }, url.origin, shownLocation(live, user, ready), null, null, emailOn(env), turnstileKey(env), from && prefill(from, et.questions), null, offers(env, et), takesWaiting(env, et), texts)), url, Boolean(turnstileKey(env)));
     // It holds the visitor's own answers, so no copy is kept and no other site is told its address.
