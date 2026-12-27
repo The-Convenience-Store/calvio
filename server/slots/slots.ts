@@ -66,6 +66,7 @@ const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) 
   utc_of_wall(wall: number): number;
   periods_of(ms: number): number;
   in_room(): number;
+  guest_closed(start: number, now: number, changeHours: number, movesLeft: number): number;
   broken_limit(start: number, now: number, minNotice: number, maxDaysAhead: number): number;
 };
 const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
@@ -112,6 +113,10 @@ export function roomLeft(o: RoomAsk, tz: string): { open: number[]; weeks: numbe
   const of = (kind: number) => out.filter(([k]) => k === kind).map(([, v]) => v);
   return { open: of(0), weeks: of(1), months: of(2) };
 }
+
+/** What a guest may no longer do: 1 cancel or move, as it's too late, plus 2 move, as their moves are used up. */
+export const guestClosed = (start: number, nowMs: number, changeHours: number | null | undefined, movesLeft: number | null | undefined): number =>
+  wasm.guest_closed(start, nowMs, changeHours ?? NaN, movesLeft ?? NaN);
 
 /** Per event type limits. Minutes, except maxDaysAhead (days, 0 = no limit). */
 export type Limits = { bufferBefore: number; bufferAfter: number; minNotice: number; maxDaysAhead: number };

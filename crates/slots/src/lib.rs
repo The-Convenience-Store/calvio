@@ -32,6 +32,18 @@ pub fn local_day(z: &impl Zone, ms: i64) -> i64 {
     wall - wall.rem_euclid(DAY)
 }
 
+/// Whether it's too late for a guest to cancel or move: less than `hours` before the start. Without it, never.
+#[must_use]
+pub fn changes_closed(start: i64, now: i64, hours: Option<i64>) -> bool {
+    hours.is_some_and(|h| now > start.saturating_sub(h.saturating_mul(60 * MIN)))
+}
+
+/// Whether a guest has moved a booking as often as the host allows. `None` is as often as they like.
+#[must_use]
+pub fn moves_used(moves_left: Option<i64>) -> bool {
+    moves_left == Some(0)
+}
+
 /// The day, the week from Monday and the calendar month of the zone that `start` falls in, each as (from, to), end exclusive.
 pub fn periods(z: &impl Zone, start: i64) -> [(i64, i64); 3] {
     wall_periods(local_day(z, start)).map(|p| utc_period(z, p))

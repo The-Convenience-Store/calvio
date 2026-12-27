@@ -149,6 +149,16 @@ fn a_room_ask_reads_the_zone_once_per_start_and_only_for_the_caps_set() {
 }
 
 #[test]
+fn a_guests_changes_close_at_the_cutoff_and_when_their_moves_are_used() {
+    let start = at(10, 0);
+    assert!(!changes_closed(start, start - 24 * H, Some(24)), "on the dot is still in time");
+    assert!(changes_closed(start, start - 24 * H + 1, Some(24)));
+    assert!(!changes_closed(start, start + DAY, None));
+    assert!(moves_used(Some(0)));
+    assert!(!moves_used(Some(1)) && !moves_used(None));
+}
+
+#[test]
 fn notice_and_days_ahead() {
     let l = Limits { min_notice: 60, max_days_ahead: 1, ..Limits::default() };
     assert_eq!(limit_broken(&Fixed(0), MON + 30 * MIN, MON, &l), Some(Broken::Notice));

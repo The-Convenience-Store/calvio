@@ -267,6 +267,15 @@ pub extern "C" fn in_room() -> i32 {
     })
 }
 
+/// What a guest may no longer do: 1 cancel or move, as it's too late, plus 2 move, as their moves are used up.
+/// NaN stands for a setting that isn't there.
+#[allow(clippy::cast_possible_truncation)]
+#[unsafe(no_mangle)]
+pub extern "C" fn guest_closed(start: f64, now: f64, change_hours: f64, moves_left: f64) -> u32 {
+    let set = |v: f64| v.is_finite().then_some(v as i64);
+    u32::from(crate::changes_closed(start as i64, now as i64, set(change_hours))) | u32::from(crate::moves_used(set(moves_left))) << 1
+}
+
 /// 0 when no limit is broken, else 1 notice, 2 too far ahead.
 #[allow(clippy::cast_possible_truncation)]
 #[unsafe(no_mangle)]
