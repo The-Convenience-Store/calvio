@@ -57,6 +57,42 @@ fn weekday_hours_become_utc_starts_minus_busy_time() {
     assert_eq!(starts(&open_times(&IST, &a)), vec![at(3, 30), at(4, 30), at(5, 0)]);
 }
 
+/// A caller that knows nothing of the step sends 0, and gets the times it got before there was one.
+#[test]
+fn without_a_step_the_times_are_the_ones_from_before_it() {
+    let hours = vec![Window { weekday: 1, start_min: 540, end_min: 720 }, Window { weekday: 1, start_min: 790, end_min: 900 }];
+    let a = Ask { minutes: 45, busy: vec![(at(10, 0), at(10, 15))], ..ask(hours) };
+    let sent = read_ask(&encode(&a)).unwrap();
+    assert_eq!(sent.step, 0);
+    assert_eq!(starts(&open_times(&Fixed(0), &sent)), vec![at(9, 0), at(10, 30), at(11, 15), at(13, 10), at(13, 55)]);
+}
+
+#[test]
+fn starts_follow_the_step_or_the_meetings_length_without_one() {
+    let every = |step: i64, minutes: i64| starts(&open_times(&Fixed(0), &Ask { step, minutes, ..ask(nine_to_noon()) }));
+    assert_eq!(every(0, 60), vec![at(9, 0), at(10, 0), at(11, 0)]);
+    assert_eq!(every(0, 60), every(60, 60));
+    assert_eq!(every(30, 60), vec![at(9, 0), at(9, 30), at(10, 0), at(10, 30), at(11, 0)]);
+    // The last start still ends by noon.
+    assert_eq!(every(15, 60), (0..=8).map(|i| at(9, 15 * i)).collect::<Vec<_>>());
+    // A step longer than the meeting leaves gaps.
+    assert_eq!(every(30, 15), (0..6).map(|i| at(9, 30 * i)).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_shorter_step_keeps_sessions_buffers_and_the_daily_cap() {
+    let mut a = Ask { step: 15, seats: 3, to: MON + 2 * DAY, windows: vec![Window { weekday: 1, start_min: 540, end_min: 780 }], ..ask(vec![]) };
+    a.booked = vec![Booked { same_type: true, start: at(10, 0), end: at(11, 0) }];
+    // The session itself has places left, but nothing may start while it runs.
+    let open = |t: i64, places: i64| Open { start: t, places };
+    let after: Vec<Open> = (0..=4).map(|i| open(at(11, 15 * i), 3)).collect();
+    assert_eq!(open_times(&Fixed(0), &a), [vec![open(at(9, 0), 3), open(at(10, 0), 2)], after].concat());
+    a.limits.buffer_after = 30;
+    assert_eq!(starts(&open_times(&Fixed(0), &a)), vec![at(10, 0), at(11, 30), at(11, 45), at(12, 0)]);
+    a.daily_cap = 1;
+    assert_eq!(starts(&open_times(&Fixed(0), &a)), vec![at(10, 0)], "a full day only takes guests for its session");
+}
+
 #[test]
 fn a_sessions_own_time_is_cut_out_of_busy_times() {
     assert_eq!(cut_out((0, 100), (200, 300)).collect::<Vec<_>>(), vec![(0, 100)]);
@@ -214,6 +250,7 @@ fn encode(a: &Ask) -> Vec<f64> {
         VERSION,
         0,
         a.minutes,
+        a.step,
         a.from,
         a.to,
         a.now,
@@ -299,6 +336,7 @@ fn random_ask(r: &mut Rng) -> Ask {
     let hole = (r.int(0, 3) == 0).then(|| span(r, from));
     Ask {
         minutes,
+        step: r.pick(&[0, 0, 15, 30]),
         from,
         to: from + r.int(1, 5) * DAY,
         now: from + r.int(-10, 60) * 30 * MIN,
@@ -344,7 +382,8 @@ fn open_times_always_keep_every_rule() {
                 Some(o) => o.ranges.clone(),
                 None => a.windows.iter().filter(|w| w.weekday == (day / DAY + 4).rem_euclid(7)).map(|w| (w.start_min, w.end_min)).collect(),
             };
-            assert!(hours.iter().any(|&(hs, he)| hs <= m && m + a.minutes <= he), "case {case}: inside the owner's hours");
+            let step = if a.step == 0 { a.minutes } else { a.step };
+            assert!(hours.iter().any(|&(hs, he)| hs <= m && m + a.minutes <= he && (m - hs) % step == 0), "case {case}: inside the owner's hours, on a step");
             assert!((1..=a.seats).contains(&o.places), "case {case}: places");
             for b in a.booked.iter().filter(|b| !b.same_type) {
                 assert!(!(b.start < s + dur + after && b.end > s - before), "case {case}: clear of other bookings and their buffers");

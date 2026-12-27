@@ -95,6 +95,8 @@ pub struct Booked {
 #[derive(Clone, Debug, Default)]
 pub struct Ask {
     pub minutes: i64,
+    /// Minutes from one start to the next; 0 is the meeting's own length.
+    pub step: i64,
     pub from: i64,
     pub to: i64,
     pub now: i64,
@@ -130,6 +132,7 @@ pub fn cut_out(b: (i64, i64), hole: (i64, i64)) -> impl Iterator<Item = (i64, i6
 pub fn base_slots(z: &impl Zone, a: &Ask, busy: &[(i64, i64)]) -> Vec<i64> {
     let l = &a.limits;
     let (dur, before, after) = (a.minutes * MIN, l.buffer_before * MIN, l.buffer_after * MIN);
+    let step = if a.step == 0 { a.minutes } else { a.step };
     let mut out = Vec::new();
     let (first, last) = (local_day(z, a.from), local_day(z, a.to));
     let mut day = first;
@@ -145,7 +148,7 @@ pub fn base_slots(z: &impl Zone, a: &Ask, busy: &[(i64, i64)]) -> Vec<i64> {
                 let wall = day + m * MIN;
                 let start = zoned_to_utc(z, wall);
                 let end = start + dur;
-                m += a.minutes;
+                m += step;
                 // A wall time skipped by a spring-forward change doesn't exist that day.
                 if start + z.offset(start) != wall || start < a.from || end > a.to || limit_broken(z, start, a.now, l).is_some() {
                     continue;

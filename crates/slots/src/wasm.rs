@@ -7,7 +7,7 @@ use crate::{Ask, Booked, Limits, Override, Window, Zone, ics, local_day, open_ti
 use std::cell::RefCell;
 
 /// Bump with any change to the layouts below, in step with server/slots/slots.ts.
-pub const VERSION: i64 = 3;
+pub const VERSION: i64 = 4;
 /// The widest search the Worker makes is 62 days; this leaves room and keeps any one call bounded.
 const MAX_SPAN: i64 = 800 * crate::DAY;
 /// Whole milliseconds an f64 holds exactly.
@@ -63,12 +63,12 @@ impl<'a> Reader<'a> {
 }
 
 /// Reads an ask, laid out as
-/// version, length, minutes, from, to, now, `buffer_before`, `buffer_after`, `min_notice`, `max_days_ahead`, `daily_cap`, seats,
+/// version, length, minutes, step, from, to, now, `buffer_before`, `buffer_after`, `min_notice`, `max_days_ahead`, `daily_cap`, seats,
 /// hole (0, or 1 then start, end), then counted lists: windows (weekday, start, end), overrides (day, range count,
 /// then start, end for each range), busy (start, end), booked (same type 0 or 1, start, end).
 pub fn read_ask(buf: &[f64]) -> Result<Ask, Refused> {
     let mut r = Reader::open(buf)?;
-    let minutes = r.within(1, 1440)?;
+    let (minutes, step) = (r.within(1, 1440)?, r.within(0, 1440)?);
     let (from, to, now) = (r.num()?, r.num()?, r.num()?);
     if to < from || to - from > MAX_SPAN {
         return Err(Refused::Range);
@@ -100,7 +100,7 @@ pub fn read_ask(buf: &[f64]) -> Result<Ask, Refused> {
     let busy = (0..r.count(2)?).map(|_| Ok((r.num()?, r.num()?))).collect::<Result<_, Refused>>()?;
     let booked = (0..r.count(3)?).map(|_| Ok(Booked { same_type: r.within(0, 1)? == 1, start: r.num()?, end: r.num()? })).collect::<Result<_, Refused>>()?;
     r.done()?;
-    Ok(Ask { minutes, from, to, now, limits, daily_cap, seats, windows, overrides, busy, hole, booked })
+    Ok(Ask { minutes, step, from, to, now, limits, daily_cap, seats, windows, overrides, busy, hole, booked })
 }
 
 #[cfg(target_arch = "wasm32")]

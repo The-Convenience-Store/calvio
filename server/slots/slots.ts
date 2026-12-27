@@ -70,7 +70,7 @@ const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) 
 const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
 
 /** The layout version of crates/slots/src/wasm.rs; the engine refuses any other. */
-const VERSION = 3;
+const VERSION = 4;
 const REFUSED = ["", "the layout version differs", "the request's length is wrong", "a value isn't a whole number", "a value is out of range"];
 const UNREAD = ["", "it isn't text", "a time can't be read", "a repeat rule can't be read", "a repeat runs too long"];
 
@@ -132,7 +132,8 @@ export function openTimes(o: OpenAsk): { start: number; places: number }[] {
   const l = o.limits ?? NO_LIMITS;
   const booked = o.booked ?? [];
   // The layout read_ask in crates/slots/src/wasm.rs reads, after the version and length.
-  const ask = [o.minutes, o.fromMs, o.toMs, o.nowMs, l.bufferBefore, l.bufferAfter, l.minNotice, l.maxDaysAhead, o.dailyCap ?? 0, o.seats ?? 1,
+  // The 0 is the step between starts: none, so they follow the meeting's length.
+  const ask = [o.minutes, 0, o.fromMs, o.toMs, o.nowMs, l.bufferBefore, l.bufferAfter, l.minNotice, l.maxDaysAhead, o.dailyCap ?? 0, o.seats ?? 1,
     ...(o.hole ? [1, o.hole.start, o.hole.end] : [0]),
     o.windows.length, ...o.windows.flatMap((w) => [w.weekday, w.startMin, w.endMin]),
     o.overrides?.size ?? 0, ...[...(o.overrides ?? [])].flatMap(([day, rs]) => [Date.parse(day + "T00:00:00Z"), rs.length, ...rs.flatMap((r) => [r.startMin, r.endMin])]),
