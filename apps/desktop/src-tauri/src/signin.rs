@@ -308,7 +308,7 @@ document.documentElement.append(f); f.submit(); }})()"#
 /// The Mac ties an entry to the build that saved it. These never ask the person: main switches the questions off.
 #[cfg(target_os = "macos")]
 mod mac {
-    use security_framework::item::{ItemClass, ItemSearchOptions};
+    use security_framework::item::{ItemClass, ItemSearchOptions, Reference, SearchResult};
     use security_framework::os::macos::keychain::SecKeychain;
     use security_framework::os::macos::passwords::find_generic_password;
 
@@ -320,14 +320,18 @@ mod mac {
         String::from_utf8(secret.to_owned()).ok()
     }
 
-    /// Deletes without reading.
+    /// Deletes without reading. Through the item itself: deleting by search is refused for one an older build made.
     pub fn delete(keychain: Option<&SecKeychain>, service: &str, account: &str) {
         let mut entry = ItemSearchOptions::new();
-        entry.class(ItemClass::generic_password()).service(service).account(account);
+        entry.class(ItemClass::generic_password()).service(service).account(account).load_refs(true);
         if let Some(k) = keychain {
             entry.keychains(std::slice::from_ref(k));
         }
-        let _ = entry.delete();
+        for found in entry.search().unwrap_or_default() {
+            if let SearchResult::Ref(Reference::KeychainItem(item)) = found {
+                item.delete();
+            }
+        }
     }
 }
 
