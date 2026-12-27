@@ -13,14 +13,14 @@ export const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export function setup(over: Record<string, unknown> = {}) {
   const raw = new DatabaseSync(":memory:"), dir = join(import.meta.dirname, "../../migrations");
   for (const f of readdirSync(dir).sort()) raw.exec(readFileSync(join(dir, f), "utf8"));
-  const stmt = (sql: string, args: unknown[] = []): any => ({
-    bind: (...a: unknown[]) => stmt(sql, a),
-    first: async () => (raw.prepare(sql).get as Function)(...args) ?? null,
-    all: async () => ({ results: (raw.prepare(sql).all as Function)(...args) }),
-    run: async () => ({ meta: { changes: changed(raw, sql, args) } }),
-    inBatch() { return /^\s*SELECT/i.test(sql) ? this.all() : this.run(); },
-  });
-  const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { const out = []; for (const x of s) out.push(await x.inBatch()); return out; } }, APP_NAME: "booking", LINK_KEY: "link-key", RESEND_API_KEY: "re_test", EMAIL_FROM: "Booking <hi@example.com>", ...over };
+  const stmt = (sql: string, args: unknown[] = []): any => {
+    const first = () => (raw.prepare(sql).get as Function)(...args) ?? null;
+    const all = () => ({ results: (raw.prepare(sql).all as Function)(...args) });
+    const run = () => ({ meta: { changes: changed(raw, sql, args) } });
+    return { bind: (...a: unknown[]) => stmt(sql, a), first: async () => first(), all: async () => all(), run: async () => run(), now: () => (/^\s*SELECT/i.test(sql) ? all() : run()) };
+  };
+  // A batch is one transaction, with nothing else in between, as D1's is.
+  const env: any = { DB: { prepare: (sql: string) => stmt(sql), batch: async (s: any[]) => { raw.exec("BEGIN"); try { const out = s.map((x) => x.now()); raw.exec("COMMIT"); return out; } catch (e) { raw.exec("ROLLBACK"); throw e; } } }, APP_NAME: "booking", LINK_KEY: "link-key", RESEND_API_KEY: "re_test", EMAIL_FROM: "Booking <hi@example.com>", ...over };
   const before = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => (new URL(String(input)).origin === "https://api.resend.com" ? Response.json({ id: "e" }) : before(input, init))) as typeof fetch;
   const insert = (table: string, row: Record<string, any>) => raw.prepare(`INSERT INTO ${table} (${Object.keys(row)}) VALUES (${Object.keys(row).map(() => "?")})`).run(...Object.values(row));

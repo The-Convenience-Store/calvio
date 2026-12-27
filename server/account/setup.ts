@@ -12,7 +12,9 @@ export async function quickStart(env: Env, owner: User & { setup_step?: number }
   const p = await updateProfile(env, owner, { handle: a.handle ?? owner.handle, timezone: a.timezone ?? owner.timezone });
   const me = { ...owner, handle: p.handle, timezone: p.timezone };
   await setAvailability(env.DB, me, { timezone: p.timezone, windows: WEEKDAYS_9_TO_5 });
-  const et = (await listEventTypes(env.DB, me))[0] ?? await createEventType(env.DB, me, { slug: "30min", title: "30 minute meeting", minutes: 30 }, await meetReady(env, me));
+  const et = (await listEventTypes(env.DB, me))[0] ?? await createEventType(env.DB, me, { slug: "30min", title: "30 minute meeting", minutes: 30 }, await meetReady(env, me))
+    // Asked twice at once, such as from two tabs: the other one made it.
+    .catch(async (e) => (await listEventTypes(env.DB, me))[0] ?? Promise.reject(e));
   await env.DB.prepare("UPDATE users SET setup_step = 1, started_at = ?1 WHERE id = ?2").bind(Date.now(), owner.id).run();
   return { link: `${siteOf(env)}/${p.handle}/${et.slug}`, handle: p.handle, timezone: p.timezone, event_type: et.title, hours: "Monday to Friday, 9 to 5" };
 }

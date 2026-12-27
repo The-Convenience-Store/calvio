@@ -193,6 +193,9 @@ test("only JSON is taken", async () => {
 });
 
 test("a quick reload writes nothing, and picks are once a day, so never more than visits", async (t) => {
+  // Midday: in a day's last hour, an hour on is the next day.
+  let now = Math.floor(Date.now() / DAY) * DAY + DAY / 2;
+  t.mock.method(Date, "now", () => now);
   const s = await host();
   await s.visit();
   await s.picked();
@@ -200,8 +203,7 @@ test("a quick reload writes nothing, and picks are once a day, so never more tha
   for (let n = 0; n < 40; n++) { await s.visit(); await s.picked(); }
   assert.equal(s.changes(), before);
   // An hour on, the visit counts again and the pick doesn't.
-  const later = Date.now() + 3_600_000;
-  t.mock.method(Date, "now", () => later);
+  now += 3_600_000;
   await s.visit();
   await s.picked();
   assert.deepEqual([s.rows()[0].visits, s.rows()[0].picked], [2, 1]);
