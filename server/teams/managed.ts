@@ -101,6 +101,8 @@ export async function updateManaged(env: Env, user: User, { page, row, fields: c
   await env.DB.batch([
     env.DB.prepare("UPDATE managed_types SET fields = ?, locked = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(next), JSON.stringify(locked), at, row.id),
     ...(cols.length ? [env.DB.prepare(`UPDATE event_types SET ${cols.map((k) => k + " = ?").join(", ")} WHERE ${own}`).bind(...cols.map(value), row.id)] : []),
+    // Never locked, but the admin's page says what guests will see, so moving the switch moves every copy's.
+    ...(next.hide_guests !== Boolean(cur.hide_guests) ? [env.DB.prepare(`UPDATE event_types SET hide_guests = ? WHERE ${own}`).bind(Number(next.hide_guests), row.id)] : []),
     ...(locked.includes("confirm") ? [env.DB.prepare(`UPDATE event_types SET release_since = CASE WHEN release_hours IS NULL THEN NULL ELSE COALESCE(release_since, ?) END WHERE ${own}`).bind(at, row.id),
       env.DB.prepare(`UPDATE bookings SET release_at = NULL WHERE release_at IS NOT NULL AND event_type_id IN (SELECT id FROM event_types WHERE ${own} AND release_hours IS NULL)`).bind(row.id)] : []),
   ]);

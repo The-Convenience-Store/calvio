@@ -184,3 +184,16 @@ test("locking the limits also locks whether guests can add colleagues", async ()
   await s.change(et.id, { guests_off: false });
   assert.equal(s.n("SELECT SUM(guests_off) AS n FROM event_types"), 0);
 });
+
+test("the admin's guest switch reaches the copies when it's changed, and not on other saves", async () => {
+  const s = await shared(), et = await s.give({ seats: 3 });
+  const hidden = async () => [(await s.mine(s.bo))[0].hide_guests, (await s.mine(s.cy))[0].hide_guests];
+  await s.change(et.id, { hide_guests: true });
+  assert.deepEqual(await hidden(), [true, true]);
+  // A member's own choice stays until the admin moves the switch again.
+  await s.call(s.bo, "update_event_type", { id: (await s.mine(s.bo))[0].id, hide_guests: false });
+  await s.change(et.id, { hide_guests: true, description: "New words" });
+  assert.deepEqual(await hidden(), [false, true]);
+  await s.change(et.id, { hide_guests: false });
+  assert.deepEqual(await hidden(), [false, false]);
+});

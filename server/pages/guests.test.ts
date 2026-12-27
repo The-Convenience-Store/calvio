@@ -22,3 +22,13 @@ test("the invite comes from the type's own calendar, or the one new bookings go 
   const list = [{ connection_id: "a", gets_new_bookings: false }, { connection_id: "b", gets_new_bookings: true }];
   assert.deepEqual([writesTo(list, "a")?.connection_id, writesTo(list)?.connection_id], ["a", "b"]);
 });
+
+test("a Meet or Teams place sends the invite to an account that can make it, as the server does", () => {
+  const account = (connection_id: string, provider: string, gets_new_bookings = false, teams_ready?: boolean) => ({ connection_id, provider, gets_new_bookings, teams_ready, new_events_calendar: "cal" });
+  const list = [account("g", "google"), account("o", "outlook", false, true), account("a", "caldav", true)];
+  assert.equal(writesTo(list, undefined, "google_meet")?.connection_id, "g");
+  assert.equal(writesTo(list, "a", "google_meet")?.connection_id, "g");
+  assert.equal(writesTo(list, undefined, "teams")?.connection_id, "o");
+  assert.equal(writesTo(list, undefined, "in_person")?.connection_id, "a");
+  assert.equal(writesTo([account("o", "outlook", false, false), list[2]], undefined, "teams")?.connection_id, "a");
+});

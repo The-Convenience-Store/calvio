@@ -166,7 +166,7 @@ function PollForm({ poll, hour12, when, onDone }: { poll?: Poll; hour12: boolean
             <p id="poll_closes_hint" className="text-sm text-muted-foreground">Optional. Without it, answers stop once the last time passes.</p>
           </div>
         </div>
-        {!poll && et && accounts && <SeeEachOther invites={showsInvitees(writesTo(accounts, et.write_calendar?.connection_id)?.provider)} {...pollSwitch(!!et.hide_guests, hideGuests)} onChange={setHideGuests} />}
+        {!poll && et && accounts && <SeeEachOther invites={showsInvitees(writesTo(accounts, et.write_calendar?.connection_id, et.location?.kind)?.provider)} {...pollSwitch(!!et.hide_guests, hideGuests)} onChange={setHideGuests} />}
         <DialogFooter><Button type="submit" disabled={saving || times.length < 2}>{poll ? "Save poll" : "Make poll"}</Button></DialogFooter>
       </>)}
     </form>

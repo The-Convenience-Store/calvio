@@ -34,7 +34,7 @@ import { Field, QuestionList, fromDraft, toDraft, type Draft } from "./Questions
 import { AFTER_SUMMARY, AfterBookingFields, fromAfterDraft, toAfterDraft } from "./AfterBooking";
 import { Switch } from "@/ui/switch";
 import { SeeEachOther } from "./SeeEachOther";
-import { editorSwitch } from "./guests";
+import { editorSwitch, writesTo } from "./guests";
 import { LOCKS, LOCK_KEYS, type Lock } from "../../server/shared/locks";
 import { KINDS, PLACES, sentLocation, copyText, guestSite, dur, limitText, names, type EventType, type Location, type Profile, type Question } from "../format";
 
@@ -627,7 +627,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
           {(!team || each) && <Fixed on={fixed("seats")}><NumField id="seats" label="Guests per time" hint="For workshops and classes. Leave empty for one guest. Guests share one calendar event and meeting." max={100} value={seats} onChange={(e) => setSeats(e.target.value)}
             disabled={own && !(+seats > 1) && (spots.length > 1 || lengths.length > 1)} /></Fixed>}
           {(() => {
-            const provider = (goes === "default" ? first : picked)?.provider, kind = editorSwitch({ seats: +seats, team: !!team, listed, provider });
+            const provider = writesTo(accounts, goes === "default" ? undefined : picked?.connection_id, own ? spots[0]?.kind : loc.kind)?.provider, kind = editorSwitch({ seats: +seats, team: !!team, listed, provider });
             return kind && <SeeEachOther invites={kind === "switch"} hide={hideGuests} onChange={setHideGuests} />;
           })()}
           {me.colleague_guests === "on" && <Fixed on={fixed("limits")}><div className="flex items-start justify-between gap-4">
