@@ -134,6 +134,14 @@ test("round robin and collective team slots use each host's first set with a 15 
   }
 });
 
+test("a 45 minute meeting everyone joins keeps its 30 minute start times", async () => {
+  const s = await setup();
+  const id = (await s.make({ slug: "both", title: "Both", minutes: 45, start_every: 30, mode: "collective" })).id;
+  const slots = await teamSlots(s.env, { et: await type(s, id), hosts: [s.ava, s.bo] }, day(2), 1);
+  // The other hosts' hours are read in smaller pieces, so only the first host's times follow the step.
+  assert.deepEqual(slots.map(hhmm), Array.from({ length: 15 }, (_, i) => hhmm(at(2, 9) + i * 30 * M)));
+});
+
 test("all hours covers every set, bookings_outside follows each set, and removal follows datesInAll", async () => {
   const s = await setup(), db = s.env.DB;
   const second = (await addHours(db, s.ava, { name: "Evenings" })).id;
