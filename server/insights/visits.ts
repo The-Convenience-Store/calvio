@@ -84,15 +84,16 @@ export async function pruneVisits(db: D1Database, now = Date.now()) {
 
 type Row = { event_type_id: string; kind: string; source: string; visits: number; no_time: number; picked: number; booked: number };
 
-/**
- * What the owner is shown for these links between two days (both as UTC midnight of the date, both included). Each step is capped at
- * the one before, and a tag is named only from 5 visits, since a tag made for one person would say who came.
- */
-export async function visitReport(db: D1Database, types: { id: string; min_notice: number }[], from: number, to: number, most = Infinity) {
-  const rows = (await db.prepare(`SELECT event_type_id, kind, source, SUM(visits) AS visits, SUM(no_time) AS no_time, SUM(picked) AS picked, SUM(booked) AS booked FROM visits
+/** The totals for these links between two days (both as UTC midnight of the date, both included), each step capped at the one before. */
+async function totals(db: D1Database, types: { id: string }[], from: number, to: number) {
+  return (await db.prepare(`SELECT event_type_id, kind, source, SUM(visits) AS visits, SUM(no_time) AS no_time, SUM(picked) AS picked, SUM(booked) AS booked FROM visits
     WHERE event_type_id IN (SELECT value FROM json_each(?1)) AND day BETWEEN ?2 AND ?3 GROUP BY event_type_id, kind, source`)
     .bind(JSON.stringify(types.map((t) => t.id)), from / DAY, to / DAY).all<Row>()).results
     .map((r) => { const picked = Math.min(r.picked, r.visits); return { ...r, picked, booked: Math.min(r.booked, picked) }; });
+}
+
+/** What the owner is shown from those totals. A tag is named only from 5 visits, since a tag made for one person would say who came. */
+function shape(rows: Row[], types: { id: string; min_notice: number }[]) {
   const sum = (list: Row[], key: "visits" | "no_time" | "picked" | "booked") => list.reduce((t, r) => t + r[key], 0);
   const hidden = new Set(types.filter((t) => t.min_notice >= NEVER_SOON).map((t) => t.id));
   const counts = (list: Row[], none: boolean) => ({ total: sum(list, "visits"), picked_time: sum(list, "picked"), booked: sum(list, "booked"), no_free_time: none ? null : sum(list.filter((r) => !hidden.has(r.event_type_id)), "no_time") });
@@ -108,20 +109,23 @@ export async function visitReport(db: D1Database, types: { id: string; min_notic
     at.list.push(...list);
     shown.set(as, at);
   }
-  // The days counting stopped on, worked out from the totals. The number is the server's, whoever's links were asked for.
-  const full = most === Infinity || !most ? [] : (await db.prepare("SELECT day FROM visits WHERE day BETWEEN ? AND ? GROUP BY day HAVING SUM(visits) >= ? ORDER BY day").bind(from / DAY, to / DAY, most).all<{ day: number }>()).results;
   return {
-    stopped: full.map((r) => isoDay(r.day * DAY)),
     all: { ...counts(rows, types.length > 0 && hidden.size === types.length), sources: [...shown.values()].map((s) => ({ kind: s.kind, name: s.name, visits: sum(s.list, "visits"), picked_time: sum(s.list, "picked"), booked: sum(s.list, "booked") }))
       .filter((s) => s.visits).sort((a, b) => b.visits - a.visits || String(a.name).localeCompare(String(b.name))) },
     of: (id: string) => counts(rows.filter((r) => r.event_type_id === id), hidden.has(id)),
   };
 }
 
-/** For the account export: each event type over everything that's kept, under the same rules as the screen. */
+export async function visitReport(db: D1Database, types: { id: string; min_notice: number }[], from: number, to: number, most = Infinity) {
+  const shown = shape(await totals(db, types, from, to), types);
+  // The days counting stopped on, worked out from the totals. The number is the server's, whoever's links were asked for.
+  const full = most === Infinity || !most ? [] : (await db.prepare("SELECT day FROM visits WHERE day BETWEEN ? AND ? GROUP BY day HAVING SUM(visits) >= ? ORDER BY day").bind(from / DAY, to / DAY, most).all<{ day: number }>()).results;
+  return { ...shown, stopped: full.map((r) => isoDay(r.day * DAY)) };
+}
+
+/** For the account export: each event type over everything that's kept, under the same rules as the screen. Asked for all of them at once. */
 export async function visitExport(db: D1Database, ownerId: string) {
   const types = (await db.prepare("SELECT id, min_notice FROM event_types WHERE user_id = ? ORDER BY rowid").bind(ownerId).all<{ id: string; min_notice: number }>()).results;
-  const today = Math.floor(Date.now() / DAY) * DAY;
-  const each = await Promise.all(types.map(async (t) => ({ event_type_id: t.id, ...(await visitReport(db, [t], today - KEEP_DAYS * DAY, today + DAY)).all })));
-  return each.filter((v) => v.total);
+  const today = Math.floor(Date.now() / DAY) * DAY, rows = await totals(db, types, today - KEEP_DAYS * DAY, today + DAY);
+  return types.map((t) => ({ event_type_id: t.id, ...shape(rows.filter((r) => r.event_type_id === t.id), [t]).all })).filter((v) => v.total);
 }

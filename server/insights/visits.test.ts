@@ -136,6 +136,22 @@ test("reloads at the same moment write once", async () => {
   assert.equal(s.changes() - before, 2, "one reload row and one total");
 });
 
+test("the account export asks the database no more often for 60 event types than for one", async () => {
+  const s = await host(), today = Math.floor(Date.now() / DAY);
+  const real = s.env.DB.prepare;
+  let asked = 0;
+  s.env.DB.prepare = (sql: string) => (asked++, real(sql));
+  const count = async () => { asked = 0; const got = await exportData(s.env, s.ava); return { asked, got }; };
+  const one = await count();
+  for (let n = 0; n < 59; n++) s.insert("event_types", { id: "et_" + n, user_id: "ava", slug: "s" + n, title: "T" + n, minutes: 30, active: n % 2 });
+  const first = (await s.run("list_event_types")).find((t: any) => t.slug === "coach").id as string;
+  for (const id of [first, "et_0", "et_1"]) s.insert("visits", { event_type_id: id, day: today, kind: "site", source: "a.example", visits: 3, picked: 2, booked: 1 });
+  const many = await count();
+  assert.equal(many.asked, one.asked);
+  const line = { total: 3, picked_time: 2, booked: 1, no_free_time: 0, sources: [{ kind: "site", name: "a.example", visits: 3, picked_time: 2, booked: 1 }] };
+  assert.deepEqual(many.got.visits, [first, "et_0", "et_1"].map((event_type_id) => ({ event_type_id, ...line })));
+});
+
 test("only JSON is taken", async () => {
   const s = await host();
   const form = await s.send("/api/visit", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ handle: "ava", slug: "coach" }) });
