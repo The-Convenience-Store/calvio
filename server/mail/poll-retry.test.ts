@@ -1,7 +1,7 @@
 // A poll booked for several people shares one meeting. When the calendar is down at that moment, the retry has to make the same one.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bookPoll, cancelBooking, rescheduleBooking, retryCalendar, type Calendar } from "../bookings/booking.ts";
+import { approveBooking, bookPoll, cancelBooking, rescheduleBooking, retryCalendar, type Calendar } from "../bookings/booking.ts";
 import { HOUR, setup } from "../test/owner.fake.ts";
 
 async function booked(location: unknown = null) {
@@ -52,4 +52,27 @@ test("one cancelled before the retry leaves the others their event", async () =>
   await cancelBooking(t.db, t.cal, t.ava, t.made[0]!.id);
   await t.retry();
   assert.deepEqual(t.state.events, [{ title: "Team chat", on: ["dana@example.com"] }]);
+});
+
+test("a group time with the owner's link: one who joins after a failed add joins the event that did get made", async () => {
+  const s = setup(), ava = s.owner("ava"), db = s.env.DB;
+  await s.call(ava, "create_event_type", { slug: "class", title: "Class", minutes: 30, seats: 5 });
+  const et = s.raw.prepare("SELECT * FROM event_types WHERE slug = 'class'").get() as any, start = Math.ceil(Date.now() / HOUR) * HOUR + 24 * HOUR;
+  const state = { down: false, made: 0 };
+  const cal = { busy: async () => [], setGuests: async () => {},
+    createEvent: async () => { if (state.down) throw new Error("calendar down"); return { id: "ev" + ++state.made, meetUrl: null }; } } as unknown as Calendar;
+  const join = async (id: string, at: number) => {
+    const b = { id, event_type_id: et.id, user_id: "ava", start_utc: start, end_utc: start + HOUR / 2, guest_name: id, guest_email: id + "@example.com", created_at: at, status: "pending", meet_url: "https://meet.example.com/ava" };
+    s.insert("bookings", { ...b, scheduled_at: at });
+    // Approving is the shortest way into addMeeting, which every booking goes through.
+    await approveBooking(db, cal, ava, id);
+  };
+  const ids = () => s.raw.prepare("SELECT calendar_event_id AS e FROM bookings ORDER BY created_at").all().map((r: any) => r.e);
+
+  state.down = true; await join("a", 1);
+  state.down = false; await join("b", 2);
+  await join("c", 3);
+  assert.deepEqual([state.made, ids()], [1, [null, "ev1", "ev1"]]);
+  await retryCalendar(db, cal, Date.now() + 24 * HOUR);
+  assert.deepEqual([state.made, ids()], [1, ["ev1", "ev1", "ev1"]], "the first one's retry joins too");
 });

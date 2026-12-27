@@ -817,7 +817,7 @@ export async function bookPoll(db: D1Database, cal: Calendar, user: User, eventT
 /** A guest joining a group session shares its meeting and calendar event, and is added to the event's guests. False if there's none yet. */
 async function joinMeeting(db: D1Database, cal: Calendar, user: User, et: EventType, b: Booking) {
   const mate = await db.prepare(`SELECT * FROM bookings WHERE event_type_id = ? AND start_utc = ? AND status = 'confirmed' AND id <> ?
-    AND (calendar_event_id IS NOT NULL OR meet_url IS NOT NULL) ORDER BY created_at LIMIT 1`).bind(et.id, b.start_utc, b.id).first<Booking>();
+    AND (calendar_event_id IS NOT NULL OR meet_url IS NOT NULL) ORDER BY calendar_event_id IS NULL, created_at LIMIT 1`).bind(et.id, b.start_utc, b.id).first<Booking>();
   if (!mate) return false;
   const m = parsed(mate);
   if (b.location && m.location?.meeting_id) b.location = { ...b.location, meeting_id: m.location.meeting_id, join_url: m.location.join_url };
