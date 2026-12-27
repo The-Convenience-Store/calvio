@@ -10,7 +10,7 @@ import { localDay, planDates, runLength, runStarts, zonedToUtc, type Planned } f
 import { ampm, dated, inLang, keepLang, say, resay } from "../pages/words.ts";
 
 const DAY = 86_400_000;
-/** How far from its own date a meeting can be put when that date is taken. Neighbouring weeks never share a day. */
+/** How far from its own date a meeting can be put when that date is taken. Neighbouring weeks never share a day. Also in crates/slots/src/series.rs. */
 const NEAR = 3;
 /** openSlots reads at most 62 days at a time, and a day can have 25 hours. */
 const SPAN = 61;
