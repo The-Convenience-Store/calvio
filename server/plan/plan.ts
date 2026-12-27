@@ -39,8 +39,19 @@ function limitsFrom(given: Record<string, unknown> | undefined) {
   return limits;
 }
 
-/** The owner's plan, or null when this server has no plans (self-hosted). Cached for a few minutes per owner; `refresh` asks again sooner, unless Platform is down. */
-export async function planOf(env: Env, user: User, refresh = false): Promise<Plan | null> {
+/** Asks under way, by the request's own owner, so no promise is shared between requests. */
+const asking = new WeakMap<User, Promise<Plan | null>>();
+
+/** The owner's plan, or null when this server has no plans (self-hosted). Cached for a few minutes per owner; `refresh` asks again sooner, unless Platform is down.
+ * Wanted twice at once it's asked for once: a second ask that failed late would write over the first one's answer. */
+export function planOf(env: Env, user: User, refresh = false): Promise<Plan | null> {
+  if (refresh) return readPlan(env, user, true);
+  let plan = asking.get(user);
+  if (!plan) asking.set(user, (plan = readPlan(env, user, false).finally(() => asking.delete(user))));
+  return plan;
+}
+
+async function readPlan(env: Env, user: User, refresh: boolean): Promise<Plan | null> {
   if (!env.ACCOUNT_URL || !env.PLATFORM) return null;
   const row = await env.DB.prepare("SELECT account_sub, plan_json, plan_at FROM users WHERE id = ?").bind(user.id)
     .first<{ account_sub: string | null; plan_json: string | null; plan_at: number }>();
