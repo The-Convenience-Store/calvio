@@ -494,7 +494,7 @@ async function route(req: Request, env: B.Env): Promise<Response> {
   if (path === "/dashboard" && req.method === "GET") {
     const join = A.readCookie(req, JOIN);
     if (join && /^[\w-]{43}$/.test(join) && (await getOwner(req, env))) return redirect("/join/" + join, `${JOIN}=; Path=/dashboard; HttpOnly; SameSite=Lax; Max-Age=0${A.secure(req)}`);
-    return (await getOwner(req, env)) ? ownerApp(req, env, { page: "dashboard", local: Boolean(env.local) }) : redirect("/login");
+    return (await getOwner(req, env)) ? ownerApp(req, env, { page: "dashboard", hosted: A.hosted(env), local: Boolean(env.local) }) : redirect("/login");
   }
   if ((path === "/app" || path === "/app/") && req.method === "GET") return redirect("/dashboard");
   // An open dashboard polls this to notice the server was updated, and offers a reload.

@@ -2612,7 +2612,7 @@ test("a confirm email that isn't needed any more is dropped, and one that bounce
 
 test("asking guests needs emails on and a sensible number of hours", async () => {
   const o = await busyOwner("u_hrs", "Hrs");
-  assert.match((await o.mcp("update_event_type", { id: o.et.id, confirm_hours: 24 })).out, /Turn emails on/);
+  assert.match((await o.mcp("update_event_type", { id: o.et.id, confirm_hours: 24 })).out, /Email isn.t ready yet/);
   assert.equal((await o.mcp("update_event_type", { id: o.et.id, title: "Chat", confirm_hours: null })).out.confirm_hours, null);
   fakeResend();
   for (const bad of [1, 73, 2.5, "24"]) assert.match((await o.mcp("update_event_type", { id: o.et.id, confirm_hours: bad })).out, /2 to 72/);
@@ -2785,7 +2785,7 @@ test("freeing times is off by default, needs a yes to turn on, and never frees w
   assert.equal(o.et.release_hours, null);
   assert.equal((await o.mcp("get_profile")).out.email_results, "off");
   Object.assign(env, { RESEND_API_KEY: "re_test", EMAIL_FROM: "Booking <hi@example.com>" });
-  assert.match((await o.mcp("update_event_type", { id: o.et.id, confirm_hours: 24, release_hours: 4, confirm: true })).out, /delivery results/);
+  assert.match((await o.mcp("update_event_type", { id: o.et.id, confirm_hours: 24, release_hours: 4, confirm: true })).out, /Freeing times isn.t ready yet/);
   fakeResend();
   assert.equal((await o.mcp("get_profile")).out.email_results, "on");
   const set = async (a: object) => (await o.mcp("update_event_type", { id: o.et.id, ...a })).out;

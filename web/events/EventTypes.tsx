@@ -23,6 +23,7 @@ import {
 } from "@/ui/alert-dialog";
 import { cn } from "@/ui/utils";
 import { act } from "../api";
+import { emailOff } from "../ui/self-host";
 import { calendarName, calendarsOf, type Account, type Calendars } from "../calendar/use-setup";
 import { EmptyState } from "../ui/HeroArt";
 import { copy } from "../ui/copy";
@@ -587,14 +588,14 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
           <div className="flex items-start justify-between gap-6">
             <div className="grid gap-1">
               <Label htmlFor="waitlist">Tell guests when a time opens up</Label>
-              <p id="waitlist_hint" className="text-sm text-muted-foreground">{me.emails !== "on" ? "Guests are told by email, and emails are off on this server." : +seats > 1 ? "This only works with one guest per time." : hidden ? "Guests can't join while this is hidden from your page." : "Guests who find no time leave their email and the days that work. They're told one at a time, 30 minutes apart, and the time isn't held."}</p>
+              <p id="waitlist_hint" className="text-sm text-muted-foreground">{me.emails !== "on" ? emailOff.waitlist : +seats > 1 ? "This only works with one guest per time." : hidden ? "Guests can't join while this is hidden from your page." : "Guests who find no time leave their email and the days that work. They're told one at a time, 30 minutes apart, and the time isn't held."}</p>
             </div>
             <Switch id="waitlist" aria-describedby="waitlist_hint" checked={waitlist && !(+seats > 1)} onCheckedChange={setWaitlist} disabled={(me.emails !== "on" && !waitlist) || +seats > 1} />
           </div>
         </Section>}
 
         <Section title="Ask guests to confirm" summary={confirm === "none" ? "Not asked" : confirm + " hours before"} open={confirm !== "none"} fixed={fixed("confirm")}>
-          <Field label="When to ask" id="confirm" hint={me.emails === "on" ? "Guests get an email with a button to say they're coming, and you see who has. People who already booked are asked too." : "Guests are asked by email, and emails are off on this server."}>
+          <Field label="When to ask" id="confirm" hint={me.emails === "on" ? "Guests get an email with a button to say they're coming, and you see who has. People who already booked are asked too." : emailOff.confirm}>
             <Select value={confirm} onValueChange={setConfirm} disabled={me.emails !== "on"}>
               <SelectTrigger id="confirm" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -604,7 +605,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
             </Select>
           </Field>
           {confirm !== "none" && (
-            <Field label="If they don't answer" id="release" hint={me.email_results !== "on" ? "Freeing times needs delivery results from your email provider, and they aren't connected on this server." : +confirm < 4 ? "Ask at least 4 hours before to free the time." : "You and your guest are both warned first. If we can't be sure our emails reached them, the meeting stays."}>
+            <Field label="If they don't answer" id="release" hint={me.email_results !== "on" ? emailOff.release : +confirm < 4 ? "Ask at least 4 hours before to free the time." : "You and your guest are both warned first. If we can't be sure our emails reached them, the meeting stays."}>
               <Select value={frees} onValueChange={setRelease} disabled={me.email_results !== "on" || (!releases.length && frees === "none")}>
                 <SelectTrigger id="release" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>

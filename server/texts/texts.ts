@@ -1,5 +1,6 @@
 // Text reminders. An owner connects their own Twilio account, a guest ticks a box when they book, and each reminder is
 // written down before it's sent, so two runs at once send one text and a lost answer doesn't send a second.
+import { hosted } from "../auth/auth.ts";
 import { guestSite, monthStart, need, overLimit, UserError, type Booking, type Env, type EventType, type User } from "../bookings/booking.ts";
 import { emailOn, linkKey, manageToken, render, type Mail } from "../mail/email.ts";
 import { planOf } from "../plan/plan.ts";
@@ -55,7 +56,7 @@ export async function getSetup(env: Env, user: User, origin = env.origin ?? "") 
 }
 
 export async function connect(env: Env, user: User, a: { account_sid?: unknown; auth_token?: unknown; sender?: unknown }) {
-  need(textsOn(env), "Add TOKEN_KEY to the server's settings to send texts");
+  need(textsOn(env), hosted(env) ? "Texts aren't ready yet" : "Add TOKEN_KEY to the server's settings to send texts");
   need(await inPlan(env, user), "Your plan doesn't include text reminders", 402);
   const account_sid = String(a.account_sid ?? "").trim(), token = String(a.auth_token ?? "").trim(), sender = cleanPhone(a.sender);
   need(/^AC[0-9a-f]{32}$/i.test(account_sid), "Enter your Twilio Account SID. It starts with AC.");

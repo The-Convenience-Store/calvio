@@ -15,19 +15,17 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/ui/alert-dialog";
 import { act } from "../api";
+import { NotReady, SETTINGS } from "../ui/self-host";
 import { calendarName, calendarsOf, type Account, type Calendars as All } from "./use-setup";
 
 const KIND = {
   google: { name: "Google Calendar", start: "/oauth/google/start", set: "set_calendars", disconnect: "disconnect_calendar",
-    hint: "To connect Google Calendar, add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and TOKEN_KEY to the server's settings.",
     broken: "Google stopped letting us in, so guests see no times. Reconnect to fix it.",
     lose: "Its busy times will stop blocking bookings, and new bookings won't go on it." },
   outlook: { name: "Outlook", start: "/oauth/microsoft/start", set: "set_outlook_calendars", disconnect: "disconnect_outlook",
-    hint: "To connect Outlook, add MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET and TOKEN_KEY to the server's settings.",
     broken: "Microsoft stopped letting us in, so guests see no times. Reconnect to fix it.",
     lose: "Its busy times will stop blocking bookings, and new bookings won't go on it. Microsoft Teams links need an Outlook account connected." },
   caldav: { name: "iCloud or other CalDAV", start: "", set: "set_caldav_calendars", disconnect: "disconnect_caldav",
-    hint: "To connect iCloud or another calendar, add TOKEN_KEY to the server's settings.",
     broken: "The app password stopped working, so guests see no times. Reconnect with a new one.",
     lose: "Its busy times will stop blocking bookings, new bookings won't go on it, and we forget the app password." },
 } as const;
@@ -114,7 +112,7 @@ export function Calendars() {
           })}
         </ul>
       )}
-      {KINDS.filter((k) => !all.can_connect[k]).map((k) => <p key={k} className="text-sm text-muted-foreground">{KIND[k].hint} See the self-hosting guide.</p>)}
+      {KINDS.filter((k) => !all.can_connect[k]).map((k) => <NotReady key={k} line={k === "caldav" ? "iCloud and other calendars aren't ready yet." : KIND[k].name + " isn't ready yet."}>{SETTINGS[k]}</NotReady>)}
 
       <Dialog open={!!login} onOpenChange={(v) => { if (!v) setLogin(null); }}>
         <DialogContent>{login && <Login start={login} onDone={() => { setLogin(null); load(); }} />}</DialogContent>

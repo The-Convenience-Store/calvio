@@ -13,6 +13,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/ui/alert-dialog";
 import { act } from "../api";
+import { INVITE_NOTE } from "../ui/self-host";
 import { LoadFailed } from "../ui/ErrorBoundary";
 import type { Profile } from "../format";
 import { EmptyState } from "../ui/HeroArt";
@@ -217,7 +218,7 @@ function InviteForm({ team, emails, onMade, onDone }: { team: Team; emails: bool
       <div className="grid gap-2">
         <Label htmlFor="invite-email">Email{!hosted && <span className="font-normal text-muted-foreground"> (optional)</span>}</Label>
         <Input id="invite-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required={hosted} autoComplete="off" aria-describedby="invite-help" />
-        {!hosted && <p id="invite-help" className="text-sm text-muted-foreground">{sends ? "Add it and we send them the link too." : "This only reminds you who the link is for. This server doesn't send email."}</p>}
+        {!hosted && <p id="invite-help" className="text-sm text-muted-foreground">{sends ? "Add it and we send them the link too." : INVITE_NOTE}</p>}
       </div>
       <div className="grid gap-2">
         <Label htmlFor="invite-role">Role</Label>

@@ -140,7 +140,7 @@ export function caldavWritable(r: CaldavRow, calendar: unknown) {
 
 /** Checks the login, finds the calendars and saves the connection. On a new account every calendar counts as busy, and the first one you can edit gets bookings. The same account keeps its choices. */
 export async function connectCaldav(env: Env, user: User, a: { server_url?: unknown; username?: unknown; password?: unknown }, room?: Room) {
-  if (!caldavConfigured(env)) throw new UserError("Add TOKEN_KEY to the server's settings to connect a calendar");
+  if (!caldavConfigured(env)) throw new UserError(hosted(env) ? "iCloud and other calendars aren't ready yet" : "Add TOKEN_KEY to the server's settings to connect a calendar");
   const server = checkServer(env, a.server_url);
   const username = String(a.username ?? "").trim(), password = String(a.password ?? "").trim();
   if (!username || username.length > 200) throw new UserError("Enter your username, usually your email address");

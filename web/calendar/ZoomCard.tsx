@@ -8,6 +8,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/ui/alert-dialog";
 import { act } from "../api";
+import { NotReady, SETTINGS } from "../ui/self-host";
 
 type ZoomStatus = { configured: boolean; connected: boolean; account?: string | null; needs_reconnect?: boolean; };
 
@@ -28,7 +29,7 @@ export function ZoomCard() {
         {!s.configured ? (
           <>
             <h2 className="font-medium">Zoom</h2>
-            <p className="text-sm text-muted-foreground">Add ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET and TOKEN_KEY to the server's settings to connect Zoom. See the self-hosting guide.</p>
+            <NotReady line="Zoom isn't ready yet.">{SETTINGS.zoom}</NotReady>
           </>
         ) : s.needs_reconnect ? (
           <>

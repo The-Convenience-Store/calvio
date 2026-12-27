@@ -15,6 +15,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/ui/alert-dialog";
 import { act } from "../api";
+import { emailOff } from "../ui/self-host";
 import type { EventType } from "../format";
 
 type Trigger = "before_start" | "after_end" | "no_show";
@@ -79,7 +80,7 @@ export function WorkflowsCard() {
         <CardDescription>Remind guests, follow up after a meeting or nudge yourself, in your own words.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        {off && <p className="text-sm">Email isn't set up on this server, so these emails can't be sent.</p>}
+        {off && <p className="text-sm">{emailOff.workflows}</p>}
         {list && list.sent_today >= list.daily_limit && <p role="status" className="rounded-lg bg-accent px-4 py-3 text-sm text-accent-foreground">{list.daily_limit} of these went out in the last day, which is the most we send. The rest wait their turn.</p>}
         {list === null ? <Skeleton className="h-16 rounded-lg" /> : list.workflows.length > 0 && (
           <ul className="divide-y rounded-lg border">

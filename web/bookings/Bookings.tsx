@@ -19,6 +19,7 @@ import {
 } from "@/ui/alert-dialog";
 import { cn } from "@/ui/utils";
 import { act } from "../api";
+import { UNREADABLE } from "../ui/self-host";
 import { DiaryDate, EmptyState } from "../ui/HeroArt";
 import { names, waitsForYou, type Profile } from "../format";
 import { Polls } from "../polls/Polls";
@@ -384,7 +385,7 @@ export function PrivateNotes({ id }: { id: string }) {
         {notes === null ? <Skeleton className="h-12" /> : notes.map((n) => (
           <div key={n.id} className="flex items-start gap-2 max-w-[75ch] rounded-md bg-muted p-3 text-sm">
             <div className="grid min-w-0 flex-1 gap-1">
-              <p className="whitespace-pre-wrap wrap-anywhere">{n.text ?? <span className="text-muted-foreground">Can't be read: the server's key changed since this was saved.</span>}</p>
+              <p className="whitespace-pre-wrap wrap-anywhere">{n.text ?? <span className="text-muted-foreground">{UNREADABLE}</span>}</p>
               <p className="text-xs text-muted-foreground">{when.format(n.created_at)}{n.source ? " · " + n.source : ""}</p>
             </div>
             {armed === n.id

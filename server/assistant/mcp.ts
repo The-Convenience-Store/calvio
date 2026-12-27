@@ -1,5 +1,6 @@
 // MCP over Streamable HTTP, stateless: every POST is one JSON-RPC message answered with JSON.
 // Every action a person can take is a tool here, except making an agent token: an agent never mints its own access. Booking and cancelling need confirm: true.
+import { hosted } from "../auth/auth.ts";
 import { picked, withOtherPlaces } from "../events/lengths.ts";
 import { blockedList, blockGuest, unblockGuest } from "../bookings/blocked.ts";
 import { calendarRoom, keepLive, liveEventTypes, needLive, needRoom, planReport } from "../plan/plan.ts";
@@ -178,9 +179,9 @@ const spelled = <T extends Pick<B.EventType, "slug" | "minutes" | "after_booking
 
 /** Guests are asked by email, so there's no asking without it. */
 const canAsk = (env: B.Env, a: { confirm_hours?: unknown; release_hours?: unknown; waitlist?: unknown }) => {
-  if (a.waitlist && !emailOn(env)) throw new B.UserError("Turn emails on for this server before offering a waitlist");
-  if (a.confirm_hours != null && !emailOn(env)) throw new B.UserError("Turn emails on for this server before asking guests to confirm");
-  if (a.release_hours != null && !(emailOn(env) && hearsBack(env))) throw new B.UserError("Connect your email provider's delivery results before freeing unconfirmed times");
+  if (a.waitlist && !emailOn(env)) throw new B.UserError(hosted(env) ? "Email isn't ready yet" : "Turn emails on for this server before offering a waitlist");
+  if (a.confirm_hours != null && !emailOn(env)) throw new B.UserError(hosted(env) ? "Email isn't ready yet" : "Turn emails on for this server before asking guests to confirm");
+  if (a.release_hours != null && !(emailOn(env) && hearsBack(env))) throw new B.UserError(hosted(env) ? "Freeing times isn't ready yet" : "Connect your email provider's delivery results before freeing unconfirmed times");
 };
 const RELEASE_OK = { status: NEEDS_OK, turns_on: "Meetings whose guest never confirms will be cancelled automatically, and their time freed" };
 

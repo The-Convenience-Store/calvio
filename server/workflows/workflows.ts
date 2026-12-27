@@ -1,4 +1,5 @@
 // Emails owners write themselves: before a meeting, after it, or when the guest didn't show up. They go through the same outbox as the rest.
+import { hosted } from "../auth/auth.ts";
 import { guestSite, need, overLimit, UserError, type Booking, type Env, type EventType, type User } from "../bookings/booking.ts";
 import { brandOf, emailOn, flush, MANAGE, render, mailer, sendsAsOwner, verifiedOwner, type Mail, type Sender } from "../mail/email.ts";
 import { bookingNote, guestDetail } from "../events/location.ts";
@@ -17,7 +18,7 @@ export const MAX_TEXT = 300;
 /** Own emails one owner sends in any 24 hours. The rest wait. */
 export const DAILY = 200;
 const MAX_OFFSET = 43_200, DAY = 86_400_000;
-const NO_EMAIL = "Email isn't set up on this server, so these emails can't be sent.";
+const noEmail = (env: Env) => (hosted(env) ? "Email isn't ready yet, so these emails can't be sent." : "Email isn't set up on this server, so these emails can't be sent.");
 
 export type Workflow = { id: string; trigger: (typeof TRIGGERS)[number]; offset_min: number; send_to: (typeof SEND_TO)[number]; event_type_ids: string[] | null; subject: string; body: string; active: boolean; channel: (typeof CHANNELS)[number]; /** For a text: how many messages a usual one takes. */ segments?: number };
 type Row = Omit<Workflow, "event_type_ids" | "active" | "segments"> & { user_id: string; event_type_ids: string | null; active: number; since: number };
@@ -53,7 +54,7 @@ export async function checkWorkflow(env: Env, user: User, a: Record<string, unkn
   need(!cur || a.channel === undefined || a.channel === cur.channel, "An email can't become a text. Add a new one instead.");
   if (text) need(await env.DB.prepare("SELECT 1 FROM sms_connections WHERE user_id = ?").bind(user.id).first(), "Connect Twilio in Settings before adding a text reminder");
   else {
-    need(emailOn(env), NO_EMAIL);
+    need(emailOn(env), noEmail(env));
     need(await verifiedOwner(env, user), "Verify the email you sign in with before writing your own emails");
   }
   const w = { active: true, send_to: "guest", event_type_ids: null, channel: "email", ...cur, ...Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined)) } as Workflow;
@@ -169,7 +170,7 @@ function fillIn(w: Pick<Workflow, "send_to" | "subject" | "body">, user: User, e
 
 /** Sends a sample to the owner's own address, never one that's passed in. */
 export async function testWorkflow(env: Env, user: User, a: { id?: unknown; subject?: unknown; body?: unknown; send_to?: unknown }, send: Sender = mailer(env)) {
-  need(emailOn(env), NO_EMAIL);
+  need(emailOn(env), noEmail(env));
   need(await verifiedOwner(env, user), "Verify the email you sign in with before writing your own emails");
   need(user.email, "Add your email in Settings first, so the test has somewhere to go");
   const w = a.id === undefined ? { send_to: a.send_to === "owner" ? "owner" as const : "guest" as const, ...checkText({ ...a, send_to: a.send_to ?? "guest" }) } : await getWorkflow(env, user, a.id);

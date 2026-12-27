@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/ui/switch";
 import { Textarea } from "@/ui/textarea";
 import { act, config, inDesktop } from "../api";
+import { emailOff } from "../ui/self-host";
 import type { Profile } from "../format";
 import { Access } from "./Access";
 import { SignInMethods } from "./SignInMethods";
@@ -186,7 +187,7 @@ export function Settings({ me, onChange }: { me: Profile; onChange: (p: Profile)
       <Card>
         <CardHeader>
           <CardTitle>Guest reminders</CardTitle>
-          <CardDescription>{p.emails === "on" ? "Emails go to guests before they meet you." : "Emails are off on this server, so nothing is sent. See the self-hosting guide to turn them on."}</CardDescription>
+          <CardDescription>{p.emails === "on" ? "Emails go to guests before they meet you." : emailOff.reminders}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
           <Label className="font-normal"><Checkbox checked={!!p.remind_24h} onCheckedChange={(v) => set("remind_24h")(v === true)} />Email guests 24 hours before</Label>
