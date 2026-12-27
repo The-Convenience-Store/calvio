@@ -18,6 +18,7 @@ import { EmptyState } from "../ui/HeroArt";
 import { copyText, dur, type EventType, type Profile } from "../format";
 import { TimePicker } from "../events/TimePicker";
 import { SeeEachOther } from "../events/SeeEachOther";
+import { pollSwitch, showsInvitees, writesTo } from "../events/guests";
 import type { Calendars } from "../calendar/use-setup";
 
 type Row = { id: string; title: string; url: string; status: "open" | "booked" | "closed"; event_title: string; times: number; votes: number; booked: string | null; closes_at: string | null };
@@ -165,7 +166,7 @@ function PollForm({ poll, hour12, when, onDone }: { poll?: Poll; hour12: boolean
             <p id="poll_closes_hint" className="text-sm text-muted-foreground">Optional. Without it, answers stop once the last time passes.</p>
           </div>
         </div>
-        {!poll && et && accounts && <SeeEachOther invites={["google", "outlook"].includes(accounts.find((c) => et.write_calendar ? c.connection_id === et.write_calendar.connection_id : c.gets_new_bookings)?.provider ?? "")} hide={hideGuests || !!et.hide_guests} locked={!!et.hide_guests} onChange={setHideGuests} />}
+        {!poll && et && accounts && <SeeEachOther invites={showsInvitees(writesTo(accounts, et.write_calendar?.connection_id)?.provider)} {...pollSwitch(!!et.hide_guests, hideGuests)} onChange={setHideGuests} />}
         <DialogFooter><Button type="submit" disabled={saving || times.length < 2}>{poll ? "Save poll" : "Make poll"}</Button></DialogFooter>
       </>)}
     </form>

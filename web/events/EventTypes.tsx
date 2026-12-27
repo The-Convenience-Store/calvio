@@ -34,6 +34,7 @@ import { Field, QuestionList, fromDraft, toDraft, type Draft } from "./Questions
 import { AFTER_SUMMARY, AfterBookingFields, fromAfterDraft, toAfterDraft } from "./AfterBooking";
 import { Switch } from "@/ui/switch";
 import { SeeEachOther } from "./SeeEachOther";
+import { editorSwitch } from "./guests";
 import { LOCKS, LOCK_KEYS, type Lock } from "../../server/shared/locks";
 import { KINDS, PLACES, sentLocation, copyText, guestSite, dur, limitText, names, type EventType, type Location, type Profile, type Question } from "../format";
 
@@ -625,8 +626,10 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
         <Section title="Who can book" summary={[+seats > 1 && "Up to " + seats + " guests", hidden && "Hidden", approval && (team ? "the host approves each booking" : "you approve each booking")].filter(Boolean).join(", ") || "Anyone with the link"} open={hidden || approval || +seats > 1}>
           {(!team || each) && <Fixed on={fixed("seats")}><NumField id="seats" label="Guests per time" hint="For workshops and classes. Leave empty for one guest. Guests share one calendar event and meeting." max={100} value={seats} onChange={(e) => setSeats(e.target.value)}
             disabled={own && !(+seats > 1) && (spots.length > 1 || lengths.length > 1)} /></Fixed>}
-          {/* A team's hosts have their own calendars, which this page doesn't know, so they get the switch. */}
-          {+seats > 1 && (team || listed) && <SeeEachOther invites={!!team || ["google", "outlook"].includes((goes === "default" ? first : picked)?.provider ?? "")} hide={hideGuests} onChange={setHideGuests} />}
+          {(() => {
+            const provider = (goes === "default" ? first : picked)?.provider, kind = editorSwitch({ seats: +seats, team: !!team, listed, provider });
+            return kind && <SeeEachOther invites={kind === "switch"} hide={hideGuests} onChange={setHideGuests} />;
+          })()}
           {me.colleague_guests === "on" && <Fixed on={fixed("limits")}><div className="flex items-start justify-between gap-4">
             <div className="grid gap-1">
               <Label htmlFor="guests_off">Guests can add others</Label>
