@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { localDay, slots, zonedToUtc } from "./slots.ts";
 
 const DAY = 86_400_000;
-/** Half-hour times offered on that date where the owner is, open from `from` to `to` minutes past midnight. */
-const offered = (tz: string, date: string, from: number, to: number) => {
+/** Times offered, half an hour long unless said, on that date where the owner is, open from `from` to `to` minutes past midnight. */
+const offered = (tz: string, date: string, from: number, to: number, minutes = 30, step?: number) => {
   const d = Date.parse(date + "T00:00:00Z");
-  return slots({ windows: [{ weekday: new Date(d).getUTCDay(), startMin: from, endMin: to }], tz, minutes: 30, fromMs: d - 2 * DAY, toMs: d + 2 * DAY, nowMs: 0, busy: [] })
+  return slots({ windows: [{ weekday: new Date(d).getUTCDay(), startMin: from, endMin: to }], tz, minutes, step, fromMs: d - 2 * DAY, toMs: d + 2 * DAY, nowMs: 0, busy: [] })
     .filter((s) => localDay(s, tz) === d);
 };
 const clock = (tz: string, ms: number[]) => ms.map((m) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(m)).join(" ");
@@ -17,6 +17,12 @@ test("an hour the clocks skip isn't offered, and an hour they repeat is offered 
   const NY = "America/New_York";
   assert.equal(clock(NY, offered(NY, "2027-03-14", 60, 240)), "01:00 01:30 03:00 03:30");
   assert.equal(clock(NY, offered(NY, "2027-11-07", 0, 180)), "00:00 00:30 01:00 01:30 02:00 02:30");
+});
+
+test("with a start every 15 minutes, an hour's meeting still keeps clear of the skipped hour and offers the repeated one once", () => {
+  const NY = "America/New_York";
+  assert.equal(clock(NY, offered(NY, "2027-03-14", 60, 240, 60, 15)), "01:00 01:15 01:30 01:45 03:00");
+  assert.equal(clock(NY, offered(NY, "2027-11-07", 0, 180, 60, 15)), "00:00 00:15 00:30 00:45 01:00 01:15 01:30 01:45 02:00");
 });
 
 test("a half-hour clock change on Lord Howe Island is handled the same way", () => {

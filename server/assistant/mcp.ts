@@ -3,6 +3,7 @@
 import { picked, withOtherPlaces } from "../events/lengths.ts";
 import { blockedList, blockGuest, unblockGuest } from "../bookings/blocked.ts";
 import { calendarRoom, keepLive, liveEventTypes, needLive, needRoom, planReport } from "../plan/plan.ts";
+import * as H from "../events/hours.ts";
 import * as W from "../hooks/webhooks.ts";
 import { embedCode } from "../pages/embed.ts";
 import { checkAfter, publicUrl } from "../mail/address.ts";
@@ -52,6 +53,7 @@ type Tool = {
 const needLang = (env: B.Env, v: unknown) => B.need(v == null || (isLang(v) && langsOn(env).includes(v)), `Guest language must be one of ${langsOn(env).join(", ")}`);
 export const NEEDS_OK = "Not done yet. Show the user these details, ask them to confirm, then call again with confirm set to true.";
 const str = { type: "string" };
+const HOURS_ID = { type: "string", description: "A set of hours, an id from list_hours. Left out: the first set" };
 const int = { type: "integer" };
 const QUESTIONS = {
   questions: {
@@ -119,6 +121,8 @@ const LIMITS = {
   lengths: { type: ["array", "null"], items: { type: "object", required: ["minutes"], properties: { minutes: int } }, description: "2 to 8 lengths for the guest to pick. The first is the usual one. Own event types with one guest per time only. null for one length" },
   guests_off: { type: "boolean", description: "True to stop guests adding colleagues to a booking" },
   hide_guests: { type: "boolean", description: "Group event types: true so guests can't see each other's names and emails on the invite (Google and Outlook). A time booked while true stays hidden" },
+  hours_id: { type: ["string", "null"], description: "The set of hours it's offered in, an id from list_hours. null or first for the first set. Not for a team's event type, which uses each host's first set" },
+  start_every: { type: ["integer", "null"], enum: [15, 30, null], description: "Minutes from one start time to the next. null for the meeting's own length" },
   change_hours: { type: ["integer", "null"], description: "Guests can cancel or move until this many hours before the start, 1 to 720. null for any time before. The owner always can" },
   max_moves: { type: ["integer", "null"], description: "How often a guest can move one booking, 1 to 10. null for as often as they like. The owner's own moves don't count, and guests can still cancel" },
   confirm_hours: { type: ["integer", "null"], description: "Email guests this many hours before the start, 2 to 72, asking them to confirm they're coming. 24 suits most. null to not ask. Needs emails on (get_profile). Guests who already booked are asked too, unless they booked later than that." },
@@ -338,8 +342,28 @@ export const tools: Tool[] = [
   },
   {
     name: "get_availability", description: "Get the owner's weekly working hours and timezone.",
+    inputSchema: { type: "object", properties: { hours_id: HOURS_ID } },
+    run: ({ DB: db }, o, a) => B.getAvailability(db, o, a.hours_id),
+  },
+  {
+    name: "list_hours", description: "List the owner's sets of hours, such as weekdays for calls and Saturdays for lessons, with the event types offered in each. The first set comes first and its id is first.",
     inputSchema: { type: "object", properties: {} },
-    run: ({ DB: db }, o) => B.getAvailability(db, o),
+    run: ({ DB: db }, o) => H.listHours(db, o),
+  },
+  {
+    name: "add_hours", description: "Add another set of hours. It starts as a copy of the first set, days off too, or of the set in copy. Change it with set_availability, then give it to an event type with update_event_type.",
+    inputSchema: { type: "object", required: ["name"], properties: { name: str, copy: HOURS_ID } },
+    run: ({ DB: db }, o, a) => H.addHours(db, o, a),
+  },
+  {
+    name: "rename_hours", description: "Rename a set of hours. Only the owner sees the name.",
+    inputSchema: { type: "object", required: ["id", "name"], properties: { id: str, name: str } },
+    run: ({ DB: db }, o, a) => H.renameHours(db, o, a),
+  },
+  {
+    name: "remove_hours", description: "Delete a set of hours and its days off. When event types use it, move_to says which set they go to. The first set can't be deleted. Bookings already made stay. Needs confirm: true after the user agrees.",
+    inputSchema: { type: "object", required: ["id"], properties: { id: str, move_to: HOURS_ID, confirm: { type: "boolean" } } },
+    run: async ({ DB: db }, o, a) => a.confirm === true ? H.removeHours(db, o, a) : { status: NEEDS_OK, remove_hours: (await H.listHours(db, o)).find((s) => s.id === a.id) ?? a.id },
   },
   {
     name: "set_availability",
@@ -347,17 +371,18 @@ export const tools: Tool[] = [
     inputSchema: {
       type: "object", required: ["windows"],
       properties: {
+        hours_id: HOURS_ID,
         timezone: { type: "string", description: "IANA timezone, such as Asia/Kolkata" },
         windows: { type: "array", items: { type: "object", required: ["weekday", "startMin", "endMin"], properties: { weekday: int, startMin: int, endMin: int } } },
         confirm: { type: "boolean" },
       },
     },
-    run: async ({ DB: db }, o, a) => a.confirm === true ? B.setAvailability(db, o, a) : { status: NEEDS_OK, weekly_hours: { timezone: a.timezone, windows: a.windows } },
+    run: async ({ DB: db }, o, a) => a.confirm === true ? B.setAvailability(db, o, a) : { status: NEEDS_OK, weekly_hours: { hours_id: a.hours_id, timezone: a.timezone, windows: a.windows } },
   },
   {
-    name: "list_date_overrides", description: "List upcoming dates whose hours replace the weekly hours, including days off, soonest first.",
-    inputSchema: { type: "object", properties: {} },
-    run: ({ DB: db }, o) => B.listDateOverrides(db, o),
+    name: "list_date_overrides", description: "List upcoming dates whose hours replace the weekly hours, including days off, soonest first. in_all_hours: the date is the same in every set of hours. open_in: for a day off, the other sets a guest can still book it in.",
+    inputSchema: { type: "object", properties: { hours_id: HOURS_ID } },
+    run: ({ DB: db }, o, a) => B.listDateOverrides(db, o, a.hours_id),
   },
   {
     name: "set_date_override",
@@ -366,15 +391,17 @@ export const tools: Tool[] = [
       type: "object", required: ["date"],
       properties: {
         date: { type: "string", description: "YYYY-MM-DD in the owner's timezone" },
+        hours_id: HOURS_ID,
+        all_hours: { type: "boolean", description: "True to set the date in every set of hours, such as a holiday" },
         windows: { type: "array", items: { type: "object", required: ["startMin", "endMin"], properties: { startMin: int, endMin: int } }, description: "Minutes after midnight; empty or missing for a day off" },
       },
     },
     run: ({ DB: db }, o, a) => B.setDateOverride(db, o, a),
   },
   {
-    name: "remove_date_override", description: "Remove a date's override so the weekly hours apply again. Needs confirm: true after the user agrees.",
-    inputSchema: { type: "object", required: ["date"], properties: { date: { type: "string", description: "YYYY-MM-DD" }, confirm: { type: "boolean" } } },
-    run: async ({ DB: db }, o, a) => a.confirm === true ? B.removeDateOverride(db, o, a.date) : { status: NEEDS_OK, remove_date_override: a.date },
+    name: "remove_date_override", description: "Remove a date's override so the weekly hours apply again. A date that is the same in every set of hours is removed from all of them. Needs confirm: true after the user agrees.",
+    inputSchema: { type: "object", required: ["date"], properties: { date: { type: "string", description: "YYYY-MM-DD" }, hours_id: HOURS_ID, confirm: { type: "boolean" } } },
+    run: async ({ DB: db }, o, a) => a.confirm === true ? B.removeDateOverride(db, o, a.date, a.hours_id) : { status: NEEDS_OK, remove_date_override: a.date },
   },
   {
     name: "find_slots", description: "Find open start times (UTC ISO) for an event type. For a group event type (seats over 1), each time comes with the places left.",

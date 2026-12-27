@@ -5,7 +5,7 @@ export const LOCKS = {
   description: ["Description", ["description"]],
   location: ["Location", ["location"]],
   questions: ["Booking questions", ["questions"]],
-  limits: ["Booking limits", ["buffer_before", "buffer_after", "min_notice", "max_days_ahead", "daily_cap", "week_cap", "month_cap", "change_hours", "max_moves", "guests_off"]],
+  limits: ["Booking limits", ["buffer_before", "buffer_after", "min_notice", "max_days_ahead", "daily_cap", "week_cap", "month_cap", "change_hours", "max_moves", "guests_off", "start_every"]],
   confirm: ["Asking guests to confirm", ["confirm_hours", "release_hours"]],
   after_booking: ["After booking", ["after_booking"]],
   seats: ["Guests per time", ["seats"]],

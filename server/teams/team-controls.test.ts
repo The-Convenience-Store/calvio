@@ -213,7 +213,7 @@ test("a hosted team's log outlives its owner's account, without their name", asy
 
 test("every tool is sorted into team work or someone's own", () => {
   // Their own page, calendar, notes and guests, or something that can't be a team's.
-  const own = ["block_guest", "unblock_guest", "remove_from_waitlist", "cancel_series", "update_profile", "set_availability", "set_date_override", "remove_date_override", "create_single_use_link", "revoke_single_use_link", "create_poll", "update_poll", "close_poll", "confirm_poll", "create_form", "update_form", "delete_form",
+  const own = ["add_hours", "rename_hours", "remove_hours", "block_guest", "unblock_guest", "remove_from_waitlist", "cancel_series", "update_profile", "set_availability", "set_date_override", "remove_date_override", "create_single_use_link", "revoke_single_use_link", "create_poll", "update_poll", "close_poll", "confirm_poll", "create_form", "update_form", "delete_form",
     "test_form", "add_webhook", "update_webhook", "roll_webhook_secret", "remove_webhook", "add_workflow", "update_workflow", "remove_workflow", "test_workflow",
     "set_custom_domain", "remove_custom_domain", "connect_twilio", "set_text_setup", "disconnect_twilio", "set_default_calendar", "set_calendars", "disconnect_calendar", "set_outlook_calendars", "disconnect_outlook", "connect_caldav", "set_caldav_calendars", "disconnect_caldav",
     "disconnect_zoom", "revoke_agent_token", "sign_out_all_devices", "quick_start", "finish_setup", "add_meeting_note", "delete_meeting_note", "prepare_meeting",

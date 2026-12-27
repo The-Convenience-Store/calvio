@@ -180,6 +180,8 @@ export function limitBroken(start: number, nowMs: number, tz: string, l: Limits)
 
 export type OpenAsk = {
   windows: Window[]; tz: string; minutes: number;
+  /** Minutes from one start to the next. Without it, the meeting's own length. */
+  step?: number | null;
   fromMs: number; toMs: number; nowMs: number; busy: Busy[];
   limits?: Limits;
   overrides?: Map<string, { startMin: number; endMin: number }[]>; // "YYYY-MM-DD" -> that date's hours; [] = day off
@@ -196,8 +198,7 @@ export function openTimes(o: OpenAsk): { start: number; places: number }[] {
   const l = o.limits ?? NO_LIMITS;
   const booked = o.booked ?? [];
   // The layout read_ask in crates/slots/src/wasm.rs reads, after the version and length.
-  // The 0 is the step between starts: none, so they follow the meeting's length.
-  const ask = [o.minutes, 0, o.fromMs, o.toMs, o.nowMs, l.bufferBefore, l.bufferAfter, l.minNotice, l.maxDaysAhead, o.dailyCap ?? 0, o.seats ?? 1,
+  const ask = [o.minutes, o.step ?? 0, o.fromMs, o.toMs, o.nowMs, l.bufferBefore, l.bufferAfter, l.minNotice, l.maxDaysAhead, o.dailyCap ?? 0, o.seats ?? 1,
     ...(o.hole ? [1, o.hole.start, o.hole.end] : [0]),
     o.windows.length, ...o.windows.flatMap((w) => [w.weekday, w.startMin, w.endMin]),
     o.overrides?.size ?? 0, ...[...(o.overrides ?? [])].flatMap(([day, rs]) => [Date.parse(day + "T00:00:00Z"), rs.length, ...rs.flatMap((r) => [r.startMin, r.endMin])]),
