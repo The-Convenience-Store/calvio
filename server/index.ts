@@ -868,6 +868,8 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     return guestPage(theirs(user, () => formPage(user, form, url.origin, site)), url, Boolean(site));
   }
 
+  // A person who opened a wrong address gets a page; programs keep the JSON.
+  if (req.method === "GET" && parts[0] !== "api" && req.headers.get("accept")?.includes("text/html")) return html(theirs(null, () => notFoundPage()), 404);
   return err(404, "Not found");
 }
 
