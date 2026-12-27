@@ -687,6 +687,7 @@ ${OPT_CSS}  .qs textarea { resize: vertical; }
   .done .ticket ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
   .done .ticket li { display: flex; gap: 12px; align-items: baseline; overflow-wrap: anywhere; }
   .done .ticket li .icon { flex: none; color: var(--muted-foreground); }
+  #doneWhat { font-family: var(--font-display); font-weight: 400; }
   #doneTimes { display: grid; }
   #doneTimes .soft { color: var(--muted-foreground); font-size: var(--text-sm); }
   .done .acts, .done #doneAdd { display: grid; gap: 8px; width: 100%; max-width: 400px; }
@@ -838,7 +839,7 @@ ${brandStyle(user)}</head>
     <ul class="facts" id="doneFacts">
       <li>${icon("clock")}<span id="doneTimes"></span></li>
       <li id="donePlaceRow" hidden><span id="doneVideo">${icon("video")}</span><span id="donePin">${icon("pin")}</span><span id="donePlace"></span></li>
-      <li>${icon("people")}<span id="doneWith"></span></li>
+      <li>${icon("person")}<span id="doneWith"></span></li>
     </ul></div>
     <div class="after" id="doneNote" hidden></div>
     <div class="acts" id="doneActs"></div>
@@ -1205,6 +1206,7 @@ $("form").onsubmit = async (e) => {
     finished(cfg.mail ? say("Your calendar invite moves too.") : "", undefined, { place: cfg.where, online: cfg.move.online, zone: cfg.move.inPerson ? cfg.hostZone : undefined });
     const a = document.createElement("a"); a.href = keep("/manage/" + cfg.move.token); a.className = "btn btn-primary"; a.textContent = say("Back to your booking");
     $("doneActs").replaceChildren(a);
+    $("doneActs").before($("doneText"));
     return;
   }
   const f = e.target, err = $("err"), nm = f.elements.namedItem("name"), em = f.elements.namedItem("email");

@@ -203,6 +203,8 @@ function runBookingPage(type: Record<string, unknown> = et as unknown as Record<
     querySelectorAll(sel: string) { return this.all().filter((e) => e.className.split(" ").includes(sel.slice(1))); }
     querySelector() { return new El(); }
     focus() {}
+    prior: El | null = null;
+    before(x: El) { this.prior = x; }
     scrollIntoView() {}
     contains() { return false; }
     dataset: Record<string, string> = {}; tabIndex = 0; classList = { add() {}, remove() {}, toggle() {} };
@@ -757,6 +759,7 @@ test("a moved phone call shows no camera on the booked page", async () => {
   pending.at(-1)!.done({});
   await tick();
   assert.equal($("doneVideo").hidden, true);
+  assert.equal($("doneActs").prior, $("doneText"), "the sentence about the invite sits above the button, as on sheet 78");
 });
 
 test("several meetings in person date the card by the guest's clock, as the list does", () => {
