@@ -1,7 +1,7 @@
 // One real run on local D1: book, the same time twice, move, cancel. Unit tests use node:sqlite, which counts changes differently.
 // npm run smoke [-- /path/to/another/calvio]   (made-up people, its own empty database, no Cloudflare login, nothing online)
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, check, dir, env, freePort, run, serve, wrangler } from "./local.mjs";
 
@@ -25,7 +25,16 @@ await run("SMOKE", async () => {
   const sql = join(dir, "all.sql"), from = join(app, "migrations");
   writeFileSync(sql, readdirSync(from).filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(join(from, f), "utf8")).join("\n;\n"));
   execFileSync(wrangler, ["d1", "execute", "DB", "--local", "--persist-to", dir, "--file", sql, "-y"], { cwd: app, env, stdio: "ignore" });
+  // The files a build puts there by copying, so this runs without one.
+  cpSync(join(app, "web/public"), join(app, "web/dist/app"), { recursive: true }); copyFileSync(join(app, "web/_headers"), join(app, "web/dist/_headers"));
   await serve(["--port", String(port), "--var", "OWNER_TOKEN:smoke-setup-code", "--var", "LINK_KEY:smoke-link-key", "--var", "TOKEN_KEY:" + "11".repeat(32)], app, base + "/login");
+
+  const file = async (path) => { const r = await fetch(base + "/app/" + path, { redirect: "manual" }); await r.arrayBuffer(); return { status: r.status, kept: r.headers.get("cache-control") }; };
+  const font = await file("fonts/inter-tight-latin.woff2"), icon = await file("favicon.svg");
+  check("fonts and icons are kept for a day", [font, icon].every((f) => f.status === 200 && f.kept === "public, max-age=86400"), { font, icon });
+  // An open page may ask for a file an update has replaced. Were that answer kept, going back to the old version would leave it broken.
+  for (const path of ["assets/gone-abc123.js", "fonts/gone.woff2"]) { const gone = await file(path); check(`a file that's gone is a 404 nobody keeps: ${path}`, gone.status === 404 && gone.kept === "no-store", gone); }
+  for (const path of ["/app", "/app/", "/app/index", "/app/index.html", "/%61pp/", "//app/index.html"]) { const page = await fetch(base + path); check(`the app's page never goes out unfilled: ${path}`, !(await page.text()).includes("%CONFIG%"), page.status); }
 
   await must("/auth/setup", { code: "smoke-setup-code", name: "Smoke Host", email: "host@example.com", password: "smoke-only-password" });
   await tool("update_profile", { handle: "smoke" });

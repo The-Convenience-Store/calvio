@@ -51,6 +51,20 @@ test("staging isn't deployed without its own address, and production keeps the o
   for (const any of ["", "https://a|b", "https://book.example\n"]) assert.deepEqual(fill("production", any, any).slice(2), [realAccount, production], any);
 });
 
+test("the server runs beside the database only where whoever deploys says so", () => {
+  const fill = (TARGET: string, PLACEMENT_REGION?: string) => {
+    const cwd = mkdtempSync(join(tmpdir(), "deploy-"));
+    copyFileSync(new URL("../../wrangler.toml", import.meta.url), join(cwd, "wrangler.toml"));
+    execFileSync("sh", ["-ec", scriptOf("Fill in the database id")], { cwd, stdio: "pipe",
+      env: { PATH: process.env.PATH, TARGET, APP_URL: "https://book.example", ACCOUNT_URL: "https://account.example", D1_DATABASE_ID: "db1", ...(PLACEMENT_REGION !== undefined && { PLACEMENT_REGION }) } });
+    return readFileSync(join(cwd, "wrangler.deploy.toml"), "utf8");
+  };
+  assert.doesNotMatch(toml, /^\[.*placement\]|^region = /m);
+  for (const none of [undefined, ""]) assert.doesNotMatch(fill("staging", none), /placement\]/);
+  for (const target of ["staging", "production"]) assert.ok(fill(target, "aws:eu-west-1").endsWith(`\n[env.${target}.placement]\nregion = "aws:eu-west-1"\n`), target);
+  for (const bad of ["Europe", "aws:", "aws:eu west", 'aws:x"\nname = "y', "aws:x\naws:y"]) assert.throws(() => fill("staging", bad), (e: { stdout: Buffer }) => e.stdout.includes("PLACEMENT_REGION"), bad);
+});
+
 test("nothing changes before the database, Platform's keys and both secrets are right", () => {
   assert.ok(workflow.indexOf("- name: Check the database and the keys") < workflow.indexOf("d1 migrations apply"));
   const cwd = mkdtempSync(join(tmpdir(), "deploy-")), key = { kty: "EC", crv: "P-256", kid: "k", x: "x", y: "y" };
