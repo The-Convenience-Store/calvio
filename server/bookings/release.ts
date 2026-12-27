@@ -12,7 +12,8 @@ const PAGE = 25, MAX = 100;
 
 /** Sends last notices that are due and frees times whose deadline passed. `until` is when to stop; the rest wait for the next run. */
 export async function releaseUnconfirmed(env: B.Env, until = Date.now() + MIN) {
-  if (!emailOn(env)) return;
+  // Without delivery results nobody knows the guest was warned, so no time is freed through the EMAIL binding.
+  if (!emailOn(env) || env.EMAIL) return;
   for (let done = 0; done < MAX;) {
     const now = Date.now();
     const rows = (await env.DB.prepare(`SELECT b.id, b.user_id, b.start_utc, b.release_at,

@@ -3,7 +3,7 @@
 // A self-hosted server keeps its own, by the same rules and with no limit on people.
 import { UserError, EMAIL, hashToken, need, overLimit, type Env, type User } from "../bookings/booking.ts";
 import { hosted, randomToken } from "../auth/auth.ts";
-import { emailOn, resend } from "../mail/email.ts";
+import { emailOn, mailer } from "../mail/email.ts";
 import { esc } from "../pages/theme.ts";
 import { OF_TEAM } from "./managed.ts";
 import { closeTeam, dropHost } from "./team-events.ts";
@@ -173,7 +173,7 @@ export async function inviteMember(env: Env, user: User, a: { team_id?: unknown;
   if (sends) {
     const said = `${user.name} invited you to join ${t.name} on ${env.APP_NAME}.`, open = `Open this link to join. It works once, for ${INVITE_DAYS} days.`, bye = "If you weren't expecting it, you can ignore this email.";
     // The link still works when the email doesn't go out, so the answer says so instead of failing.
-    emailed = await resend(env)({ to: email!, subject: `Join ${t.name} on ${env.APP_NAME}`, text: [said, open, url, bye].join("\n\n"),
+    emailed = await mailer(env)({ to: email!, subject: `Join ${t.name} on ${env.APP_NAME}`, text: [said, open, url, bye].join("\n\n"),
       html: `<p>${esc(said)}</p><p>${open}</p><p><a href="${esc(url)}">${esc(url)}</a></p><p>${bye}</p>` }, "invite:" + (await hashToken(token)))
       .then(() => true, (e) => { console.error("invite not sent", e); return false; });
   }

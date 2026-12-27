@@ -1,6 +1,6 @@
 // Booking emails. Built here, queued in the emails table, sent by a swappable sender.
 // A failed send is logged and retried later; it never touches the booking.
-import { CONFIRM_MAIL, guestSite, hashToken, matesOf, nameList, TIME_MAIL, TYPE_BY_ID, planRelease, typeFor, type Booking, type Env, type EventType, type User } from "../bookings/booking.ts";
+import { CONFIRM_MAIL, guestSite, hashToken, matesOf, nameList, TIME_MAIL, TYPE_BY_ID, overLimit, planRelease, typeFor, type Booking, type Env, type EventType, type User } from "../bookings/booking.ts";
 import { refusal } from "../calendar/connections.ts";
 import { bookingNote, calendarWhere, guestDetail } from "../events/location.ts";
 import { brandTokens } from "../pages/brand.ts";
@@ -21,7 +21,9 @@ export type Mail = {
  * Gives back the provider's id for the email, so a later delivery result can be matched to it. */
 export type Sender = (m: Mail, key: string) => Promise<string | null | void>;
 
-export const emailOn = (env: Env) => Boolean(env.RESEND_API_KEY && env.EMAIL_FROM);
+export const emailOn = (env: Env) => Boolean(env.EMAIL_FROM && (env.EMAIL || env.RESEND_API_KEY));
+/** Whether delivery results come back, which freeing unconfirmed times relies on. Only Resend sends them. */
+export const hearsBack = (env: Env) => !env.EMAIL && Boolean(env.RESEND_WEBHOOK_SECRET);
 /** Google and Outlook invite the guest to the event themselves. A CalDAV event is only on the owner's calendar. */
 export const calendarInvites = (b: Pick<Booking, "calendar_event_id">) => Boolean(b.calendar_event_id) && !b.calendar_event_id!.startsWith("caldav:");
 
@@ -48,6 +50,49 @@ export const sendsAsOwner = async (env: Env, user: User) => Boolean(user.hide_ap
 /** The sender guests see on this owner's emails, or null when the server sends none. */
 export const guestSender = async (env: Env, user: User) => emailOn(env) ? senderLine(env.EMAIL_FROM!, (await sendsAsOwner(env, user)) ? user.name : undefined) : null;
 
+const DAY_MS = 86_400_000;
+/** A mail the daily cap holds back. It waits without using up a try. */
+export class Held extends Error {
+  until: number;
+  constructor(why: string, until: number) { super(why); this.until = until; }
+}
+
+/** The only way mail leaves: through the EMAIL binding when there is one, else Resend, and never past EMAIL_DAILY_CAP.
+ * The cap counts tries in a UTC day, so a failed send uses one up too. */
+export function mailer(env: Env): Sender {
+  const send = env.EMAIL ? cloudflare(env, env.EMAIL) : resend(env);
+  return async (m, key) => {
+    const cap = env.EMAIL_DAILY_CAP;
+    if (cap !== undefined) {
+      // A cap that can't be read stops everything: it must never mean no cap.
+      if (!/^[1-9]\d*$/.test(cap)) throw new Held("EMAIL_DAILY_CAP isn't a whole number above 0", Date.now() + 3_600_000);
+      if (await overLimit(env.DB, "mail", Number(cap), 1440)) throw new Held("Daily email cap", (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS);
+    }
+    return send(m, key);
+  };
+}
+
+/** Refusals that trying again won't change. */
+const FINAL = "E_RECIPIENT_NOT_ALLOWED|E_RECIPIENT_PLAN_RESTRICTED|E_RECIPIENT_SUPPRESSED|E_VALIDATION_ERROR";
+
+function cloudflare(env: Env, binding: SendEmail): Sender {
+  return async (m) => {
+    const line = senderLine(env.EMAIL_FROM!, m.fromName), [, name, email] = line.match(/^\s*"?(.*?)"?\s*<([^<>]+)>\s*$/) ?? [];
+    try {
+      return (await binding.send({
+        from: name ? { name, email: email! } : email ?? line.trim(), to: m.to, subject: m.subject, text: m.text, html: m.html,
+        ...(m.replyTo ? { replyTo: m.replyTo } : {}),
+        ...(m.ics ? { attachments: [{ filename: "invite.ics", content: b64(m.ics.body), type: `text/calendar; method=${m.ics.method}; charset=UTF-8`, disposition: "attachment" as const }] } : {}),
+      })).messageId;
+    } catch (e) {
+      // Only the code is kept: Cloudflare's message can hold the address.
+      const code = String((e as { code?: unknown } | null)?.code ?? "");
+      throw new Error("Cloudflare " + (/^E_[A-Z_]{1,60}$/.test(code) ? code : "error"));
+    }
+  };
+}
+
+/** Only mailer sends with this: it's exported for its own test. */
 export function resend(env: Env): Sender {
   return async (m, key) => {
     const res = await fetch((env.RESEND_API_URL || "https://api.resend.com") + "/emails", {
@@ -462,7 +507,7 @@ const cleanUp = (env: Env, id: string) => env.DB.prepare("DELETE FROM emails WHE
 
 /** Sends what's due. Rows are claimed first, so two runs at once never send the same email. */
 /** stands: offerStands from waitlist.ts, which the scheduled run passes in. Offers are left waiting without it, since they're checked right before they go. */
-export async function flush(env: Env, send: Sender = resend(env), limit = 20, stands?: (env: Env, id: string, start: number) => Promise<boolean>) {
+export async function flush(env: Env, send: Sender = mailer(env), limit = 20, stands?: (env: Env, id: string, start: number) => Promise<boolean>) {
   const key = linkKey(env);
   if (!emailOn(env) || !key) return 0;
   const now = Date.now();
@@ -499,6 +544,7 @@ export async function flush(env: Env, send: Sender = resend(env), limit = 20, st
         // A calendar file's folds can fall inside the placeholder, so it's unfolded, filled in and folded again.
         if (ics) m.ics = { ...ics, body: ics.body.replace(/\r\n /g, "").replaceAll(MANAGE, token).split("\r\n").map(fold).join("\r\n") };
       }
+      // shortcut: the EMAIL binding takes no key against double sends, so a run that dies after send() and before the row is marked sends this again.
       const providerId = await send(m, r.id);
       sent++;
       // It went out: a failed mark leaves the row claimed, never pending, and a later retry reuses the key so the provider drops it.
@@ -506,7 +552,11 @@ export async function flush(env: Env, send: Sender = resend(env), limit = 20, st
         .catch((e) => console.error("email sent but not marked", logged(r.id), e));
       continue;
     } catch (e) {
-      const tries = r.attempts + 1, over = tries >= (/Resend (400|422)/.test(String(e)) ? MAX_REFUSED : MAX_TRIES);
+      if (e instanceof Held) {
+        await env.DB.prepare("UPDATE emails SET status = 'pending', next_at = ?, error = ? WHERE id = ?").bind(e.until, e.message, r.id).run();
+        continue;
+      }
+      const tries = r.attempts + 1, over = tries >= (new RegExp(`Resend (400|422)|Cloudflare (${FINAL})`).test(String(e)) ? MAX_REFUSED : MAX_TRIES);
       console.error("email not sent", logged(r.id), "try", tries, e);
       await env.DB.prepare("UPDATE emails SET status = ?, attempts = ?, next_at = ?, error = ? WHERE id = ?")
         .bind(over ? "failed" : "pending", tries, Date.now() + Math.min(2 ** tries, MAX_WAIT_MIN) * 60_000, String(e).slice(0, 300), r.id).run();
@@ -544,7 +594,7 @@ export async function queueReminders(env: Env) {
     for (const r of hour) await notify(env, "remind1", r.id, { scheduled: r.scheduled_at });
     for (const r of asks) {
       // Without delivery results nothing can be freed, so no deadline is given.
-      if (env.RESEND_WEBHOOK_SECRET) await planRelease(env.DB, r.id, r.scheduled_at);
+      if (hearsBack(env)) await planRelease(env.DB, r.id, r.scheduled_at);
       await notify(env, "confirm", r.id, { scheduled: r.scheduled_at });
     }
     for (const r of day) await notify(env, "remind24", r.id, { scheduled: r.scheduled_at });

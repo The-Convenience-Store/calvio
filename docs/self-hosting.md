@@ -43,6 +43,7 @@ Locally, settings go in `.dev.vars`. Start from `.dev.vars.example`, which has t
 | `RESEND_API_KEY` | secret | Your Resend API key. Needed for booking emails and reminders, and for sign-in links by email. |
 | `EMAIL_FROM` | secret | Who emails come from, like `Sam's bookings <bookings@yourdomain.com>`. The domain must be verified in Resend. |
 | `RESEND_WEBHOOK_SECRET` | secret | Optional. The signing secret of your Resend webhook, so you hear when a guest's email doesn't arrive. See [Emails and reminders](#emails-and-reminders). |
+| `EMAIL_DAILY_CAP` | `wrangler.toml` `[vars]` | Optional. The most emails in a day (UTC), sign-in links and invites included. After that, emails about bookings wait for the next day. A sign-in link isn't sent, and neither is an invite, though you still get its link to pass on. Anything but a whole number above 0 stops all email. With sign-in by email, a stranger asking for links can use up the day's share, so don't set it too low on an open server. |
 | `OPERATOR_NAME` | secret | Optional. Who runs the server, named on the privacy and terms pages. |
 | `CONTACT_EMAIL` | secret | Optional. Where people send privacy and terms questions. Shown on those pages. |
 | `LINK_KEY` | secret | Optional. Makes guests' reschedule and cancel links. Without it, `OWNER_TOKEN` is used. |
@@ -275,6 +276,25 @@ To hear when a guest's email doesn't arrive, also connect Resend's delivery resu
 [Attendance](attendance.md) says what you see then. Without the secret that address answers 404, and you're only warned when Resend refuses an email outright.
 
 Guests and you get an email when a booking is made, moved or cancelled. Guests also get reminders 24 hours and 1 hour before, which you can turn off in **Settings**. You can also write [your own emails](workflows.md). An event type can [ask guests to confirm](attendance.md#ask-guests-to-confirm). When Google Calendar or Outlook holds the booking, it sends the calendar invite, so the emails leave the calendar file out.
+
+### Or send through Cloudflare
+
+Cloudflare's Email Service can send them instead of Resend, with no API key.
+
+1. In the Cloudflare dashboard, set up Email Sending for the domain you'll send from.
+2. Add the binding and a daily cap to `wrangler.toml`. Set `EMAIL_FROM` as above.
+
+   ```toml
+   [[send_email]]
+   name = "EMAIL"
+
+   [vars]
+   EMAIL_DAILY_CAP = "50"
+   ```
+
+   If `wrangler.toml` already has a `[vars]` block, put the line in it.
+
+When the binding is there, it's used even if `RESEND_API_KEY` is set. Cloudflare sends no delivery results here, so you're only warned when it refuses an email outright, and unconfirmed times aren't freed. It may also limit who you can send to, depending on your plan.
 
 Emails that are due go out every minute, and the rest of the background work runs every 5 minutes. Both come from the `[triggers]` crons in `wrangler.toml`. A failed email is tried again for about a day, waiting longer each time, up to an hour. One that Resend refuses outright, such as for a bad address, stops after 6 tries. A reminder whose booking was cancelled or moved since it was queued is dropped instead of sent. To run the job by hand while `npm run dev` is running, open `http://localhost:8787/cdn-cgi/local/scheduled`.
 

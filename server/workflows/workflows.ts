@@ -1,6 +1,6 @@
 // Emails owners write themselves: before a meeting, after it, or when the guest didn't show up. They go through the same outbox as the rest.
 import { guestSite, need, overLimit, UserError, type Booking, type Env, type EventType, type User } from "../bookings/booking.ts";
-import { brandOf, emailOn, flush, MANAGE, render, resend, sendsAsOwner, verifiedOwner, type Mail, type Sender } from "../mail/email.ts";
+import { brandOf, emailOn, flush, MANAGE, render, mailer, sendsAsOwner, verifiedOwner, type Mail, type Sender } from "../mail/email.ts";
 import { bookingNote, guestDetail } from "../events/location.ts";
 import { needRoom } from "../plan/plan.ts";
 import { esc } from "../pages/theme.ts";
@@ -168,7 +168,7 @@ function fillIn(w: Pick<Workflow, "send_to" | "subject" | "body">, user: User, e
 }
 
 /** Sends a sample to the owner's own address, never one that's passed in. */
-export async function testWorkflow(env: Env, user: User, a: { id?: unknown; subject?: unknown; body?: unknown; send_to?: unknown }, send: Sender = resend(env)) {
+export async function testWorkflow(env: Env, user: User, a: { id?: unknown; subject?: unknown; body?: unknown; send_to?: unknown }, send: Sender = mailer(env)) {
   need(emailOn(env), NO_EMAIL);
   need(await verifiedOwner(env, user), "Verify the email you sign in with before writing your own emails");
   need(user.email, "Add your email in Settings first, so the test has somewhere to go");

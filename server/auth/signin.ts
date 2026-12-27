@@ -7,7 +7,7 @@ import type { Env, User } from "../bookings/booking.ts";
 import { UserError, hashToken, overLimit } from "../bookings/booking.ts";
 import { b64url, challengeOf, COOKIE, desktopCode, freeHandle, randomToken, readCookie, same, secure, sessionCookie, SESSION_DAYS, startSession, STATE } from "./auth.ts";
 import { checkHandle, userByHandle } from "../account/profile.ts";
-import { emailOn, resend, signup } from "../mail/email.ts";
+import { emailOn, mailer, signup } from "../mail/email.ts";
 import { esc } from "../pages/theme.ts";
 import * as G from "../calendar/google.ts";
 import { setUpdates, telemetryOn } from "../telemetry/telemetry.ts";
@@ -310,7 +310,7 @@ export async function sendMagicLink(req: Request, env: Env, ip: string, emailIn:
     // APP_URL, where set, so a server reached directly (locally, in Docker) can't be made to mail a link to another host.
     const link = `${(env.APP_URL || new URL(req.url).origin).replace(/\/+$/, "")}/auth/magic?t=${token}`;
     const what = extra.userId ? "confirm your email" : "sign in";
-    await resend(env)({
+    await mailer(env)({
       to: email, subject: `Your link to ${what} to ${env.APP_NAME}`,
       text: `Open this link to ${what} to ${env.APP_NAME}. It works once, for 15 minutes, in the browser you asked from.\n\n${link}\n\nDidn't ask for it? Ignore this email.`,
       html: `<p>Open this link to ${what} to ${esc(env.APP_NAME)}. It works once, for 15 minutes, in the browser you asked from.</p><p><a href="${esc(link)}">${esc(link)}</a></p><p>Didn't ask for it? Ignore this email.</p>`,

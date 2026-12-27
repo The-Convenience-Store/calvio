@@ -1376,8 +1376,8 @@ export function privacyPage(env: Env): string {
   <p>A team keeps a log of who changed what for a year, without guests' names.</p>
   <h2>Who else handles it</h2>
   <ul>
-    <li>Cloudflare runs the servers, stores the data and holds an owner's own web address.</li>
-    <li>Resend sends the emails and tells us whether they arrived.</li>
+    ${env.EMAIL ? "<li>Cloudflare runs the servers, stores the data, sends the emails and holds an owner's own web address.</li>" : `<li>Cloudflare runs the servers, stores the data and holds an owner's own web address.</li>
+    <li>Resend sends the emails and tells us whether they arrived.</li>`}
     <li>Google, Microsoft, other calendar providers, Zoom, Zapier and Twilio, only for owners who connect them.</li>
     <li>Any service an owner sends webhooks to.</li>
     <li>An AI assistant an owner connects can read their bookings, guests' details included, and what it does with them is between the owner and its maker.</li>

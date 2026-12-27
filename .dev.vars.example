@@ -78,6 +78,8 @@ ZOOM_CLIENT_SECRET=
 # EMAIL_FROM is who emails come from, on a domain you've verified in Resend, e.g. Sam's bookings <bookings@yourdomain.com>
 RESEND_API_KEY=
 EMAIL_FROM=
+# Optional. The most emails in a day, sign-in links and invites included.
+# EMAIL_DAILY_CAP=50
 # Optional. Guest languages that are still drafts, turned on anyway. See docs/languages.md.
 # GUEST_LANGS=es,fr,de,pt
 # Optional. The signing secret of a Resend webhook pointed at /email/events, so owners hear when a guest's email doesn't arrive.

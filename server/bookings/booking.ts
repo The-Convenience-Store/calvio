@@ -26,6 +26,8 @@ export type Env = {
   /** Where owners add the hosted app in Zapier: its public page or an invite link. */
   ZAPIER_URL?: string;
   RESEND_API_KEY?: string; EMAIL_FROM?: string; RESEND_API_URL?: string;
+  /** Cloudflare's send_email binding, used instead of Resend when it's there. EMAIL_DAILY_CAP is the most mails in a day, either way. */
+  EMAIL?: SendEmail; EMAIL_DAILY_CAP?: string;
   /** Signs the delivery results Resend sends to /email/events. Unset: that address is off and nothing is said about delivery. */
   RESEND_WEBHOOK_SECRET?: string;
   /** The store's Platform (its issuer). Unset on a self-hosted server, which has its own sign-in (signin.ts) instead. */

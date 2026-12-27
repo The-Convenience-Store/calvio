@@ -16,7 +16,7 @@ import { disconnectOutlook, outlookStatus, setOutlookCalendars, teamsReady, type
 import { caldavStatus, connectCaldav, disconnectCaldav, setCaldavCalendars, type CaldavRow } from "../calendar/caldav.ts";
 import { disconnectZoom, zoomReady, zoomStatus } from "../calendar/zoom.ts";
 import * as P from "../account/profile.ts";
-import { emailOn, guestSender, linkKey, manageToken, notify } from "../mail/email.ts";
+import { emailOn, guestSender, hearsBack, linkKey, manageToken, notify } from "../mail/email.ts";
 import { colleaguesOn } from "../bookings/colleagues.ts";
 import { bookRun, cancelRun, finishRun, listRuns, planRun, restOf, rulesFor } from "../bookings/series.ts";
 import { zapierStatus } from "../hooks/zapier.ts";
@@ -174,7 +174,7 @@ const spelled = <T extends Pick<B.EventType, "slug" | "minutes" | "after_booking
 const canAsk = (env: B.Env, a: { confirm_hours?: unknown; release_hours?: unknown; waitlist?: unknown }) => {
   if (a.waitlist && !emailOn(env)) throw new B.UserError("Turn emails on for this server before offering a waitlist");
   if (a.confirm_hours != null && !emailOn(env)) throw new B.UserError("Turn emails on for this server before asking guests to confirm");
-  if (a.release_hours != null && !(emailOn(env) && env.RESEND_WEBHOOK_SECRET)) throw new B.UserError("Connect your email provider's delivery results before freeing unconfirmed times");
+  if (a.release_hours != null && !(emailOn(env) && hearsBack(env))) throw new B.UserError("Connect your email provider's delivery results before freeing unconfirmed times");
 };
 const RELEASE_OK = { status: NEEDS_OK, turns_on: "Meetings whose guest never confirms will be cancelled automatically, and their time freed" };
 
@@ -290,7 +290,7 @@ export const tools: Tool[] = [
   {
     name: "get_profile", description: "Get the owner's name, link handle, email, welcome message, timezone, time format, photo address, branding (logo, button and open times colours, whether the app's name is hidden from guests) and reminder settings, whether this server sends emails and hears if they were delivered, guest_sender, the sender guests see on them, and colleague_guests, whether guests can add colleagues here at all.",
     inputSchema: { type: "object", properties: {} },
-    run: async (env, o) => ({ ...P.profileOf(o), emails: emailOn(env) ? "on" : "off", email_results: emailOn(env) && env.RESEND_WEBHOOK_SECRET ? "on" : "off", guest_sender: await guestSender(env, o), guest_langs: langsOn(env).map((code) => ({ code, name: LANGS[code] })), colleague_guests: colleaguesOn(env) ? "on" : "off" }),
+    run: async (env, o) => ({ ...P.profileOf(o), emails: emailOn(env) ? "on" : "off", email_results: emailOn(env) && hearsBack(env) ? "on" : "off", guest_sender: await guestSender(env, o), guest_langs: langsOn(env).map((code) => ({ code, name: LANGS[code] })), colleague_guests: colleaguesOn(env) ? "on" : "off" }),
   },
   {
     name: "update_profile",
