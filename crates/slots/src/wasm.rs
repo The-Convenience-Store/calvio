@@ -135,6 +135,32 @@ pub fn read_picked(buf: &[f64]) -> Result<(i64, i64, i64, i64, Vec<i64>), Refuse
     Ok((start, every, max, apart, starts))
 }
 
+/// version, length, minutes, then the counted list of minutes at which anyone's hours start and end.
+pub fn read_marks(buf: &[f64]) -> Result<(i64, Vec<i64>), Refused> {
+    let mut r = Reader::open(buf)?;
+    let minutes = r.within(1, 1440)?;
+    let marks = (0..r.count(1)?).map(|_| r.within(0, 1440)).collect::<Result<_, Refused>>()?;
+    r.done()?;
+    Ok((minutes, marks))
+}
+
+pub struct Shared {
+    pub minutes: i64,
+    pub piece: i64,
+    pub mine: Vec<i64>,
+    pub others: Vec<Vec<i64>>,
+}
+
+/// version, length, minutes, piece, the counted list of the first host's starts, then a counted list of each other host's.
+pub fn read_shared(buf: &[f64]) -> Result<Shared, Refused> {
+    let mut r = Reader::open(buf)?;
+    let (minutes, piece) = (r.within(1, 1440)?, r.within(1, 15)?);
+    let mine = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
+    let others = (0..r.count(1)?).map(|_| (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()).collect::<Result<_, Refused>>()?;
+    r.done()?;
+    Ok(Shared { minutes, piece, mine, others })
+}
+
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "host")]
 unsafe extern "C" {
@@ -326,6 +352,25 @@ pub extern "C" fn run_length() -> i32 {
             Ok(n) => i32::try_from(n).unwrap_or(i32::MAX),
             Err(f) => -(100 + f as i32),
         },
+        Err(e) => -(e as i32),
+    })
+}
+
+/// The minutes the other hosts' time is read in, or minus a `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn shared_piece() -> i32 {
+    BUF.with_borrow(|b| match read_marks(b) {
+        Ok((minutes, marks)) => i32::try_from(crate::shared_piece(minutes, &marks)).unwrap_or(i32::MAX),
+        Err(e) => -(e as i32),
+    })
+}
+
+/// Reads all hosts' open times from the buffer and writes back (start, 0) for each all of them share. Returns how many, or minus a
+/// `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn shared_starts() -> i32 {
+    BUF.with_borrow_mut(|b| match read_shared(b) {
+        Ok(a) => answer(b, crate::shared_starts(&a.mine, a.others, a.minutes, a.piece).into_iter().map(|s| (s, 0))),
         Err(e) => -(e as i32),
     })
 }

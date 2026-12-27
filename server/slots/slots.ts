@@ -71,6 +71,8 @@ const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) 
   run_starts(start: number, everyWeeks: number, count: number): number;
   plan_run(): number;
   run_length(): number;
+  shared_piece(): number;
+  shared_starts(): number;
 };
 const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
 
@@ -149,6 +151,17 @@ export function runLength(o: { start: number; starts: number[]; everyWeeks: numb
   if (n < 0) throw new Error(`the slot engine refused the request: ${REFUSED[-n] ?? "code " + n}`);
   return n;
 }
+
+/** The minutes the other hosts' time is read in for a team meeting (crates/slots/src/lib.rs). */
+export function sharedPiece(minutes: number, marks: number[]): number {
+  const n = send([minutes, marks.length, ...marks], wasm.shared_piece);
+  if (n < 0) throw new Error(`the slot engine refused the request: ${REFUSED[-n] ?? "code " + n}`);
+  return n;
+}
+
+/** The first host's starts at which all the others are free for the whole meeting, given each one's open pieces. */
+export const sharedStarts = (mine: number[], others: number[][], minutes: number, piece: number): number[] =>
+  call([minutes, piece, mine.length, ...mine, others.length, ...others.flatMap((o) => [o.length, ...o])], wasm.shared_starts, "the slot engine refused the request").map(([s]) => s);
 
 /** What a guest may no longer do: 1 cancel or move, as it's too late, plus 2 move, as their moves are used up. */
 export const guestClosed = (start: number, nowMs: number, changeHours: number | null | undefined, movesLeft: number | null | undefined): number =>

@@ -288,5 +288,28 @@ pub fn open_times(z: &impl Zone, a: &Ask) -> Vec<Open> {
         .collect()
 }
 
+const fn gcd(a: i64, b: i64) -> i64 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// The minutes the other hosts' time is read in for a team meeting. Timezones are whole quarters of an hour apart, so a piece that
+/// divides 15 lines up in every one. `marks` are the minutes at which anyone's hours start and end.
+#[must_use]
+pub fn shared_piece(minutes: i64, marks: &[i64]) -> i64 {
+    marks.iter().fold(gcd(minutes, 15), |g, &m| gcd(g, m))
+}
+
+/// The first host's starts at which every piece of the meeting is free for each of the others, whose hours can start at other
+/// minutes or be half an hour off in their timezone.
+#[must_use]
+pub fn shared_starts(mine: &[i64], mut others: Vec<Vec<i64>>, minutes: i64, piece: i64) -> Vec<i64> {
+    for open in &mut others {
+        open.sort_unstable();
+    }
+    let free =
+        |open: &[i64], start: i64| (0..minutes).step_by(usize::try_from(piece).unwrap_or(1).max(1)).all(|m| open.binary_search(&(start + m * MIN)).is_ok());
+    mine.iter().copied().filter(|&s| others.iter().all(|o| free(o, s))).collect()
+}
+
 #[cfg(test)]
 mod tests;

@@ -1,5 +1,5 @@
 // Every action lives here once; the public API, the page and the MCP tools all call these.
-import { limitBroken, localDay, openTimes, zonedToUtc, type Limits, type Window } from "../slots/slots.ts";
+import { limitBroken, localDay, openTimes, sharedPiece, sharedStarts, zonedToUtc, type Limits, type Window } from "../slots/slots.ts";
 import { checkTimezone, userByHandle } from "../account/profile.ts";
 import { checkAnswers, checkQuestions, type Answer, type Question } from "../events/questions.ts";
 import { PLACES } from "../events/places.ts";
@@ -558,8 +558,6 @@ export async function openSlots(db: D1Database, cal: Calendar, user: User, et: E
   return { ...await inRoom(db, et, user.id, open.map((o) => o.start), user.timezone, fromMs, toMs, excludeId), places };
 }
 
-const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
-
 /** Times when all these people are free, on the first one's hours. The others' hours can start at other minutes or be half an hour off in
  * their timezone, so their time is read in small pieces and every piece of the meeting has to be open. */
 export async function sharedSlots(db: D1Database, cal: Calendar, hosts: User[], et: EventType, fromMs: number, days: number, excludeId = "") {
@@ -568,12 +566,10 @@ export async function sharedSlots(db: D1Database, cal: Calendar, hosts: User[], 
   const ids = idsOf(hosts);
   const marks = (await db.prepare(`SELECT start_min AS a, end_min AS b FROM availability WHERE user_id IN (SELECT value FROM json_each(?1))
     UNION SELECT COALESCE(start_min, 0), COALESCE(end_min, 0) FROM date_overrides WHERE user_id IN (SELECT value FROM json_each(?1))`).bind(ids).all<{ a: number; b: number }>()).results;
-  // Timezones are whole quarters of an hour apart, so a piece that divides 15 lines up in every one.
-  const piece = marks.reduce((g, m) => gcd(gcd(g, m.a), m.b), gcd(et.minutes, 15));
+  const piece = sharedPiece(et.minutes, marks.flatMap((m) => [m.a, m.b]));
   const [mine, ...theirs] = await Promise.all([openSlots(db, cal, first, et, fromMs, days, excludeId),
-    ...rest.map((u) => openSlots(db, cal, u, { ...et, minutes: piece }, fromMs, days, excludeId).then((r) => new Set(r.slots)))]);
-  const free = (open: Set<number>, start: number) => { for (let m = 0; m < et.minutes; m += piece) if (!open.has(start + m * 60_000)) return false; return true; };
-  return { slots: mine.slots.filter((s) => theirs.every((open) => free(open, s))), places: {} as Record<number, number> };
+    ...rest.map((u) => openSlots(db, cal, u, { ...et, minutes: piece }, fromMs, days, excludeId).then((r) => r.slots))]);
+  return { slots: sharedStarts(mine.slots, theirs, et.minutes, piece), places: {} as Record<number, number> };
 }
 
 /** The rules a new or moved booking must meet. excludeId is the booking being moved, and mates are the others who join it. */

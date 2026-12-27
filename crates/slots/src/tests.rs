@@ -826,3 +826,17 @@ fn the_calendar_reader_never_panics_on_any_text() {
         let _ = busy(&Owner, &text, utc(2027, 1, 1, 0, 0), utc(2027, 3, 1, 0, 0));
     }
 }
+
+#[test]
+fn a_team_meeting_needs_every_piece_free_for_every_host() {
+    assert_eq!(shared_piece(60, &[]), 15);
+    assert_eq!(shared_piece(20, &[540, 1020]), 5);
+    assert_eq!(shared_piece(30, &[550]), 5);
+    let at = |m: i64| MON + m * MIN;
+    let quarters = |from: i64, to: i64| (0..(to - from) / 15).rev().map(|i| at(from + i * 15)).collect::<Vec<_>>();
+    let mine = [at(0), at(30), at(60), at(90)];
+    assert_eq!(shared_starts(&mine, vec![quarters(0, 90)], 30, 15), [at(0), at(30), at(60)]);
+    // The second of the others is free from 0:45 only.
+    assert_eq!(shared_starts(&mine, vec![quarters(0, 120), quarters(45, 120)], 30, 15), [at(60), at(90)]);
+    assert_eq!(shared_starts(&mine, vec![vec![]], 30, 15), [0; 0]);
+}
