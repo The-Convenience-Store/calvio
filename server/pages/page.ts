@@ -299,6 +299,7 @@ ${tabIcon(user)}
   .seg input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 2px; }
   .you { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 24px 0; }
   .small { margin-top: 16px; font-size: var(--text-sm); color: var(--muted-foreground); }
+  .seen { margin-bottom: 16px; }
   .err { color: var(--destructive); }
   .link { display: flex; gap: 8px; margin-top: 12px; }
   .link input { flex: 1; min-width: 0; }
@@ -338,7 +339,7 @@ ${brandStyle(user)}</head>
     </div>
     ${turnstile ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}"></div>` : ""}
     <p class="err" id="err" role="alert" hidden></p>
-    ${v.seen ? `<p class="small">${say("Once it's booked, other guests can see your name and email.")}</p>` : ""}
+    ${v.seen ? `<p class="small seen">${say("Once it's booked, other guests can see your name and email.")}</p>` : ""}
     <button class="btn btn-primary" type="submit" id="send">${mine ? say("Save changes") : say("Send answers")}</button>
     <p class="small">${say("Only {name} sees who answered. Answers are deleted 30 days after the poll closes.", { name: owner })}</p>
   </form>
@@ -397,6 +398,7 @@ const OPT_CSS = `  .qs fieldset { border: 0; padding: 0; margin: 0; display: gri
 const CARD_CSS = `
   .note { margin-top: 24px; padding: 12px 16px; border-radius: var(--r-sm); background: var(--accent); }
   .small { margin-top: 16px; font-size: var(--text-sm); color: var(--muted-foreground); }
+  .seen { margin-bottom: 16px; }
   .err { color: var(--destructive); margin-bottom: 16px; }
   .said { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 65ch; }
   .qform { display: grid; gap: 20px; margin-top: 24px; }
