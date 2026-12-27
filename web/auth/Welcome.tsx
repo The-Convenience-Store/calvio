@@ -9,6 +9,7 @@ import { act, config } from "../api";
 import type { Profile } from "../format";
 import { HeroArt } from "../ui/HeroArt";
 import { LinkField } from "@/ui/LinkField";
+import { TimezonePicker } from "@/ui/TimezonePicker";
 import { copy } from "../ui/copy";
 import { SetupSteps, useSetup } from "./Setup";
 
@@ -17,7 +18,6 @@ type Made = { link: string; event_type: string; hours: string };
 /** First run. One click makes a working link, one more copies it. The calendar step is optional. */
 export function Welcome({ me, onDone }: { me: Profile; onDone: () => void }) {
   const detected = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
-  const zones = useMemo(() => Intl.supportedValuesOf?.("timeZone") ?? [], []);
   const [handle, setHandle] = useState(me.handle);
   const [tz, setTz] = useState(me.timezone && me.timezone !== "UTC" ? me.timezone : detected);
   const [made, setMade] = useState<Made | null>(null);
@@ -54,11 +54,7 @@ export function Welcome({ me, onDone }: { me: Profile; onDone: () => void }) {
               <Label htmlFor="handle">Your link</Label>
               <LinkField id="handle" prefix={location.host + "/"} required value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="welcome-tz">Timezone</Label>
-              <Input id="welcome-tz" list="welcome-zones" required value={tz} onChange={(e) => setTz(e.target.value)} />
-              <datalist id="welcome-zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
-            </div>
+            <TimezonePicker id="welcome-tz" value={tz} onChange={setTz} hour12={me.time_format !== "24h"} />
             <Button type="submit" size="lg" className="h-11" disabled={busy}>Make my link</Button>
           </form>
         ) : (
