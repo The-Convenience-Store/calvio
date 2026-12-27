@@ -164,7 +164,9 @@ const valuesOf = (fields: Question[], given: any): Record<string, string> => Obj
 async function route(env: Env, user: User, f: Pick<Form, "fields" | "rules" | "fallback">, given: unknown) {
   const answers = checkAnswers(f.fields, given);
   const [events, live] = await Promise.all([eventTypes(env, user), liveEventTypes(env, user)]);
-  return { answers, events, ...pickOutcome(f.fields, f.rules, f.fallback, valuesOf(f.fields, given), (id) => events.has(id) && (!live || live.has(id))) };
+  return { answers, events, ...pickOutcome(f.fields, f.rules, f.fallback, valuesOf(f.fields, given),
+    // With nothing open at all, the form still leads there, so the guest is told that page takes no bookings.
+    (id) => events.has(id) && (!live?.size || live.has(id))) };
 }
 
 /** Shown when the last step itself can't be used, since its event type was deleted or is paused. */

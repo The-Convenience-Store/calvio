@@ -164,6 +164,8 @@ const teamHandle = (h: unknown) => typeof h === "string" && h.startsWith("team/"
 const ALL_READY = { meet: true, teams: true };
 
 /** Whether the owner's plan has paused this event type, and what guests see then. */
+/** The plan leaves nothing of theirs open, as with no plan at all. */
+const nothingLive = async (env: B.Env, user: B.User) => (await liveEventTypes(env, user))?.size === 0;
 const paused = async (env: B.Env, user: B.User, et: B.EventType) => { const live = await liveEventTypes(env, user); return Boolean(live && !live.has(et.id)); };
 const pausedPage = (user: B.User) => notFoundPage(say("Not taking bookings right now"), say("{name} can't take new bookings here at the moment. Try again later.", { name: user.name }), say("Not taking bookings"), user);
 
@@ -845,7 +847,7 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     const handle = decodeURIComponent(parts[1]), t = await E.findTeam(env, handle);
     if (!t) return html(theirs(null, () => notFoundPage()), 404);
     const face = E.asHost(t);
-    if (parts.length === 2) { const types = await E.openTypes(env, t); return guestPage(theirs(face, () => profilePage(face, types.map((et) => ({ ...et, where: shownLocation(et, face, ALL_READY) })), url.origin)), url); }
+    if (parts.length === 2) { const types = await E.openTypes(env, t); if (!types.length && await nothingLive(env, t.owner)) return guestPage(theirs(face, () => pausedPage(face)), url, false, 404); return guestPage(theirs(face, () => profilePage(face, types.map((et) => ({ ...et, where: shownLocation(et, face, ALL_READY) })), url.origin)), url); }
     const found = await E.findTeamEvent(env, handle, decodeURIComponent(parts[2])).catch((e) => {
       if (e instanceof B.UserError) return null;
       throw e;
@@ -861,7 +863,8 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (!user) return html(theirs(null, () => notFoundPage()), 404);
     if (user.handle !== handle) return new Response(null, { status: 301, headers: { Location: "/" + user.handle + url.search } });
     const [ready, live] = await Promise.all([readyPlaces(env, user), liveEventTypes(env, user)]);
-    const events = (await B.listEventTypes(env.DB, user)).filter((et) => !et.hidden && (!live || live.has(et.id)));
+    const all = await B.listEventTypes(env.DB, user), events = all.filter((et) => !et.hidden && (!live || live.has(et.id)));
+    if (all.length && live?.size === 0) return guestPage(theirs(user, () => pausedPage(user)), url, false, 404);
     return guestPage(theirs(user, () => profilePage(user, events.map((et) => ({ ...et, where: shownLocation(et, user, ready) })), url.origin)), url);
   }
 
