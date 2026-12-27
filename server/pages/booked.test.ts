@@ -34,6 +34,8 @@ test("with no invite going out, the reply has a link for each calendar and a fil
   assert.ok(reply.add.file.startsWith("data:text/calendar"));
   const ics = file(reply.add);
   for (const line of ["BEGIN:VEVENT", "SUMMARY:Intro call with Ava Lee", "LOCATION:12 Sample Street", "DTSTART:" + stamp(start.getTime())]) assert.ok(ics.includes(line), line);
+  // Outlook may show a plus as a plus, so spaces are %20 in both links.
+  for (const address of [reply.add.google, reply.add.outlook]) assert.ok(address.includes("Intro%20call") && !address.includes("+"), address);
   assert.deepEqual(reply.card, { place: "12 Sample Street", online: false, zone: "UTC" });
 });
 
@@ -66,4 +68,10 @@ test("the booked page has the card, a Join button's words and the calendar row",
   const page = await (await req("/ava/intro")).text();
   for (const part of ['id="doneWhat"', 'id="doneFacts"', 'id="doneAdd"', "Add to your calendar", "Calendar file", 'say("Join")']) assert.ok(page.includes(part), part);
   assert.ok(!page.includes("Open meeting link"));
+});
+
+test("the page that moves a phone call knows it isn't a video call", async () => {
+  const w = await book({ location: { kind: "phone", caller: "guest", number: "+15550009999" } });
+  const page = await (await w.req(new URL(w.reply.manage_url, "http://x").pathname + "/reschedule")).text();
+  assert.match(page, /"inPerson":false,"online":false/);
 });

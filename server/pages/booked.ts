@@ -17,7 +17,8 @@ export function addLinks(b: Booking, et: EventType, user: User, app: string, ori
   // A number the guest gave to be called on is theirs, not a place.
   const l = b.location, where = l?.kind === "phone" && l.caller === "owner" ? "" : calendarWhere(l ?? null) ?? b.meet_url ?? "";
   const iso = (ms: number) => new Date(ms).toISOString(), stamp = (ms: number) => iso(ms).replace(/[-:]|\.\d{3}/g, "");
-  const link = (base: string, q: Record<string, string>) => base + "?" + new URLSearchParams(q);
+  // Spaces as %20: Outlook may show the plus a form would write.
+  const link = (base: string, q: Record<string, string>) => base + "?" + String(new URLSearchParams(q)).replaceAll("+", "%20");
   const file = icsFile("PUBLISH", app, [{ uid: `${b.id}@${new URL(origin).host}`, seq: 0, start: b.start_utc, end: b.end_utc, summary: title, description: "", location: where || undefined }]);
   return {
     google: link("https://calendar.google.com/calendar/render", { action: "TEMPLATE", text: title, dates: `${stamp(b.start_utc)}/${stamp(b.end_utc)}`, location: where }),

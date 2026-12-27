@@ -185,7 +185,7 @@ test("fast month clicks show only the newest month's times", async () => {
 });
 
 // Run the booking page script on a fake January 2027, with each slots reply answered by hand.
-function runBookingPage(type: Record<string, unknown> = et as unknown as Record<string, unknown>, move: { token: string; start: number } | null = null) {
+function runBookingPage(type: Record<string, unknown> = et as unknown as Record<string, unknown>, move: { token: string; start: number; inPerson?: boolean; online?: boolean } | null = null) {
   const html = bookingPage(user, type as never, "", null, move);
   const js = scripts(html).at(-1)!;
   class El {
@@ -230,7 +230,8 @@ function runBookingPage(type: Record<string, unknown> = et as unknown as Record<
     body: init?.body ? JSON.parse(init.body) : null,
     done: (body, ok = true) => resolve({ ok, status: 200, json: async () => body }),
   }));
-  new Function("document", "fetch", "matchMedia", "window", "location", "ResizeObserver", "Date", js)(document, fetch, () => ({ matches: false }), {}, { search: "" }, class { observe() {} }, FakeDate);
+  const window: { done?: (starts: number[], card: object) => void } = {};
+  new Function("document", "fetch", "matchMedia", "window", "location", "ResizeObserver", "Date", js + "\nwindow.done = (starts, card) => { chosen = starts[0]; finished('', starts, card); };")(document, fetch, () => ({ matches: false }), window, { search: "" }, class { observe() {} }, FakeDate);
   const $ = (id: string) => ids.get(id) ?? ids.set(id, new El()).get(id)!;
   const formEl = $("form");
   formEl.querySelector = ((sel: string) => sel.includes("place") ? pickedPlace : new El()) as any;
@@ -242,7 +243,7 @@ function runBookingPage(type: Record<string, unknown> = et as unknown as Record<
     r.onchange!();
   };
   const tick = () => new Promise((r) => setTimeout(r, 0));
-  return { $, pending, tick, places, pickPlace, sent };
+  return { $, pending, tick, places, pickPlace, sent, window };
 }
 
 test("the page reports one visit, with the first free time, and one picked time", async () => {
@@ -743,4 +744,24 @@ test("guests read the cutoff before they book, when there is one", () => {
   }
   assert.match(closed({ seats: 1 }), /You could move or cancel until 24 hours before\./);
   assert.match(closed({ seats: 1 }, 1), /You could move or cancel until 1 hour before\./);
+});
+
+test("a moved phone call shows no camera on the booked page", async () => {
+  const { $, pending, tick } = runBookingPage(undefined, { token: "t".repeat(32), start: Date.parse("2027-01-12T10:00:00Z"), inPerson: false, online: false });
+  pending[0].done({ slots: [new Date(2027, 0, 13, 10).getTime()] });
+  await tick();
+  $("times").all().find((e) => e.className.split(" ").includes("slot"))!.onclick!();
+  const form = $("form");
+  Object.assign(form, { elements: { namedItem: () => null }, querySelectorAll: () => [] });
+  void form.onsubmit!({ preventDefault() {}, target: form });
+  pending.at(-1)!.done({});
+  await tick();
+  assert.equal($("doneVideo").hidden, true);
+});
+
+test("several meetings in person date the card by the guest's clock, as the list does", () => {
+  const { $, window } = runBookingPage(), first = Date.parse("2027-01-13T11:00:00Z");
+  // There it's already the 14th.
+  window.done!([first, first + 7 * 864e5], { place: "12 Sample Street", online: false, zone: "Pacific/Kiritimati" });
+  assert.equal($("dN").textContent, String(new Date(first).getDate()));
 });
