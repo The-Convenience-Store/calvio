@@ -68,6 +68,9 @@ const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) 
   in_room(): number;
   guest_closed(start: number, now: number, changeHours: number, movesLeft: number): number;
   broken_limit(start: number, now: number, minNotice: number, maxDaysAhead: number): number;
+  run_starts(start: number, everyWeeks: number, count: number): number;
+  plan_run(): number;
+  run_length(): number;
 };
 const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
 
@@ -76,13 +79,17 @@ const VERSION = 4;
 const REFUSED = ["", "the layout version differs", "the request's length is wrong", "a value isn't a whole number", "a value is out of range"];
 const UNREAD = ["", "it isn't text", "a time can't be read", "a repeat rule can't be read", "a repeat runs too long"];
 
-/** Sends numbers to the engine, runs it, and reads back pairs. A negative answer is a refusal. */
-function call(numbers: number[], run: () => number, what: string): [number, number][] {
+function send(numbers: number[], run: () => number): number {
   const ask = [VERSION, numbers.length + 2, ...numbers];
   // Take the place first: making room can grow the engine's memory, which replaces any older view of it.
   const at = wasm.buffer(ask.length);
   new Float64Array(wasm.memory.buffer, at, ask.length).set(ask);
-  const n = run();
+  return run();
+}
+
+/** Sends numbers to the engine, runs it, and reads back pairs. A negative answer is a refusal. */
+function call(numbers: number[], run: () => number, what: string): [number, number][] {
+  const n = send(numbers, run);
   if (n < 0) {
     const why = n <= -10 ? UNREAD[-n - 10] : REFUSED[-n];
     throw new Error(`${what}: ${why ?? "code " + n}`);
@@ -112,6 +119,35 @@ export function roomLeft(o: RoomAsk, tz: string): { open: number[]; weeks: numbe
   const out = inZone(tz, () => call(ask, wasm.in_room, "the slot engine refused the request"));
   const of = (kind: number) => out.filter(([k]) => k === kind).map(([, v]) => v);
   return { open: of(0), weeks: of(1), months: of(2) };
+}
+
+/** The starts of a run, every `everyWeeks` weeks at the same time of day in `tz`. */
+export const runStarts = (start: number, everyWeeks: number, count: number, tz: string): number[] =>
+  inZone(tz, () => pairs(wasm.run_starts(start, everyWeeks, count))).map(([s]) => s);
+
+const WHY = [undefined, "taken", "soon", "ahead"] as const;
+export type Planned = { start: number; open: boolean; /** Why it can't be booked. */ why?: "taken" | "soon" | "ahead"; /** Other open times within three days, for one that's taken. */ others?: number[] };
+
+/** Whether each date of a run can be booked, and if not, why and what's open near it (crates/slots/src/series.rs). */
+export function planDates(starts: number[], open: number[], nowMs: number, tz: string, l: Limits): Planned[] {
+  const ask = [nowMs, l.minNotice, l.maxDaysAhead, starts.length, ...starts, open.length, ...open];
+  const dates: Planned[] = [];
+  for (const [kind, v] of inZone(tz, () => call(ask, wasm.plan_run, "the slot engine refused the request"))) {
+    if (kind === 4) (dates.at(-1)!.others ??= []).push(v);
+    else dates.push(kind ? { start: v, open: false, why: WHY[kind] } : { start: v, open: true });
+  }
+  return dates;
+}
+
+/** How many dates of the run the picked starts reach over, or why they make no run. */
+export function runLength(o: { start: number; starts: number[]; everyWeeks: number; max: number; apartMs: number }, tz: string): number | "not a run" | "too close" {
+  // Whole milliseconds cross: a fraction of one is never an open time, so it's still turned down later.
+  const ask = [Math.floor(o.start), o.everyWeeks, o.max, o.apartMs, o.starts.length, ...o.starts.map(Math.floor)];
+  const n = inZone(tz, () => send(ask, wasm.run_length));
+  if (n === -101) return "not a run";
+  if (n === -102) return "too close";
+  if (n < 0) throw new Error(`the slot engine refused the request: ${REFUSED[-n] ?? "code " + n}`);
+  return n;
 }
 
 /** What a guest may no longer do: 1 cancel or move, as it's too late, plus 2 move, as their moves are used up. */

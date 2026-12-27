@@ -3,7 +3,7 @@
 // a request that doesn't match gets a negative error code, never a guess.
 #![allow(unsafe_code)]
 
-use crate::{Ask, Booked, Limits, Override, RoomAsk, Window, Zone, ics, local_day, open_times, zoned_to_utc};
+use crate::{Ask, Booked, Limits, Override, RoomAsk, Window, Zone, ics, local_day, open_times, series, zoned_to_utc};
 use std::cell::RefCell;
 
 /// Bump with any change to the layouts below, in step with server/slots/slots.ts.
@@ -113,6 +113,26 @@ pub fn read_room(buf: &[f64]) -> Result<RoomAsk, Refused> {
     let taken = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
     r.done()?;
     Ok(RoomAsk { caps, seats, from, to, now, open, taken })
+}
+
+/// version, length, now, `min_notice`, `max_days_ahead`, then counted lists: the run's starts, open starts.
+pub fn read_run(buf: &[f64]) -> Result<(i64, Limits, Vec<i64>, Vec<i64>), Refused> {
+    let mut r = Reader::open(buf)?;
+    let now = r.num()?;
+    let limits = Limits { min_notice: r.within(0, 1_000_000)?, max_days_ahead: r.within(0, 100_000)?, ..Limits::default() };
+    let starts = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
+    let open = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
+    r.done()?;
+    Ok((now, limits, starts, open))
+}
+
+/// version, length, start, `every_weeks`, max, the least between two meetings, then the counted list of picked starts.
+pub fn read_picked(buf: &[f64]) -> Result<(i64, i64, i64, i64, Vec<i64>), Refused> {
+    let mut r = Reader::open(buf)?;
+    let (start, every, max, apart) = (r.num()?, r.within(1, 52)?, r.within(1, 1000)?, r.within(0, MAX_SPAN)?);
+    let starts = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
+    r.done()?;
+    Ok((start, every, max, apart, starts))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -263,6 +283,49 @@ pub extern "C" fn in_room() -> i32 {
             let lists = [room.open, room.weeks, room.months];
             answer(b, (0..).zip(lists).flat_map(|(kind, list)| list.into_iter().map(move |v| (kind, v))))
         }
+        Err(e) => -(e as i32),
+    })
+}
+
+/// Writes back (start, 0) for each date of a run and returns how many.
+#[allow(clippy::cast_possible_truncation)]
+#[unsafe(no_mangle)]
+pub extern "C" fn run_starts(start: f64, every_weeks: u32, count: u32) -> i32 {
+    let starts = series::run_starts(&Host, start as i64, i64::from(every_weeks.min(52)), count.min(1000) as usize);
+    BUF.with_borrow_mut(|b| answer(b, starts.into_iter().map(|s| (s, 0))))
+}
+
+/// Reads a run from the buffer and writes back, for each date, (why, start), why being 0 open, 1 taken, 2 too soon, 3 too far
+/// ahead, followed by (4, time) for each other time offered. Returns how many pairs, or minus a `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn plan_run() -> i32 {
+    BUF.with_borrow_mut(|b| match read_run(b) {
+        Ok((now, limits, starts, open)) => {
+            let dates = series::plan_dates(&Host, &starts, &open, now, &limits);
+            let pairs = dates.into_iter().flat_map(|d| {
+                let why = match d.why {
+                    None => 0,
+                    Some(series::Why::Taken) => 1,
+                    Some(series::Why::Soon) => 2,
+                    Some(series::Why::Ahead) => 3,
+                };
+                std::iter::once((why, d.start)).chain(d.others.into_iter().map(|o| (4, o)))
+            });
+            answer(b, pairs)
+        }
+        Err(e) => -(e as i32),
+    })
+}
+
+/// Reads picked dates from the buffer. Returns how many dates of the run they reach over, -101 when they make no run, -102 when two
+/// are too close, or minus a `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn run_length() -> i32 {
+    BUF.with_borrow(|b| match read_picked(b) {
+        Ok((start, every, max, apart, starts)) => match series::run_length(&Host, start, &starts, every, max, apart) {
+            Ok(n) => i32::try_from(n).unwrap_or(i32::MAX),
+            Err(f) => -(100 + f as i32),
+        },
         Err(e) => -(e as i32),
     })
 }

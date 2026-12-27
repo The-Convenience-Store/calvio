@@ -6,14 +6,12 @@ import * as B from "./booking.ts";
 import { EVERY, MAX_RUN, MONTH_BOOKINGS, need, OWNER_BOOKINGS_PER_DAY, TAKES, UserError, type Booking, type Env, type EventType, type Repeats, type Room, type User } from "./booking.ts";
 import { ownerCalendar } from "../calendar/calendar.ts";
 import { emailOn, linkKey, manageToken, notify } from "../mail/email.ts";
-import { limitBroken, localDay, tzOffset, zonedToUtc } from "../slots/slots.ts";
+import { localDay, planDates, runLength, runStarts, zonedToUtc, type Planned } from "../slots/slots.ts";
 import { ampm, dated, inLang, keepLang, say, resay } from "../pages/words.ts";
 
 const DAY = 86_400_000;
 /** How far from its own date a meeting can be put when that date is taken. Neighbouring weeks never share a day. */
 const NEAR = 3;
-/** Other times offered for one taken date, the nearest ones. */
-const OTHERS = 24;
 /** openSlots reads at most 62 days at a time, and a day can have 25 hours. */
 const SPAN = 61;
 /** Meetings whose calendar events are made at the same time. */
@@ -35,14 +33,14 @@ export function rulesFor(env: Env, et: EventType, guest: boolean): Repeats {
   return r;
 }
 
-export type Planned = { start: number; open: boolean; /** Why it can't be booked. */ why?: "taken" | "soon" | "ahead"; /** Other open times within three days, for one that's taken. */ others?: number[] };
+export type { Planned };
 type Ask = { start: number; every: number; count: number };
 
 /** Every date of a run, at the same time of day where the owner is, so 10:00 stays 10:00 when the clocks change. open holds every free start near them. */
 async function look(env: Env, user: User, et: EventType, { start, every, count }: Ask) {
   need(Number.isFinite(start) && Math.abs(start - Date.now()) <= 730 * DAY, "Start must be a date within two years");
-  const tz = user.timezone, wall = start + tzOffset(start, tz), now = Date.now();
-  const starts = Array.from({ length: count }, (_, i) => zonedToUtc(wall + i * every * 7 * DAY, tz));
+  const tz = user.timezone, now = Date.now();
+  const starts = runStarts(start, every, count, tz);
   // Only the days near each date are looked at, in as few reads of the calendar as fit them.
   const spans: { from: number; to: number }[] = [];
   for (const s of starts) {
@@ -54,13 +52,8 @@ async function look(env: Env, user: User, et: EventType, { start, every, count }
     const found = await Promise.all(spans.slice(i, i + AT_ONCE).map((w) => B.openSlots(env.DB, cal, user, et, w.from, Math.ceil((w.to - w.from) / DAY))));
     for (const f of found) for (const s of f.slots) open.add(s);
   }
-  const all = [...open], limits = { bufferBefore: et.buffer_before, bufferAfter: et.buffer_after, minNotice: et.min_notice, maxDaysAhead: et.max_days_ahead };
-  const dates = starts.map((s): Planned => {
-    if (open.has(s)) return { start: s, open: true };
-    const broken = limitBroken(s, now, tz, limits), day = localDay(s, tz);
-    const others = all.filter((o) => Math.abs(localDay(o, tz) - day) <= NEAR * DAY).sort((a, b) => Math.abs(a - s) - Math.abs(b - s)).slice(0, OTHERS).sort((a, b) => a - b);
-    return { start: s, open: false, why: broken === "ahead" ? "ahead" : broken ? "soon" : "taken", ...(others.length ? { others } : {}) };
-  });
+  const limits = { bufferBefore: et.buffer_before, bufferAfter: et.buffer_after, minNotice: et.min_notice, maxDaysAhead: et.max_days_ahead };
+  const dates = planDates(starts, [...open], now, tz, limits);
   return { dates, open };
 }
 
@@ -86,15 +79,13 @@ export async function bookRun(env: Env, user: User, et: EventType, a: RunInput, 
   need(Array.isArray(given) && given.length >= 2 && given.length <= rules.max, `Choose 2 to ${rules.max} meetings`);
   const starts = given.map(ms), n = starts.length;
   need([start, ...starts].every((s) => Number.isFinite(s) && Math.abs(s - Date.now()) <= 1500 * DAY), "Every start must be a date and time");
-  // A run is a run: each date belongs to its own week, so this can't take 26 times on one day.
-  const day = (s: number) => localDay(s, tz), step = every * 7 * DAY;
-  const places = starts.map((s) => Math.round((day(s) - day(start)) / step));
-  need(places.every((p, i) => p >= 0 && p < rules.max && (i === 0 || p > places[i - 1]) && Math.abs(day(starts[i]) - day(start) - p * step) <= NEAR * DAY), "Those dates don't make a run. Load the page again and choose the time once more.");
   const long = et.minutes * 60_000, gap = (et.buffer_before + et.buffer_after) * 60_000;
-  need(starts.every((s, i) => i === 0 || s >= starts[i - 1] + long + gap), "Two of those meetings are too close together. Pick another time for one of them.");
+  const length = runLength({ start, starts, everyWeeks: every, max: rules.max, apartMs: long + gap }, tz);
+  need(length !== "not a run", "Those dates don't make a run. Load the page again and choose the time once more.");
+  need(length !== "too close", "Two of those meetings are too close together. Pick another time for one of them.");
 
   const { name, email, answers, guestTz, location } = await B.checkGuest(db, user, et, a, guest, o.from, n);
-  const { open } = await look(env, user, et, { start, every, count: places.at(-1)! + 1 });
+  const { open } = await look(env, user, et, { start, every, count: length });
   // One place says what went, whether it was seen here or by the insert.
   const lang = keepLang(user, a.guest_lang);
   const gone = (list: number[]) => inLang(lang, () => {

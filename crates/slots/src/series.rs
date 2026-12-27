@@ -31,6 +31,8 @@ pub fn plan_dates(z: &impl Zone, starts: &[i64], open: &[i64], now: i64, limits:
     let mut open_times = open.to_vec();
     open_times.sort_unstable();
     open_times.dedup();
+    // Each date is asked of the platform once, not once for every date of the run.
+    let mut days = Vec::new();
     starts
         .iter()
         .map(|&start| {
@@ -43,13 +45,46 @@ pub fn plan_dates(z: &impl Zone, starts: &[i64], open: &[i64], now: i64, limits:
                 None => Why::Taken,
             };
             let day = local_day(z, start);
-            let mut others: Vec<i64> = open_times.iter().copied().filter(|&other| (local_day(z, other) - day).abs() <= NEAR * DAY).collect();
+            if days.is_empty() {
+                days = open_times.iter().map(|&other| local_day(z, other)).collect();
+            }
+            let mut others: Vec<i64> = open_times.iter().zip(&days).filter(|&(_, &d)| (d - day).abs() <= NEAR * DAY).map(|(&other, _)| other).collect();
             others.sort_unstable_by_key(|&other| (other.abs_diff(start), other));
             others.truncate(OTHERS);
             others.sort_unstable();
             Planned { start, open: false, why: Some(why), others }
         })
         .collect()
+}
+
+/// Why the dates picked can't be one run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fault {
+    /// A date isn't in its own week of the run, or is over `NEAR` days from that week's date.
+    NotARun = 1,
+    TooClose = 2,
+}
+
+/// How many dates of the run the picked `starts` reach over. Each belongs to its own week, so a run can't take many times on one
+/// day, and `apart` (a meeting and its buffers) is the least between two of them.
+///
+/// # Errors
+/// The first thing wrong with the dates.
+pub fn run_length(z: &impl Zone, start: i64, starts: &[i64], every_weeks: i64, max: i64, apart: i64) -> Result<i64, Fault> {
+    let (first, step) = (local_day(z, start), every_weeks * 7 * DAY);
+    let mut last = -1;
+    for &s in starts {
+        let since = local_day(z, s) - first;
+        let place = (since + step / 2).div_euclid(step);
+        if place <= last || place >= max || (since - place * step).abs() > NEAR * DAY {
+            return Err(Fault::NotARun);
+        }
+        last = place;
+    }
+    if starts.windows(2).any(|w| w[1] < w[0] + apart) {
+        return Err(Fault::TooClose);
+    }
+    Ok(last + 1)
 }
 
 #[cfg(test)]
@@ -75,6 +110,23 @@ mod tests {
     }
 
     const MON: i64 = 1_797_206_400_000;
+
+    #[test]
+    fn picked_dates_make_a_run_only_in_their_own_weeks_and_apart() {
+        let at = |day: i64| MON + day * DAY + 10 * H;
+        let run = |days: &[i64], every, apart| run_length(&Utc, at(0), &days.iter().map(|&d| at(d)).collect::<Vec<_>>(), every, 4, apart);
+        assert_eq!(run(&[0, 7, 14], 1, H), Ok(3));
+        // One left out and one moved by three days.
+        assert_eq!(run(&[0, 17], 1, H), Ok(3));
+        assert_eq!(run(&[0, 28], 2, H), Ok(3));
+        assert_eq!(run(&[0, 18], 2, H), Err(Fault::NotARun), "four days off its week");
+        assert_eq!(run(&[0, 1], 1, H), Err(Fault::NotARun), "twice in one week");
+        assert_eq!(run(&[7, 0], 1, H), Err(Fault::NotARun));
+        assert_eq!(run(&[-7, 0], 1, H), Err(Fault::NotARun));
+        assert_eq!(run(&[0, 28], 1, H), Err(Fault::NotARun), "past the most");
+        assert_eq!(run(&[0, 7], 2, H), Err(Fault::NotARun), "half way between two dates");
+        assert_eq!(run(&[3, 7], 1, 5 * DAY), Err(Fault::TooClose));
+    }
 
     #[test]
     fn weekly_runs_keep_their_wall_clock_time_across_clock_changes() {
