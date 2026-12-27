@@ -7,16 +7,16 @@
 <title>{head}</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: light dark; --paper: #f4eee3; --ink: #17130f; --quiet: #6b6259; --green: #2f6b52; --line: #8a8277; }
-  @media (prefers-color-scheme: dark) { :root { --paper: #1c1c1e; --ink: #ededed; --quiet: #a1a1a1; --green: #8fc9ae; --line: #808080; } }
+  :root { color-scheme: light dark; --paper: #f4eee3; --ink: #17130f; --quiet: #6b6259; --teal: #036e74; --line: #8a8277; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #1c1c1e; --ink: #ededed; --quiet: #a1a1a1; --teal: #3fb8bf; --line: #808080; } }
   * { box-sizing: border-box; margin: 0; }
   body { font: 15px/1.5 "Inter Tight", system-ui, sans-serif; background: var(--paper); color: var(--ink); min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
-  svg { width: 44px; padding: 12px; border-radius: 50%; color: var(--green); background: color-mix(in srgb, var(--green) 16%, transparent); }
+  svg { width: 44px; padding: 12px; border-radius: 50%; color: var(--teal); background: color-mix(in srgb, var(--teal) 16%, transparent); }
   h1 { font: 400 28px/1.2 "Newsreader", Georgia, serif; }
   p { color: var(--quiet); }
   a { margin-top: 8px; padding: 10px 24px; border: 1px solid var(--line); border-radius: 6px; color: inherit; font-weight: 500; text-decoration: none; }
   .failed svg, .failed a { display: none; }
-  a:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+  a:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 </style>
 </head>
 <body class="{state}">

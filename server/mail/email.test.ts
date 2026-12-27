@@ -151,9 +151,9 @@ test("guest emails carry the owner's logo and button colour, and the owner's own
     assert.equal(g.fromName, undefined);
   }
   const plain = buildMails("booked", { env, user, et, b })[0].html, mine = buildMails("booked", { env, user: me, et, b })[0].html;
-  assert.match(plain, /background:#2f6b52;color:#fff;/);
+  assert.match(plain, /background:#036e74;color:#fff;/);
   assert.match(mine, /background:#[0-9a-f]{6};color:#ffffff;/);
-  assert.doesNotMatch(mine, /background:#(2f6b52|ffd400)/, "yellow is darkened so the words show");
+  assert.doesNotMatch(mine, /background:#(036e74|ffd400)/, "yellow is darkened so the words show");
   assert.doesNotMatch(buildMails("cancelled", { env, user: me, et, b, closed: true })[0].html, /<img/, "a closed account's logo is gone");
   const [g, o] = buildMails("booked", { env, user: me, et, b, asOwner: true });
   assert.equal(g.fromName, "Sam <Lee>");

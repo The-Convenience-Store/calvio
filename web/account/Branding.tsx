@@ -13,8 +13,8 @@ import { brandTokens, isColor } from "../../server/pages/brand";
 import { act } from "../api";
 import type { Profile } from "../format";
 
-// The app's own blue as #rrggbb, for the preview and the colour picker's starting point.
-const USUAL = "#2f6b52";
+// The app's own teal as #rrggbb, for the preview and the colour picker's starting point.
+const USUAL = "#036e74";
 const TYPES = ["image/png", "image/jpeg"];
 
 /** The owner's logo and colours on guest pages and emails. The logo saves at once, like the photo; the rest saves with the form. */
@@ -97,7 +97,7 @@ function Color({ id, label, value, shown, onChange }: { id: string; label: strin
       <Label htmlFor={id}>{label}</Label>
       <div className="flex items-center gap-2">
         <input type="color" aria-label={`Pick the ${label.toLowerCase()}`} value={shown} onChange={(e) => onChange(e.target.value)} className="h-9 w-11 shrink-0 cursor-pointer rounded-md border border-input bg-transparent p-1" />
-        <Input id={id} value={value ?? ""} placeholder="Usual colour" maxLength={7} pattern="#[0-9a-fA-F]{6}" title="A colour like #2f6b52" spellCheck={false} autoComplete="off" onChange={(e) => onChange(e.target.value.trim().toLowerCase() || null)} />
+        <Input id={id} value={value ?? ""} placeholder="Usual colour" maxLength={7} pattern="#[0-9a-fA-F]{6}" title="A colour like #036e74" spellCheck={false} autoComplete="off" onChange={(e) => onChange(e.target.value.trim().toLowerCase() || null)} />
         {value && <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>Reset</Button>}
       </div>
     </div>

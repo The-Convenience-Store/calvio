@@ -1,6 +1,6 @@
 /* The store's kit 1.0 colours and type, the one place they live. The dashboard imports this file, the guest pages
    read it as text (server/pages/theme.ts), and the desktop start page links a copy (apps/desktop/page/tokens.css, kept identical by a test).
-   Cream paper, ink text, grey nights, and bottle green as Calvio's one accent. Red is only for what can't be undone.
+   Cream paper, ink text, grey nights, and teal as Calvio's one accent. Red is only for what can't be undone.
    An owner's own colours replace the accent on their guest pages (server/pages/brand.ts). */
 :root {
   --radius: 0.5rem;
@@ -14,7 +14,9 @@
   --card-foreground: var(--foreground);
   --popover: #fffdf8;
   --popover-foreground: var(--foreground);
-  --primary: #2f6b52;
+  --primary: #036e74;
+  /* The chosen teal, for the mark and large areas. No words on it. */
+  --mark: #06949c;
   --primary-foreground: #ffffff;
   --secondary: #efe7d8;
   --secondary-foreground: var(--foreground);
@@ -55,7 +57,7 @@
     --foreground: #ededed;
     --card: #26262a;
     --popover: #2d2d32;
-    --primary: #8fc9ae;
+    --primary: #3fb8bf;
     --primary-foreground: #1c1c1e;
     --secondary: #2d2d32;
     --muted: #2d2d32;

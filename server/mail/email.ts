@@ -193,7 +193,7 @@ ${brand?.logo ? `<p style="margin:0 0 20px"><img src="${esc(brand.logo)}" alt="$
 <p style="margin:0 0 20px;line-height:1.5;white-space:pre-wrap">${esc(intro)}</p>
 ${blocks.map((b) => `<h2 style="font-size:14px;margin:16px 0 8px;color:#5d5d5d">${esc(b.heading)}</h2>
 ${b.lines.map((l) => `<p style="margin:0 0 4px;line-height:1.5;white-space:pre-wrap">${esc(l)}</p>`).join("")}
-${b.link ? `<p style="margin:12px 0 0"><a href="${esc(b.link.url)}" style="${b.link.quiet ? "color:#5d5d5d" : `display:inline-block;background:${brand?.button ?? "#2f6b52"};color:${brand?.text ?? "#fff"};text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:500`}">${esc(b.link.label)}</a></p>` : ""}`).join("\n")}
+${b.link ? `<p style="margin:12px 0 0"><a href="${esc(b.link.url)}" style="${b.link.quiet ? "color:#5d5d5d" : `display:inline-block;background:${brand?.button ?? "#036e74"};color:${brand?.text ?? "#fff"};text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:500`}">${esc(b.link.label)}</a></p>` : ""}`).join("\n")}
 <p style="margin:24px 0 0;font-size:13px;color:#5d5d5d">${esc(footer)}</p>
 </div></body></html>`;
   return { text, html };

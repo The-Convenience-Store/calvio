@@ -106,7 +106,7 @@ function start(origin) {
     b.type = "button";
     b.textContent = me.dataset.label || "Book a time";
     b.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:2147483000;padding:12px 20px;border:0;border-radius:6px;background:" +
-      (me.dataset.color || "#2f6b52") + ";color:" + (me.dataset.textColor || "#fff") + ";font:600 15px/1.2 system-ui,sans-serif;box-shadow:0 4px 12px rgb(0 0 0 / .16);cursor:pointer";
+      (me.dataset.color || "#036e74") + ";color:" + (me.dataset.textColor || "#fff") + ";font:600 15px/1.2 system-ui,sans-serif;box-shadow:0 4px 12px rgb(0 0 0 / .16);cursor:pointer";
     b.onclick = () => open(me.dataset.button);
     document.body.append(b);
   };
