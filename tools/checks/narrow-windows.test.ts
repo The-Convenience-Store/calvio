@@ -23,3 +23,12 @@ test("Move and New poll: the calendar is as wide as the box on a phone and its r
   const picker = read("events/TimePicker.tsx");
   for (const c of ["w-full", "**:[td]:aspect-auto", "**:[td_button]:aspect-auto", "**:[td_button]:h-(--cell-size)"]) assert.ok(picker.includes(`max-sm:@min-[12rem]:${c}`), c);
 });
+
+// A window's one column grew to its widest word or button, so on a 320 screen or at large text it slid sideways.
+test("a narrow window keeps its content inside: one column, words and footer buttons wrap", () => {
+  const dialog = read("ui/dialog.tsx");
+  for (const c of ["grid-cols-1", "@max-[15.625rem]:*:wrap-anywhere", "@max-[15.625rem]:**:[form]:grid-cols-1", "@max-[15.625rem]:**:[input]:min-w-0", "@max-[15.625rem]:**:data-[slot=dialog-footer]:*:whitespace-normal!"]) assert.ok(dialog.includes(c), c);
+  assert.ok(read("ui/alert-dialog.tsx").includes("@max-[15.625rem]:*:wrap-anywhere"));
+  assert.ok(read("auth/Setup.tsx").includes("grid-cols-[1.25rem_minmax(0,1fr)]"));
+  for (const c of ["@max-[15.625rem]:flex-wrap", "grid-cols-1", "@max-[15.625rem]:whitespace-normal"]) assert.ok(read("events/EmbedDialog.tsx").includes(c), c);
+});

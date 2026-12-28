@@ -66,7 +66,7 @@ function DialogContent({
         {...returnFocus}
         data-slot="dialog-content"
         className={cn(
-          "@container fixed max-h-[calc(100dvh-2rem)] overflow-y-auto top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+          "@container grid-cols-1 @max-[15.625rem]:*:wrap-anywhere @max-[15.625rem]:**:[form]:grid-cols-1 @max-[15.625rem]:**:[input]:min-w-0 @max-[15.625rem]:**:data-[slot=dialog-footer]:*:h-auto! @max-[15.625rem]:**:data-[slot=dialog-footer]:*:min-h-9 @max-[15.625rem]:**:data-[slot=dialog-footer]:*:max-w-full @max-[15.625rem]:**:data-[slot=dialog-footer]:*:whitespace-normal! fixed max-h-[calc(100dvh-2rem)] overflow-y-auto top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
           className
         )}
         {...props}

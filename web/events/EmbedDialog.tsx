@@ -31,16 +31,16 @@ export function EmbedDialog({ path, what, color, open, onOpenChange }: { path: s
           <DialogDescription>Paste this code into your website. Guests book without leaving it.</DialogDescription>
         </DialogHeader>
         <Tabs value={style} onValueChange={setStyle}>
-          <TabsList className="w-full">
-            {STYLES.map((s) => <TabsTrigger key={s.id} value={s.id}>{s.label}</TabsTrigger>)}
+          <TabsList className="w-full @max-[15.625rem]:h-auto! @max-[15.625rem]:flex-wrap">
+            {STYLES.map((s) => <TabsTrigger key={s.id} value={s.id} className="@max-[15.625rem]:h-auto @max-[15.625rem]:whitespace-normal">{s.label}</TabsTrigger>)}
           </TabsList>
           {STYLES.map((s) => {
             const code = snippet(s.id, path, color);
             return (
-              <TabsContent key={s.id} value={s.id} className="grid min-w-0 gap-3">
+              <TabsContent key={s.id} value={s.id} className="grid min-w-0 grid-cols-1 gap-3">
                 <p className="text-sm text-muted-foreground">{s.hint}</p>
                 <pre className="overflow-x-auto rounded-md border bg-muted p-3 text-xs"><code>{code}</code></pre>
-                <Button variant="outline" className="justify-self-start" onClick={() => copy(code, "Code copied").then((ok) => { if (ok) linkShared(); })}>
+                <Button variant="outline" className="max-w-full justify-self-start @max-[15.625rem]:h-auto @max-[15.625rem]:min-h-9 @max-[15.625rem]:whitespace-normal" onClick={() => copy(code, "Code copied").then((ok) => { if (ok) linkShared(); })}>
                   <Copy />Copy code
                 </Button>
               </TabsContent>

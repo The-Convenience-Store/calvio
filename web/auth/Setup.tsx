@@ -32,9 +32,9 @@ export function useSetup(me: Profile | null) {
 
 function Step({ done, title, children }: { done: boolean; title: string; children?: React.ReactNode }) {
   return (
-    <li className="grid grid-cols-[1.25rem_1fr] gap-3">
+    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-3">
       {done ? <Check className="mt-0.5 size-5 text-open-foreground" /> : <Circle className="mt-0.5 size-5 text-muted-foreground" />}
-      <div className="grid gap-2">
+      <div className="grid grid-cols-1 gap-2 *:data-[slot=button]:h-auto! *:data-[slot=button]:min-h-9 *:data-[slot=button]:max-w-full *:data-[slot=button]:whitespace-normal!">
         <p className={done ? "text-sm text-muted-foreground" : "text-sm font-medium"}>{title}</p>
         {!done && children}
       </div>
@@ -47,7 +47,7 @@ export function SetupSteps({ state, onGo }: { state: State; onGo: (section: stri
   const [guide, setGuide] = useState(false);
   return (
     <>
-      <ol className="grid gap-5">
+      <ol className="grid grid-cols-1 gap-5">
         <Step done={!config.local} title={config.local ? "Your links only work on this computer" : "Guests can open your links"}>
           <CloudSteps />
         </Step>
