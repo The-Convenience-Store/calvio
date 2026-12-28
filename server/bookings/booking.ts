@@ -1,5 +1,5 @@
 // Every action lives here once; the public API, the page and the MCP tools all call these.
-import { limitBroken, localDay, openTimes, sharedPiece, sharedStarts, zonedToUtc, type Limits, type Window } from "../slots/slots.ts";
+import { limitBroken, localDay, openTimes, periodsOf, sharedPiece, sharedStarts, zonedToUtc, type Limits, type Window } from "../slots/slots.ts";
 import { checkTimezone, BY_HANDLE } from "../account/profile.ts";
 import { checkAnswers, checkQuestions, type Answer, type Question } from "../events/questions.ts";
 import { PLACES } from "../events/places.ts";
@@ -222,8 +222,7 @@ export const MONTH_BOOKINGS = "SELECT COUNT(*) FROM bookings WHERE user_id = ? A
 
 /** Midnight on the 1st of this month in the owner's timezone, as UTC ms. */
 export function monthStart(tz: string, now = Date.now()) {
-  const d = new Date(localDay(now, tz));
-  return zonedToUtc(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1), tz);
+  return periodsOf(now, tz)[2]![0];
 }
 
 /** A mistake the person can fix, shown to them as it is. `status` is the HTTP status the API answers with. */
