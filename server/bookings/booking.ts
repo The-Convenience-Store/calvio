@@ -1027,7 +1027,9 @@ export async function guestsHidden(db: D1Database, eventTypeId: string, start: n
 }
 
 /** What a shared event's entry says, the same for everyone on it. `where` is left out to keep the place as it is. */
-export type Shared = { title: string; notes: string; where?: string; teams: boolean };
+export type Shared = { title: string; notes: string; where?: string; teams: boolean;
+  /** Teams only, whose body goes back as it came: what its first guest answered, to be taken out of it. */
+  first?: { answers: { question: string; answer: string }[]; lang: string | null } };
 /** Null for one guest's own entry. Once others have been on it, the shared words are written, however many places the type has now. */
 export async function sharedText(db: D1Database, user: User, eventId: string, eventTypeId: string, location: string | null): Promise<Shared | undefined> {
   const et = await db.prepare(`SELECT title, description, seats,
@@ -1035,7 +1037,10 @@ export async function sharedText(db: D1Database, user: User, eventId: string, ev
     .bind(user.id, eventId, eventTypeId).first<{ title: string; description: string | null; seats: number; on_it: number }>();
   if (!et || (et.seats <= 1 && et.on_it <= 1)) return;
   const l = location ? (JSON.parse(location) as BookedLocation) : null, teams = l?.kind === "teams";
-  return { title: et.title, notes: et.description ?? "", teams, where: teams ? undefined : sharedWhere(l) ?? "" };
+  const first = teams ? await db.prepare("SELECT answers, guest_lang FROM bookings WHERE user_id = ? AND calendar_event_id = ? ORDER BY created_at, rowid LIMIT 1")
+    .bind(user.id, eventId).first<{ answers: string | null; guest_lang: string | null }>() : null;
+  return { title: et.title, notes: et.description ?? "", teams, where: teams ? undefined : sharedWhere(l) ?? "",
+    ...(first && { first: { answers: JSON.parse(first.answers ?? "[]"), lang: first.guest_lang } }) };
 }
 
 /** Sets a shared event's guests to everyone still booked on it. */

@@ -5,6 +5,7 @@ import { UserError, type Shared } from "../bookings/booking.ts";
 import { needBusy, pick, RECONNECT, refusal, Refused, remove, rows, save, type Account } from "./connections.ts";
 import { bookingNote, calendarWhere, sharedWhere } from "../events/location.ts";
 import { open, seal } from "../shared/seal.ts";
+import { inLang, say } from "../pages/words.ts";
 import { movesUsed } from "../bookings/cutoff.ts";
 import { dropInviteLink, dropMoveWords, inviteLine } from "../mail/email.ts";
 import { zonedToUtc } from "../slots/slots.ts";
@@ -199,6 +200,54 @@ const body = (user: User, et: EventType, b: Booking, last: string | null) => ({
   end: { dateTime: new Date(b.end_utc).toISOString().slice(0, 19), timeZone: "UTC" },
   attendees: [{ name: b.guest_name, email: b.guest_email }, ...(b.mates ?? [])].map((p) => ({ emailAddress: { address: p.email, name: p.name }, type: "required" })),
 });
+// A guest writes the answers, so no pattern is built from them: the body is cut into lines and they're compared as text.
+// One pattern over a whole answer can take minutes on a few dozen blank lines.
+const LINE_END = /(<br\b[^<>]*>|<\/?(?:div|p|body|font|span)\b[^<>]*>|\r?\n)/;
+/** What two lines of one part may have between them. */
+const BETWEEN = /^(?:\s|&nbsp;|&#160;|<br\b[^<>]*>|<\/(?:div|p)>\s*<(?:div|p)\b[^<>]*>)*$/;
+const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** The body's lines that say something: each one's words as read, and where it sits. */
+function linesOf(content: string) {
+  let at = 0;
+  return content.split(LINE_END).flatMap((raw, i) => {
+    const start = at + raw.length - raw.trimStart().length;
+    at += raw.length;
+    const said = i % 2 ? "" : flat(raw.replace(/<\/?a\b[^<>]*>/g, "").replace(/&(#x?)?(\w+);/g, (all, number, name) => {
+      const code = number ? parseInt(name, number === "#" ? 10 : 16) : NaN;
+      return code <= 0x10ffff ? String.fromCodePoint(code) : ENTITY[name] ?? all;
+    }));
+    return said ? [{ said, start, end: start + raw.trim().length }] : [];
+  });
+}
+
+/** A guest's answers and link line out of a body, every other byte as it came. A part goes only where it's there as whole
+ * lines and once. One that's there some other way stays, and is logged without its words. */
+function dropGuestParts(content: string, { answers, lang }: NonNullable<Shared["first"]>) {
+  let out = content, missed = 0;
+  const drop = (find: (said: string[]) => number[], size: number, there: (said: string) => boolean) => {
+    const lines = linesOf(out), found = find(lines.map((l) => l.said));
+    const part = found.length === 1 ? lines.slice(found[0], found[0]! + size) : [];
+    if (part.length && part.every((l, i) => !i || BETWEEN.test(out.slice(part[i - 1]!.end, l.start)))) out = out.slice(0, part[0]!.start) + out.slice(part.at(-1)!.end);
+    else if (lines.some((l) => there(l.said))) missed++;
+  };
+  for (const x of answers) {
+    const want = (x.question + "\n" + x.answer).split("\n").map(flat).filter(Boolean), needle = `\n${want.join("\n")}\n`;
+    // Where it starts, up to two places, as a line number.
+    drop((said) => {
+      const all = `\n${said.join("\n")}\n`, first = all.indexOf(needle);
+      const places = first < 0 ? [] : [first, all.indexOf(needle, first + 1)].filter((i) => i >= 0);
+      return places.map((i) => all.slice(0, i).split("\n").length - 1);
+    }, want.length, (said) => said.includes(want[0]!));
+  }
+  for (const [before, after] of inLang(lang, () => [say("Move or cancel at {url}", { url: "\0" }), say("Cancel at {url}", { url: "\0" })]).map((line) => line.split("\0"))) {
+    const isLine = (said: string) => said.startsWith(before!) && said.endsWith(after!) && /^https?:\/\/\S+\/manage\/[\w-]{32}$/.test(said.slice(before!.length, said.length - after!.length));
+    drop((said) => said.flatMap((l, i) => isLine(l) ? [i] : []), 1, (said) => said.includes(before!) && said.includes("/manage/"));
+  }
+  if (missed) console.error("outlook entry: a guest's part not found for sure, left as it was", missed);
+  return out;
+}
 const eventPath = (ref: string) => "/me/events/" + encodeURIComponent(ref.slice(PREFIX.length));
 
 /** What calendar.ts asks of one Outlook account. */
@@ -250,13 +299,15 @@ export function outlookAccount(env: Env, r: OutlookRow): Account {
     },
     async setGuests(_user, ref, guests, _quiet, hide, shared?: Shared) {
       const token = await accessToken(env, r);
-      // As Google. A Teams body also holds the join block, so it goes back as it came with only the link broken.
+      // As Google. A Teams body also holds the join block, so it goes back as it came, less the first guest's own lines.
+      // Whatever link is left is broken.
       let text: object = shared ? { subject: shared.title, body: { contentType: "text", content: shared.notes }, ...(shared.where === undefined ? {} : { location: { displayName: shared.where } }) } : {};
       if (shared?.teams) {
         const res = await graph(env, token, eventPath(ref) + "?$select=body");
         if (!res.ok) throw new Error("Outlook event not read: " + res.status);
         const had = ((await res.json()) as { body: { contentType: string; content: string } }).body;
-        text = { subject: shared.title, body: { contentType: had.contentType, content: dropInviteLink(had.content) } };
+        const content = dropInviteLink(dropGuestParts(had.content, shared.first ?? { answers: [], lang: null }));
+        text = { subject: shared.title, ...(content === had.content ? {} : { body: { contentType: had.contentType, content } }) };
       }
       await graph(env, token, eventPath(ref), { method: "PATCH",
         body: JSON.stringify({ attendees: guests.map((g) => ({ emailAddress: { address: g.email, name: g.name }, type: "required" })), ...(hide ? { hideAttendees: true } : {}), ...text }) });
