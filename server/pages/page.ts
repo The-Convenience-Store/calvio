@@ -13,14 +13,14 @@ import { MAX_ANSWER, type Question } from "../events/questions.ts";
 import type { findInvite } from "../teams/teams.ts";
 import type { PollView } from "../polls/polls.ts";
 
-/** Title and social preview tags, so a shared link shows a clean card. */
 /** Loads the bot check. On an owner's own web address index.ts swaps it for a frame from this server's address. */
 export const BOT_CHECK_SCRIPT = `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`;
-function shareTags(origin: string, path: string, title: string, description: string, user: User) {
+/** Title and social preview tags, so a shared link shows a clean card. unlisted: a page only one guest has, never for search engines. */
+function shareTags(origin: string, path: string, title: string, description: string, user: User, unlisted = false) {
   const tag = (k: string, v: string) => `<meta property="${k}" content="${esc(v)}">`;
   return [
     `<title>${esc(title)}</title>`,
-    user.shared_at ? "" : `<meta name="robots" content="noindex">`,
+    user.shared_at && !unlisted ? "" : `<meta name="robots" content="noindex">`,
     `<meta name="description" content="${esc(description)}">`,
     tag("og:title", title), tag("og:description", description), tag("og:type", "website"), tag("og:url", origin + path),
     user.photo_key ? tag("og:image", origin + "/photos/" + user.photo_key) : "",
@@ -579,7 +579,7 @@ export function bookingPage(user: User, et: EventType, origin = "", where: strin
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${tabIcon(user)}
 <link rel="preload" href="/app/fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
-${shareTags(origin, once ? "/once/" + once : "/" + user.handle + "/" + et.slug, move ? say("Move your booking") : say("{event} with {name}", { event: et.title, name: user.name }), et.description || say("Book {n} minutes with {name}.", { n: et.minutes, name: user.name }), user)}
+${shareTags(origin, once ? "/once/" + once : "/" + user.handle + "/" + et.slug, move ? say("Move your booking") : say("{event} with {name}", { event: et.title, name: user.name }), et.description || say("Book {n} minutes with {name}.", { n: et.minutes, name: user.name }), user, Boolean(move || once))}
 <style>
   ${THEME}
   body { background: var(--canvas); }
