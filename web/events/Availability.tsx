@@ -43,6 +43,9 @@ const focusInvalid = (form: HTMLFormElement) => {
   return !!el;
 };
 
+/** Puts the keyboard back where a set's dialog was opened from. */
+const backTo = (name: "add" | "more") => (e: Event) => { e.preventDefault(); document.querySelector<HTMLElement>(`[data-return=${name}]`)?.focus(); };
+
 /** The week as text, with empty days left out, to tell whether anything changed. */
 const weekSnapshot = (week: Record<number, Win[]>) =>
   JSON.stringify(ORDER.map((d) => week[d] ?? []).map((ws) => ws.map((w) => [w.startMin, w.endMin])));
@@ -73,7 +76,7 @@ export function Availability({ me }: { me: Profile }) {
   const datesChanged = () => setDatesVersion((v) => v + 1);
 
   return (
-    <div className="grid gap-8">
+    <div className="grid grid-cols-1 gap-8">
       <Calendars />
       {!current ? <Skeleton className="h-96 rounded-xl" /> : (
         <>
@@ -83,17 +86,17 @@ export function Availability({ me }: { me: Profile }) {
             </div>
           )}
           {/* One tree for one set or several, so adding or deleting a set keeps what's typed in the others. */}
-          <Tabs value={current.id} onValueChange={setActive} className="gap-0">
+          <Tabs value={current.id} onValueChange={setActive} className="min-w-0 gap-0">
             {several && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-b py-3">
-                <TabsList>
-                  {sets!.map((s) => <TabsTrigger key={s.id} value={s.id}>{s.name}</TabsTrigger>)}
+                <TabsList className="max-w-full justify-start overflow-x-auto">
+                  {sets!.map((s) => <TabsTrigger key={s.id} value={s.id} className="max-w-[70vw]"><span className="truncate">{s.name}</span></TabsTrigger>)}
                 </TabsList>
                 <div className="flex items-center gap-1">
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(true)}><Plus />Add</Button>
+                  <Button data-return="add" type="button" variant="ghost" size="sm" onClick={() => setAdding(true)}><Plus />Add</Button>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon-sm" aria-label={"More for " + current.name}><MoreHorizontal /></Button>
+                      <Button data-return="more" variant="ghost" size="icon-sm" aria-label={"More for " + current.name}><MoreHorizontal /></Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem onSelect={() => setRenaming(current)}><Pencil />Rename</DropdownMenuItem>
@@ -105,7 +108,7 @@ export function Availability({ me }: { me: Profile }) {
             )}
             {sets!.map((s) => (
               <TabsContent key={s.id} value={s.id} forceMount hidden={s.id !== current.id} {...(!several && { role: undefined, "aria-labelledby": undefined, tabIndex: -1 })}>
-                <div className="grid gap-8">
+                <div className="grid grid-cols-1 gap-8">
                   <WeeklyHours me={me} hoursId={s.id} tz={tz} savedTz={savedTz} onTzChange={setTz} onTzLoaded={tzLoaded}
                     onTzSaved={setSavedTz} showTz={!several} usedBy={several ? s.event_types.map((et) => et.title) : []} />
                   <Dates me={me} hoursId={s.id} several={several} version={datesVersion} onChanged={datesChanged} />
@@ -115,7 +118,7 @@ export function Availability({ me }: { me: Profile }) {
           </Tabs>
           {!several && (
             <div className="grid justify-items-start gap-1">
-              <Button type="button" variant="ghost" onClick={() => setAdding(true)}><Plus />Add another set of hours</Button>
+              <Button data-return="add" type="button" variant="ghost" className="h-auto min-h-9 whitespace-normal text-left" onClick={() => setAdding(true)}><Plus />Add another set of hours</Button>
               <p className="text-sm text-muted-foreground">For meetings that need different times, such as evenings.</p>
             </div>
           )}
@@ -123,7 +126,7 @@ export function Availability({ me }: { me: Profile }) {
       )}
 
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" onCloseAutoFocus={backTo("add")}>
           {adding && (
             <AddHoursForm onCancel={() => setAdding(false)} onAdded={(h) => {
               setAdding(false);
@@ -135,7 +138,7 @@ export function Availability({ me }: { me: Profile }) {
       </Dialog>
 
       <Dialog open={renaming !== null} onOpenChange={(o) => !o && setRenaming(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" onCloseAutoFocus={backTo("more")}>
           {renaming && (
             <RenameHoursForm set={renaming} onCancel={() => setRenaming(null)} onSaved={(h) => {
               setSets((list) => list?.map((s) => s.id === h.id ? { ...s, name: h.name } : s) ?? list);
@@ -147,7 +150,7 @@ export function Availability({ me }: { me: Profile }) {
 
       {deleting && (
         <DeleteHoursDialog set={deleting} sets={sets ?? []} onClose={() => setDeleting(null)}
-          onDeleted={() => { setDeleting(null); loadSets(); }} />
+          onDeleted={async () => { await loadSets(); setDeleting(null); }} />
       )}
     </div>
   );
@@ -214,7 +217,7 @@ function RenameHoursForm({ set, onCancel, onSaved }: { set: HoursSet; onCancel: 
   );
 }
 
-function DeleteHoursDialog({ set, sets, onClose, onDeleted }: { set: HoursSet; sets: HoursSet[]; onClose: () => void; onDeleted: () => void }) {
+function DeleteHoursDialog({ set, sets, onClose, onDeleted }: { set: HoursSet; sets: HoursSet[]; onClose: () => void; onDeleted: () => Promise<void> }) {
   const types = set.event_types.map((et) => et.title);
   const words = deleteHoursWords(types);
   const others = sets.filter((s) => s.id !== set.id);
@@ -226,19 +229,20 @@ function DeleteHoursDialog({ set, sets, onClose, onDeleted }: { set: HoursSet; s
       const args: { id: string; move_to?: string } = { id: set.id };
       if (types.length) args.move_to = moveTo;
       await act("remove_hours", args);
-      onDeleted();
+      await onDeleted();
     } catch (err: any) { toast.error(err.message); }
     setSaving(false);
   };
   return (
     <AlertDialog open onOpenChange={(o) => { if (!o && !saving) onClose(); }}>
-      <AlertDialogContent>
+      {/* Down to one set, the menu is gone and the add button takes its place. */}
+      <AlertDialogContent className="max-h-[90svh] grid-cols-1 overflow-y-auto" onCloseAutoFocus={(e) => backTo(document.querySelector("[data-return=more]") ? "more" : "add")(e)}>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {set.name}?</AlertDialogTitle>
           {words.sentence && <AlertDialogDescription>{words.sentence}</AlertDialogDescription>}
         </AlertDialogHeader>
         {!!types.length && (
-          <div className="grid gap-2">
+          <div className="grid grid-cols-1 gap-2">
             <Label htmlFor="move_hours">{words.select}</Label>
             <Select value={moveTo} onValueChange={setMoveTo}>
               <SelectTrigger id="move_hours" className="w-full"><SelectValue /></SelectTrigger>
@@ -249,8 +253,8 @@ function DeleteHoursDialog({ set, sets, onClose, onDeleted }: { set: HoursSet; s
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep {set.name}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" disabled={saving || (!!types.length && !moveTo)} onClick={remove}>{words.action}</AlertDialogAction>
+          <AlertDialogCancel className="h-auto min-h-9 whitespace-normal!">Keep {set.name}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" className="h-auto min-h-9 whitespace-normal!" disabled={saving || (!!types.length && !moveTo)} onClick={(e) => { e.preventDefault(); remove(); }}>{words.action}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
