@@ -4,15 +4,25 @@ For AI coding agents and people alike. `ARCHITECTURE.md` explains how it works, 
 
 ## Install and run
 
-You need Node.js 22.18 or later; CI uses 24. After copying `.dev.vars`, fill in `OWNER_TOKEN`. Then open `http://localhost:8787`.
+You need Node.js 22.18 or later; CI uses 24.
 
 ```sh
+git clone https://github.com/The-Convenience-Store/calvio.git
+cd calvio
 npm ci
 cp .dev.vars.example .dev.vars
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+Put the value it prints after `OWNER_TOKEN=` in `.dev.vars`, before you start the server.
+
+```sh
 npm run db:migrate
 npm run db:seed
 npm run dev
 ```
+
+On Windows, `npm run dev` doesn't work yet. Run `npm run build`, then `npx wrangler dev --test-scheduled`. Then open `http://localhost:8787`.
 
 ## Check
 

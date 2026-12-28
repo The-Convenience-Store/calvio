@@ -25,6 +25,8 @@ To stop a secret before it leaves your computer, install [gitleaks](https://gith
 git config core.hooksPath .githooks
 ```
 
+Both checks, on commit and on push, stop if gitleaks isn't installed. The push check also refuses commits whose email isn't a GitHub noreply address. GitHub shows [how to set yours](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address).
+
 ## Pull requests
 
 - Open it against `main`.
