@@ -27,6 +27,7 @@ export async function markShared(env: Env, owner: User) {
 
 /** Ends first-run setup, with or without the calendar step. */
 export async function finishSetup(env: Env, owner: User) {
-  await env.DB.prepare("UPDATE users SET setup_step = 2 WHERE id = ?").bind(owner.id).run();
+  // Someone who made their link before the getting started list existed, and finishes now, gets the list too.
+  await env.DB.prepare("UPDATE users SET started_at = CASE WHEN setup_step < 2 THEN COALESCE(started_at, ?1) ELSE started_at END, setup_step = 2 WHERE id = ?2").bind(Date.now(), owner.id).run();
   return { setup: "done" };
 }

@@ -12,7 +12,7 @@ import { CloudSteps } from "../ui/self-host";
 const CALENDARS = {
   google: { name: "Google Calendar", start: "/oauth/google/start" },
   outlook: { name: "Outlook", start: "/oauth/microsoft/start" },
-  caldav: { name: "iCloud or other CalDAV", start: "#settings" },
+  caldav: { name: "iCloud or other CalDAV", start: "#hours" },
 };
 type List = {
   calendar: { provider: keyof typeof CALENDARS; connected: boolean; reconnect: boolean } | null;

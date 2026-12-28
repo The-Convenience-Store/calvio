@@ -4,12 +4,12 @@ import { listCalendars } from "../calendar/calendar.ts";
 import { aDay, visitReport } from "../insights/visits.ts";
 import { localDay } from "../slots/slots.ts";
 
-/** A connected calendar ticks the row, whichever it is. With none, the row offers the first one this server is set up for. */
+/** A connected calendar ticks the row, whichever it is. One that needs a new sign-in unticks it, as guests see no times until then. With none, the row offers the first one this server is set up for. */
 async function calendarRow(env: Env, owner: User) {
   const { calendars, can_connect } = await listCalendars(env, owner);
-  const working = calendars.find((c) => !c.needs_reconnect), one = working ?? calendars[0];
+  const broken = calendars.find((c) => c.needs_reconnect), one = broken ?? calendars[0];
   const provider = one?.provider ?? (["google", "outlook", "caldav"] as const).find((p) => can_connect[p]);
-  return provider ? { provider, connected: !!working, reconnect: !working && !!one } : null;
+  return provider ? { provider, connected: !!one && !broken, reconnect: !!broken } : null;
 }
 
 /** Tomorrow until the next day where the owner is, then the visits since. Null: no row, rather than a zero that may not be true. */
