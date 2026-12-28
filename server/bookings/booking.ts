@@ -795,6 +795,7 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
   const hold = guest && b.status !== "confirmed" ? 1 : 0;
   const since = monthStart(user.timezone), busy = idsOf([user, ...mates]), caps = capSql(et, user.id, b.start_utc, user.timezone);
   const answered = answersSql(from, answers, own);
+  const counted = await countGuest(db, email, b.id);
   const [res, marked] = await db.batch([db.prepare(
     `INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, guest_lang, change_hours, moves_left, guests_hidden)
      SELECT ?, ?, ?, ?, ?, ?, ?, ${answered.sql}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${timeHidden()}
@@ -814,7 +815,8 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
     room?.max ?? null, user.id, since, room?.max ?? null),
     ...(from ? [db.prepare("UPDATE form_responses SET booking_id = ?1 WHERE id = ?2 AND user_id = ?3 AND booking_id IS NULL AND EXISTS (SELECT 1 FROM bookings WHERE id = ?1)").bind(b.id, from.id, user.id)] : []),
     ...mates.map((m) => db.prepare("INSERT INTO booking_hosts (booking_id, user_id) SELECT id, ? FROM bookings WHERE id = ?").bind(m.id, b.id)),
-    ...others.map((e) => db.prepare("INSERT INTO booking_guests (booking_id, email) SELECT id, ? FROM bookings WHERE id = ?").bind(e, b.id))]);
+    ...others.map((e) => db.prepare("INSERT INTO booking_guests (booking_id, email) SELECT id, ? FROM bookings WHERE id = ?").bind(e, b.id)),
+    counted]);
   if (res.meta.changes !== 1 && hold) {
     const held = await db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND guest_email = ? AND status = 'pending' AND start_utc > ?")
       .bind(user.id, email, b.created_at).first<{ n: number }>();
@@ -826,9 +828,8 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
     if ((n?.n ?? 0) >= room.max) throw room.full;
   }
   need(res.meta.changes === 1, "That time was just taken");
-  // Another booking took the form's answers first.
+  // Another booking took the form's answers first. Its line is the batch's second.
   if (from && marked.meta.changes !== 1) b.answers = own;
-  await guestRoom(db, email, 1);
   if (b.status === "confirmed") await addMeeting(db, cal, user, et, b);
   return { ...b, manage_token: token };
 }
@@ -1355,10 +1356,18 @@ export async function overLimit(db: D1Database, key: string, limit: number, minu
   return !row || row.n > limit;
 }
 
+/** One booked time against its guest's day, for the batch that books it: nothing is counted unless the booking went in. */
+async function countGuest(db: D1Database, email: string, bookingId: string) {
+  const minute = Math.floor(Date.now() / 60_000);
+  return db.prepare(`INSERT INTO rate_limits (key, n, at) SELECT ?1, 1, ?2 FROM bookings WHERE id = ?3
+    ON CONFLICT(key) DO UPDATE SET n = CASE WHEN at = excluded.at THEN n + 1 ELSE 1 END, at = excluded.at`).bind(await guestKey(email), minute - (minute % 1440), bookingId);
+}
+const guestKey = async (email: string) => "guest:" + await hashToken(email.toLowerCase());
+
 /** Refuses a booking or move once the guest address has had its share today; `count` adds that many after it went through.
  * The address comes from a public form, so the count lives in rate_limits under its hash, which deleting an account leaves alone. */
 export async function guestRoom(db: D1Database, email: string, count = 0) {
-  const key = "guest:" + await hashToken(email.toLowerCase());
+  const key = await guestKey(email);
   if (count) return void await overLimit(db, key, Infinity, 1440, count);
   const day = Math.floor(Date.now() / 60_000);
   const row = await db.prepare("SELECT n FROM rate_limits WHERE key = ? AND at = ?").bind(key, day - (day % 1440)).first<{ n: number }>();
