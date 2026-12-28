@@ -36,7 +36,13 @@ export type EventType = {
   after_booking: AfterBooking | null;
   /** The calendar its bookings go on. Null is the owner's default. */
   write_calendar?: { connection_id: string; calendar_id: string } | null;
+  /** Guests can start every 15 or 30 minutes. Null: same as the meeting's length. */
+  start_every?: 15 | 30 | null;
+  /** Which set of hours it uses. Null means the first. */
+  hours_id?: string | null;
 };
+
+export type HoursSet = { id: string; name: string; event_types: { id: string; title: string }[] };
 
 export { PLACES } from "../server/events/places.ts";
 export const KINDS: Record<Question["kind"], string> = { short: "Short answer", long: "Long answer", phone: "Phone number", choice: "Single choice", many: "Pick several", email: "Email", number: "Number" };
@@ -54,6 +60,7 @@ export function limitText(et: EventType) {
     et.buffer_after ? dur(et.buffer_after) + " free after" : null,
     et.min_notice ? dur(et.min_notice) + " notice" : null,
     et.max_days_ahead ? "up to " + et.max_days_ahead + " days ahead" : null,
+    et.start_every === 15 ? "starts every 15 minutes" : et.start_every === 30 ? "starts every 30 minutes" : null,
     et.daily_cap ? "at most " + et.daily_cap + " a day" : null,
     et.week_cap ? "at most " + et.week_cap + " a week" : null,
     et.month_cap ? "at most " + et.month_cap + " a month" : null,
@@ -62,6 +69,36 @@ export function limitText(et: EventType) {
 
 /** "Ava, Bo and Cy", or "Ava, Bo or Cy" when it's one of them. */
 export const names = (l: string[], one = false) => new Intl.ListFormat("en-GB", { type: one ? "disjunction" : "conjunction" }).format(l);
+
+export const START_TIME_CHOICES = [
+  { value: "length", label: "Same as the meeting's length", hint: "" },
+  { value: "30", label: "Every 30 minutes", hint: "10:00, 10:30, 11:00 and so on." },
+  { value: "15", label: "Every 15 minutes", hint: "10:00, 10:15, 10:30 and so on." },
+] as const;
+export const startTimeHint = (value: string) => START_TIME_CHOICES.find((choice) => choice.value === value)?.hint ?? "";
+
+export const usedByLine = (titles: string[]) => titles.length ? `Used by ${names(titles)}.` : "";
+
+export const dateRowLine = (o: { day_off: boolean; in_all_hours?: boolean; open_in?: string[] }) => {
+  if (!o.day_off) return "";
+  if (o.in_all_hours) return "Day off in all your hours";
+  if (o.open_in?.length) return `Day off here only. Guests can still book you in ${names(o.open_in)}.`;
+  return "Day off";
+};
+
+export const deleteHoursWords = (types: string[]) => {
+  if (!types.length) return { sentence: "", select: "", action: "Delete" };
+  if (types.length === 1) return {
+    sentence: `${names(types)} uses these hours. Bookings you already have stay.`,
+    select: `${names(types)} moves to`,
+    action: "Move it and delete",
+  };
+  return {
+    sentence: `${names(types)} use these hours. Bookings you already have stay.`,
+    select: "They move to",
+    action: "Move them and delete",
+  };
+};
 /** A request the owner has to answer. One a teammate holds is theirs to answer. */
 export const waitsForYou = (b: { status: string; host?: { you: boolean } }) => b.status === "pending" && b.host?.you !== false;
 let own: string | null = null;

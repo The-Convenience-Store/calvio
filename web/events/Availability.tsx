@@ -1,16 +1,19 @@
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
-import { Check, CalendarPlus, Pencil, Plus, Trash2, TriangleAlert, X } from "lucide-react";
+import { Check, CalendarPlus, MoreHorizontal, Pencil, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Calendar } from "@/ui/calendar";
 import { Card } from "@/ui/card";
+import { Checkbox } from "@/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/ui/dropdown-menu";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
-import { Textarea } from "@/ui/textarea";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { TimezonePicker } from "@/ui/TimezonePicker";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -18,10 +21,10 @@ import {
 import { act } from "../api";
 import { DiaryDate } from "../ui/HeroArt";
 import { Calendars } from "../calendar/Calendars";
-import { longDate, toMin, toTime, type Profile } from "../format";
+import { dateRowLine, deleteHoursWords, longDate, toMin, toTime, usedByLine, type HoursSet, type Profile } from "../format";
 
 type Win = { startMin: number; endMin: number };
-type Override = { date: string; day_off: boolean; windows: Win[] };
+type Override = { date: string; day_off: boolean; windows: Win[]; in_all_hours?: boolean; open_in?: string[] };
 type Outside = { start_utc: string; end_utc: string; event_title: string; guest_name: string };
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -40,44 +43,261 @@ const focusInvalid = (form: HTMLFormElement) => {
   return !!el;
 };
 
+/** The week as text, with empty days left out, to tell whether anything changed. */
+const weekSnapshot = (week: Record<number, Win[]>) =>
+  JSON.stringify(ORDER.map((d) => week[d] ?? []).map((ws) => ws.map((w) => [w.startMin, w.endMin])));
+
 export function Availability({ me }: { me: Profile }) {
+  const [sets, setSets] = useState<HoursSet[] | null>(null);
+  const [active, setActive] = useState("first");
+  const [tz, setTz] = useState<string | null>(null);
+  const [savedTz, setSavedTz] = useState<string | null>(null);
+  const [datesVersion, setDatesVersion] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [renaming, setRenaming] = useState<HoursSet | null>(null);
+  const [deleting, setDeleting] = useState<HoursSet | null>(null);
+
+  const loadSets = () => act<HoursSet[]>("list_hours").then((list) => {
+    setSets(list);
+    setDatesVersion((v) => v + 1);
+    setActive((cur) => list.some((s) => s.id === cur) ? cur : (list[0]?.id ?? "first"));
+  }, (e) => toast.error(e.message));
+  useEffect(() => { loadSets(); }, []);
+
+  const tzLoaded = (zone: string) => {
+    setTz((cur) => cur ?? zone);
+    setSavedTz((cur) => cur ?? zone);
+  };
+  const several = (sets?.length ?? 0) >= 2;
+  const current = sets?.find((s) => s.id === active) ?? sets?.[0] ?? null;
+  const datesChanged = () => setDatesVersion((v) => v + 1);
+
   return (
     <div className="grid gap-8">
       <Calendars />
-      <WeeklyHours me={me} />
-      <Dates me={me} />
+      {!current ? <Skeleton className="h-96 rounded-xl" /> : (
+        <>
+          {several && (
+            <div className="grid w-full gap-2 sm:w-64">
+              {tz === null ? <Skeleton className="h-16" /> : <TimezonePicker id="tz" value={tz} onChange={setTz} hour12={me.time_format !== "24h"} />}
+            </div>
+          )}
+          {/* One tree for one set or several, so adding or deleting a set keeps what's typed in the others. */}
+          <Tabs value={current.id} onValueChange={setActive} className="gap-0">
+            {several && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b py-3">
+                <TabsList>
+                  {sets!.map((s) => <TabsTrigger key={s.id} value={s.id}>{s.name}</TabsTrigger>)}
+                </TabsList>
+                <div className="flex items-center gap-1">
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(true)}><Plus />Add</Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={"More for " + current.name}><MoreHorizontal /></Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => setRenaming(current)}><Pencil />Rename</DropdownMenuItem>
+                      {current.id !== "first" && <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(current)}><Trash2 />Delete</DropdownMenuItem>}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
+            )}
+            {sets!.map((s) => (
+              <TabsContent key={s.id} value={s.id} forceMount hidden={s.id !== current.id} {...(!several && { role: undefined, "aria-labelledby": undefined, tabIndex: -1 })}>
+                <div className="grid gap-8">
+                  <WeeklyHours me={me} hoursId={s.id} tz={tz} savedTz={savedTz} onTzChange={setTz} onTzLoaded={tzLoaded}
+                    onTzSaved={setSavedTz} showTz={!several} usedBy={several ? s.event_types.map((et) => et.title) : []} />
+                  <Dates me={me} hoursId={s.id} several={several} version={datesVersion} onChanged={datesChanged} />
+                </div>
+              </TabsContent>
+            ))}
+          </Tabs>
+          {!several && (
+            <div className="grid justify-items-start gap-1">
+              <Button type="button" variant="ghost" onClick={() => setAdding(true)}><Plus />Add another set of hours</Button>
+              <p className="text-sm text-muted-foreground">For meetings that need different times, such as evenings.</p>
+            </div>
+          )}
+        </>
+      )}
+
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent className="sm:max-w-md">
+          {adding && (
+            <AddHoursForm onCancel={() => setAdding(false)} onAdded={(h) => {
+              setAdding(false);
+              setSets((list) => [...(list ?? []), { id: h.id, name: h.name, event_types: [] }]);
+              setActive(h.id);
+            }} />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={renaming !== null} onOpenChange={(o) => !o && setRenaming(null)}>
+        <DialogContent className="sm:max-w-md">
+          {renaming && (
+            <RenameHoursForm set={renaming} onCancel={() => setRenaming(null)} onSaved={(h) => {
+              setSets((list) => list?.map((s) => s.id === h.id ? { ...s, name: h.name } : s) ?? list);
+              setRenaming(null);
+            }} />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {deleting && (
+        <DeleteHoursDialog set={deleting} sets={sets ?? []} onClose={() => setDeleting(null)}
+          onDeleted={() => { setDeleting(null); loadSets(); }} />
+      )}
     </div>
   );
 }
 
-/** The hours as text, with empty days left out, to tell whether anything changed. */
-const snapshot = (tz: string, week: Record<number, Win[]>) =>
-  JSON.stringify([tz, ORDER.map((d) => week[d] ?? []).map((ws) => ws.map((w) => [w.startMin, w.endMin]))]);
+function AddHoursForm({ onCancel, onAdded }: { onCancel: () => void; onAdded: (h: { id: string; name: string }) => void }) {
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const h = await act<{ id: string; name: string }>("add_hours", { name });
+      onAdded(h);
+    } catch (err: any) { toast.error(err.message); }
+    setSaving(false);
+  };
+  return (
+    <form onSubmit={add} className="grid gap-5">
+      <DialogHeader>
+        <DialogTitle>Another set of hours</DialogTitle>
+        <DialogDescription>It starts as a copy of your hours, days off too. Then you change what's different.</DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-2">
+        <Label htmlFor="new_hours_name">Name</Label>
+        <Input id="new_hours_name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={saving}>Add set</Button>
+      </DialogFooter>
+    </form>
+  );
+}
 
-function WeeklyHours({ me }: { me: Profile }) {
-  const [tz, setTz] = useState<string | null>(null);
+function RenameHoursForm({ set, onCancel, onSaved }: { set: HoursSet; onCancel: () => void; onSaved: (h: { id: string; name: string }) => void }) {
+  const [name, setName] = useState(set.name);
+  const [saving, setSaving] = useState(false);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (name.trim() === set.name) return onCancel();
+    setSaving(true);
+    try {
+      const h = await act<{ id: string; name: string }>("rename_hours", { id: set.id, name });
+      onSaved(h);
+    } catch (err: any) { toast.error(err.message); }
+    setSaving(false);
+  };
+  return (
+    <form onSubmit={save} className="grid gap-5">
+      <DialogHeader>
+        <DialogTitle>Rename</DialogTitle>
+        <DialogDescription>Only you see this name.</DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-2">
+        <Label htmlFor="rename_hours_name">Name</Label>
+        <Input id="rename_hours_name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={saving}>Save name</Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function DeleteHoursDialog({ set, sets, onClose, onDeleted }: { set: HoursSet; sets: HoursSet[]; onClose: () => void; onDeleted: () => void }) {
+  const types = set.event_types.map((et) => et.title);
+  const words = deleteHoursWords(types);
+  const others = sets.filter((s) => s.id !== set.id);
+  const [moveTo, setMoveTo] = useState(others[0]?.id ?? "");
+  const [saving, setSaving] = useState(false);
+  const remove = async () => {
+    setSaving(true);
+    try {
+      const args: { id: string; move_to?: string } = { id: set.id };
+      if (types.length) args.move_to = moveTo;
+      await act("remove_hours", args);
+      onDeleted();
+    } catch (err: any) { toast.error(err.message); }
+    setSaving(false);
+  };
+  return (
+    <AlertDialog open onOpenChange={(o) => { if (!o && !saving) onClose(); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {set.name}?</AlertDialogTitle>
+          {words.sentence && <AlertDialogDescription>{words.sentence}</AlertDialogDescription>}
+        </AlertDialogHeader>
+        {!!types.length && (
+          <div className="grid gap-2">
+            <Label htmlFor="move_hours">{words.select}</Label>
+            <Select value={moveTo} onValueChange={setMoveTo}>
+              <SelectTrigger id="move_hours" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {others.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep {set.name}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" disabled={saving || (!!types.length && !moveTo)} onClick={remove}>{words.action}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+type WeeklyProps = {
+  me: Profile;
+  hoursId: string;
+  tz: string | null;
+  savedTz: string | null;
+  onTzChange: (tz: string) => void;
+  onTzLoaded: (tz: string) => void;
+  onTzSaved: (tz: string) => void;
+  showTz: boolean;
+  usedBy?: string[];
+};
+
+function WeeklyHours({ me, hoursId, tz, savedTz, onTzChange, onTzLoaded, onTzSaved, showTz, usedBy = [] }: WeeklyProps) {
   const [week, setWeek] = useState<Record<number, Win[]>>({});
   const [saving, setSaving] = useState(false);
   // What the server has, so Save only lights up when something changed.
   const [saved, setSaved] = useState("");
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    act<{ timezone: string; windows: (Win & { weekday: number })[] }>("get_availability").then(({ timezone, windows }) => {
+    act<{ timezone: string; windows: (Win & { weekday: number })[] }>("get_availability", { hours_id: hoursId }).then(({ timezone, windows }) => {
       const w: Record<number, Win[]> = {};
       for (const x of windows) (w[x.weekday] ??= []).push({ startMin: x.startMin, endMin: x.endMin });
-      setWeek(w); setTz(timezone); setSaved(snapshot(timezone, w));
+      setWeek(w); setSaved(weekSnapshot(w)); onTzLoaded(timezone); setLoaded(true);
     }, (e) => toast.error(e.message));
-  }, []);
-  if (tz === null) return <Skeleton className="h-96 rounded-xl" />;
+  }, [hoursId]);
+  if (!loaded || tz === null || savedTz === null) return <Skeleton className="h-96 rounded-xl" />;
 
   const setDay = (d: number, wins: Win[]) => setWeek({ ...week, [d]: wins });
-  const changed = snapshot(tz, week) !== saved;
+  const changed = weekSnapshot(week) !== saved || tz !== savedTz;
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (focusInvalid(e.currentTarget as HTMLFormElement)) return;
     const windows = ORDER.flatMap((d) => (week[d] ?? []).map((w) => ({ weekday: d, ...w })));
     setSaving(true);
-    try { await act("set_availability", { timezone: tz, windows }); setSaved(snapshot(tz, week)); toast.success("Hours saved"); } catch (err: any) { toast.error(err.message); }
+    try {
+      await act("set_availability", { hours_id: hoursId, timezone: tz, windows });
+      setSaved(weekSnapshot(week));
+      onTzSaved(tz);
+      toast.success("Hours saved");
+    } catch (err: any) { toast.error(err.message); }
     setSaving(false);
   };
 
@@ -88,10 +308,13 @@ function WeeklyHours({ me }: { me: Profile }) {
           <div className="grid gap-0.5">
             <h2 className="text-lg font-medium">Weekly hours</h2>
             <p className="text-sm text-muted-foreground">The hours you take meetings, each week.</p>
+            {!!usedBy.length && <p className="text-sm text-muted-foreground">{usedByLine(usedBy)}</p>}
           </div>
-          <div className="grid w-full gap-2 sm:w-64">
-            <TimezonePicker id="tz" value={tz} onChange={setTz} hour12={me.time_format !== "24h"} />
-          </div>
+          {showTz && (
+            <div className="grid w-full gap-2 sm:w-64">
+              <TimezonePicker id="tz" value={tz} onChange={onTzChange} hour12={me.time_format !== "24h"} />
+            </div>
+          )}
         </div>
         <ul className="divide-y">
           {ORDER.map((d) => {
@@ -158,21 +381,30 @@ function Range({ label, w, error, onChange, onRemove }: { label: string; w: Win;
   );
 }
 
-function Dates({ me }: { me: Profile }) {
+function Dates({ me, hoursId, several, version, onChanged }: {
+  me: Profile; hoursId: string; several: boolean; version: number; onChanged: () => void;
+}) {
   const [list, setList] = useState<Override[] | null>(null);
   const [editing, setEditing] = useState<Override | "new" | null>(null);
   const [outside, setOutside] = useState<{ date: string; bookings: Outside[] } | null>(null);
-  const load = () => act<Override[]>("list_date_overrides").then(setList, (e) => toast.error(e.message));
-  useEffect(() => { load(); }, []);
+  const load = () => act<Override[]>("list_date_overrides", { hours_id: hoursId }).then(setList, (e) => toast.error(e.message));
+  useEffect(() => { load(); }, [hoursId, version]);
 
   const remove = async (o: Override) => {
     try {
-      await act("remove_date_override", { date: o.date }); load();
+      await act("remove_date_override", { hours_id: hoursId, date: o.date }); onChanged();
       toast.success("Weekly hours apply again on " + longDate(o.date), {
-        action: { label: "Undo", onClick: () => act("set_date_override", { date: o.date, windows: o.windows }).then(load, (e) => toast.error(e.message)) },
+        action: { label: "Undo", onClick: () => act("set_date_override", { hours_id: hoursId, date: o.date, windows: o.windows, all_hours: !!o.in_all_hours }).then(onChanged, (e) => toast.error(e.message)) },
       });
     }
     catch (e: any) { toast.error(e.message); }
+  };
+  const addAll = async (o: Override) => {
+    try {
+      const res = await act<{ date: string; bookings_outside: Outside[] }>("set_date_override", { hours_id: hoursId, date: o.date, windows: [], all_hours: true });
+      onChanged();
+      setOutside(res.bookings_outside?.length ? { date: o.date, bookings: res.bookings_outside } : null);
+    } catch (e: any) { toast.error(e.message); }
   };
   const t = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12: me.time_format !== "24h" });
   const span = (w: Win) => toTime(w.startMin) + " to " + toTime(w.endMin);
@@ -202,15 +434,17 @@ function Dates({ me }: { me: Profile }) {
         <ul className="divide-y">
           {list.map((o) => {
             const d = new Date(o.date + "T00:00:00Z");
+            const hereOnly = several && o.day_off && !o.in_all_hours && !!o.open_in?.length;
             return (
-              <li key={o.date} className="flex items-center gap-4 py-4">
+              <li key={o.date} className="flex flex-wrap items-center gap-4 py-4">
                 <div className="hidden w-24 shrink-0 sm:block"><DiaryDate date={d} utc /></div>
                 <div className="grid min-w-0 flex-1 gap-0.5">
                   <p className="font-medium">{longDate(o.date)}</p>
                   <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                    {o.day_off ? "Day off" : o.windows.map(span).join(", ")}
+                    {o.day_off ? (several ? dateRowLine(o) : "Day off") : o.windows.map(span).join(", ")}
                   </p>
                 </div>
+                {hereOnly && <Button variant="outline" size="sm" onClick={() => addAll(o)}>Add to all my hours</Button>}
                 <Button variant="ghost" size="icon" aria-label={"Edit " + longDate(o.date)} onClick={() => setEditing(o)}><Pencil /></Button>
                 <Button variant="ghost" size="icon" aria-label={"Remove " + longDate(o.date)} onClick={() => remove(o)}><Trash2 /></Button>
               </li>
@@ -222,8 +456,8 @@ function Dates({ me }: { me: Profile }) {
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent className="sm:max-w-md">
           {editing !== null && (
-            <DateForm o={editing === "new" ? null : editing} taken={(list ?? []).map((x) => x.date)}
-              onSaved={(date, bookings) => { setEditing(null); setOutside(bookings.length ? { date, bookings } : null); load(); }} />
+            <DateForm o={editing === "new" ? null : editing} taken={(list ?? []).map((x) => x.date)} several={several} hoursId={hoursId}
+              onSaved={(date, bookings) => { setEditing(null); setOutside(bookings.length ? { date, bookings } : null); onChanged(); }} />
           )}
         </DialogContent>
       </Dialog>
@@ -233,10 +467,13 @@ function Dates({ me }: { me: Profile }) {
 
 const isoOf = (d: Date) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 
-function DateForm({ o, taken, onSaved }: { o: Override | null; taken: string[]; onSaved: (date: string, outside: Outside[]) => void }) {
+function DateForm({ o, taken, several, hoursId, onSaved }: {
+  o: Override | null; taken: string[]; several: boolean; hoursId: string; onSaved: (date: string, outside: Outside[]) => void;
+}) {
   const [date, setDate] = useState<Date | undefined>(o ? new Date(o.date + "T12:00:00") : undefined);
   const [off, setOff] = useState(o ? o.day_off : true);
   const [wins, setWins] = useState<Win[]>(o && !o.day_off ? o.windows : [NINE_TO_FIVE]);
+  const [allHours, setAllHours] = useState(o ? !!o.in_all_hours : several);
   const [saving, setSaving] = useState(false);
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const errs = rangeErrors(wins);
@@ -248,7 +485,9 @@ function DateForm({ o, taken, onSaved }: { o: Override | null; taken: string[]; 
     if (focusInvalid(e.currentTarget as HTMLFormElement)) return;
     setSaving(true);
     try {
-      const res = await act<{ date: string; bookings_outside: Outside[] }>("set_date_override", { date: isoOf(date), windows: off ? [] : wins });
+      const res = await act<{ date: string; bookings_outside: Outside[] }>("set_date_override", {
+        hours_id: hoursId, date: isoOf(date), windows: off ? [] : wins, all_hours: several && allHours,
+      });
       toast.success(longDate(res.date) + " saved");
       onSaved(res.date, res.bookings_outside);
     } catch (err: any) { toast.error(err.message); }
@@ -283,6 +522,12 @@ function DateForm({ o, taken, onSaved }: { o: Override | null; taken: string[]; 
             <Plus />Add hours
           </Button>
         </div>
+      )}
+      {several && (
+        <label className="flex items-center gap-3 text-sm">
+          <Checkbox checked={allHours} onCheckedChange={(on) => setAllHours(on === true)} />
+          In all my hours
+        </label>
       )}
       <DialogFooter>
         <Button type="submit" disabled={saving}>Save date</Button>

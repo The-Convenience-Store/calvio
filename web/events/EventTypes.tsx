@@ -38,7 +38,7 @@ import { Switch } from "@/ui/switch";
 import { SeeEachOther } from "./SeeEachOther";
 import { editorSwitch, writesTo } from "./guests";
 import { LOCKS, LOCK_KEYS, type Lock } from "../../server/shared/locks";
-import { KINDS, PLACES, sentLocation, copyText, guestSite, dur, limitText, names, type EventType, type Location, type Profile, type Question } from "../format";
+import { KINDS, PLACES, START_TIME_CHOICES, sentLocation, startTimeHint, copyText, guestSite, dur, limitText, names, type EventType, type HoursSet, type Location, type Profile, type Question } from "../format";
 
 type OnceLink = { token: string; url: string; event_title: string; created_at: number; used_at: number | null };
 
@@ -56,6 +56,7 @@ export function EventTypes({ me }: { me: Profile }) {
   const [list, setList] = useState<EventType[] | null>(null);
   const [editing, setEditing] = useState<EventType | "new" | null>(null);
   const [teams, setTeams] = useState<TeamEvents[]>([]);
+  const [hours, setHours] = useState<HoursSet[]>([]);
   /** The team being edited for, or null for the owner's own. */
   const [forTeam, setForTeam] = useState<TeamEvents | null>(null);
   const [moving, setMoving] = useState<TeamEvents | null>(null);
@@ -76,6 +77,7 @@ export function EventTypes({ me }: { me: Profile }) {
 
   const load = () => {
     act<TeamEvents[]>("list_team_events").then(setTeams, (e) => toast.error(e.message));
+    act<HoursSet[]>("list_hours").then(setHours, (e) => toast.error(e.message));
     return act<EventType[]>("list_event_types").then(setList, (e) => toast.error(e.message));
   };
   const edit = (et: EventType | "new", team: TeamEvents | null = null) => { setForTeam(team); setEditing(et); };
@@ -199,7 +201,7 @@ export function EventTypes({ me }: { me: Profile }) {
       <Sheet open={editing !== null} onOpenChange={(o) => !o && close()}>
         <SheetContent className="w-full gap-0 sm:max-w-xl">
           {editing !== null && (
-            <EventForm key={editing === "new" ? "new" : editing.id} et={editing === "new" ? null : editing} team={forTeam} me={me} dirty={dirty}
+            <EventForm key={editing === "new" ? "new" : editing.id} et={editing === "new" ? null : editing} team={forTeam} me={me} hours={hours} dirty={dirty}
               onCancel={close} onDone={() => { shut(); load(); }} />
           )}
         </SheetContent>
@@ -307,7 +309,9 @@ function EventRow({ et, path, color, hosts, waiting = 0, onWaiting, onEdit, onDe
 
 const slugOf = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 
-function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | null; team: TeamEvents | null; me: Profile; dirty: React.RefObject<boolean>; onCancel: () => void; onDone: () => void }) {
+function EventForm({ et, team, me, hours, dirty, onCancel, onDone }: {
+  et: EventType | null; team: TeamEvents | null; me: Profile; hours: HoursSet[]; dirty: React.RefObject<boolean>; onCancel: () => void; onDone: () => void;
+}) {
   const [title, setTitle] = useState(et?.title ?? "");
   const [slug, setSlug] = useState(et?.slug ?? "");
   const slugTouched = useRef(!!et);
@@ -344,6 +348,9 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
     min_notice: String(et?.min_notice ? (noticeInHours ? et.min_notice / 60 : et.min_notice) : ""), notice_unit: noticeInHours ? "60" : "1",
     max_days_ahead: String(et?.max_days_ahead || ""), daily_cap: String(et?.daily_cap || ""), week_cap: String(et?.week_cap || ""), month_cap: String(et?.month_cap || ""),
   });
+  const [startEvery, setStartEvery] = useState<"length" | "15" | "30">(et?.start_every === 15 ? "15" : et?.start_every === 30 ? "30" : "length");
+  const start_every = startEvery === "15" ? 15 : startEvery === "30" ? 30 : null;
+  const [hoursId, setHoursId] = useState(et?.hours_id ?? "first");
   /** Hours before the start, or null for any time. */
   const [change, setChange] = useState<string | null>(et?.change_hours ? String(et.change_hours) : null);
   const changeText = change === null ? "Any time before" : change === "1" ? "1 hour before" : `${change || 0} hours before`;
@@ -378,7 +385,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   const moveLimit = canRepeat ? moves : null;
   const [saving, setSaving] = useState(false);
   // Location only counts once the owner picks one: new forms switch to Google Meet on their own.
-  const snapshot = JSON.stringify([title, slug, minutes, lengths, description, locTouched.current && [loc, spots], qs, limits, change, moves, approval, hidden, seats, guestsOff, hideGuests, confirm, frees, after, goes, hosting, locks, every, most, waitlist]);
+  const snapshot = JSON.stringify([title, slug, minutes, lengths, description, locTouched.current && [loc, spots], qs, limits, startEvery, hoursId, change, moves, approval, hidden, seats, guestsOff, hideGuests, confirm, frees, after, goes, hosting, locks, every, most, waitlist]);
   const start = useRef(snapshot);
   dirty.current = snapshot !== start.current;
 
@@ -411,6 +418,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
       questions: qs.map(fromDraft),
       buffer_before: Number(limits.buffer_before || 0), buffer_after: Number(limits.buffer_after || 0),
       min_notice: Number(limits.min_notice || 0) * Number(limits.notice_unit), max_days_ahead: Number(limits.max_days_ahead || 0), daily_cap: Number(limits.daily_cap || 0), week_cap: Number(limits.week_cap || 0), month_cap: Number(limits.month_cap || 0),
+      ...(fixed("limits") ? {} : { start_every }), ...(!team && hours.length >= 2 ? { hours_id: hoursId } : {}),
       change_hours: change === null ? null : Number(change),
       max_moves: moveLimit === null ? null : Number(moveLimit),
       requires_approval: approval, hidden, ...(me.colleague_guests === "on" ? { guests_off: guestsOff } : {}), seats: Number(seats || 1), hide_guests: hideGuests, repeats: every.length && canRepeat ? { every, max: Number(most) } : null, after_booking: fromAfterDraft(after),
@@ -433,7 +441,7 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
   };
 
   const limitsSummary = limitText({ ...(et ?? ({} as EventType)), buffer_before: +limits.buffer_before || 0, buffer_after: +limits.buffer_after || 0,
-    min_notice: (+limits.min_notice || 0) * +limits.notice_unit, max_days_ahead: +limits.max_days_ahead || 0, daily_cap: +limits.daily_cap || 0, week_cap: +limits.week_cap || 0, month_cap: +limits.month_cap || 0 });
+    min_notice: (+limits.min_notice || 0) * +limits.notice_unit, max_days_ahead: +limits.max_days_ahead || 0, start_every, daily_cap: +limits.daily_cap || 0, week_cap: +limits.week_cap || 0, month_cap: +limits.month_cap || 0 });
 
   return (
     <form onSubmit={save} className="flex h-full min-h-0 flex-col">
@@ -517,6 +525,17 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
           )}
         </div></Fixed>}
 
+        {!team && hours.length >= 2 && (
+          <Field label="Hours" id="hours_id">
+            <Select value={hoursId} onValueChange={setHoursId}>
+              <SelectTrigger id="hours_id" className="w-full" aria-label="Hours"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {hours.map((h) => <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
+
         {places.length > 1 && (
           <div className="grid grid-cols-1 gap-3">
             <Label htmlFor="goes">Add new bookings to</Label>
@@ -538,6 +557,16 @@ function EventForm({ et, team, me, dirty, onCancel, onDone }: { et: EventType | 
 
         <Section title="Booking limits" summary={limitsSummary || "None set"} open={!!limitsSummary} fixed={fixed("limits")}>
           <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Field label="Start times" id="start_every" hint={startTimeHint(startEvery) || undefined}>
+                <Select value={startEvery} onValueChange={(v) => setStartEvery(v as "length" | "15" | "30")} disabled={fixed("limits")}>
+                  <SelectTrigger id="start_every" className="w-full" aria-label="Start times"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {START_TIME_CHOICES.map((choice) => <SelectItem key={choice.value} value={choice.value}>{choice.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
             <NumField id="buffer_before" label="Free time before" hint="Minutes kept clear before each meeting." max={240} value={limits.buffer_before} onChange={setLimit("buffer_before")} />
             <NumField id="buffer_after" label="Free time after" hint="Minutes kept clear after each meeting." max={240} value={limits.buffer_after} onChange={setLimit("buffer_after")} />
             <Field label="Minimum notice" id="min_notice" hint="How soon before a meeting people can still book.">
