@@ -790,6 +790,22 @@ test("GitHub and company login: a desktop sign-in takes a click on this site, so
   }
 });
 
+// Both carry a token in their address.
+const unlisted = /<meta name="robots" content="noindex">/;
+
+test("the page a sign-in link opens stays out of search engines", async () => {
+  await setUp();
+  Object.assign(env, { RESEND_API_KEY: "re_test", EMAIL_FROM: "Calvio <hi@example.com>" });
+  assert.match(await (await browser().call("GET", "/auth/magic?t=made-up")).text(), unlisted);
+});
+
+test("the page that starts a desktop sign-in stays out of search engines", async () => {
+  await setUp();
+  Object.assign(env, { GITHUB_CLIENT_ID: "ghid", GITHUB_CLIENT_SECRET: "ghsecret" });
+  const desktop = `12345.${createHash("sha256").update("v".repeat(43)).digest("base64url")}`;
+  assert.match(await (await browser().call("GET", `/auth/github/start?desktop=${desktop}`)).text(), unlisted);
+});
+
 // Sign-in limits count by the quarter hour, so a run that crosses one would start the count again.
 const pinClock = (t: TestContext) => t.mock.timers.enable({ apis: ["Date"], now: Date.now() - Date.now() % 900_000 + 1000 });
 
