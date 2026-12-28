@@ -41,10 +41,10 @@ export const THEME = `
   .btn-danger:hover { color: var(--destructive); }
   .btn[disabled] { opacity: .55; cursor: default; }
   .icon { flex: none; vertical-align: -3px; }
-  .avatar-initial { display: grid; place-items: center; background: var(--accent); color: var(--accent-foreground); font-weight: 600; }
+  .avatar-initial { display: grid; place-items: center; line-height: 1; background: var(--accent); color: var(--accent-foreground); font-weight: 600; }
   /* The diary date: a large figure with the weekday and month beside it. */
-  .date { display: flex; align-items: center; gap: 12px; }
-  .date .n { font-size: var(--text-3xl); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .date { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .date .n { white-space: nowrap; font-size: var(--text-3xl); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
   .date .w { font-size: var(--text-sm); line-height: 1.3; color: var(--muted-foreground); }
   .date .w strong { display: block; color: var(--foreground); font-weight: 500; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

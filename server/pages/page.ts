@@ -156,6 +156,7 @@ ${tabIcon(user)}
 <style>${THEME}${PAGE_CSS}
   .ticket { margin-top: 24px; padding: 24px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
   .when { font-family: var(--font-display); font-size: var(--text-2xl); line-height: 1.2; font-variant-numeric: tabular-nums; }
+  @media (max-width: 15em) { .when { font-size: var(--text-xl); } }
   .ticket .facts { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); font-size: var(--text-sm); }
   .facts { margin-top: 8px; color: var(--muted-foreground); display: flex; flex-wrap: wrap; gap: 8px 16px; }
   .facts span { display: inline-flex; align-items: center; gap: 8px; }
@@ -637,6 +638,9 @@ ${shareTags(origin, once ? "/once/" + once : "/" + user.handle + "/" + et.slug, 
   .day[aria-selected="true"] { background: var(--primary); color: var(--primary-foreground); }
   .day.today::after { content: ""; position: absolute; left: 50%; bottom: 6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
   .day.today { opacity: 1; box-shadow: inset 0 0 0 1px var(--primary); }
+  /* Big browser text on a phone (15em is under any phone at the normal size): seven columns can't hold it, so the
+     month grows with the screen instead, never under its normal size. */
+  @media (max-width: 15em) { .grid { --text-sm: min(0.875rem, 4.4vw); --text-base: min(1rem, 5vw); gap: 0; } .day { font-size: var(--text-base); } }
   .full { margin-top: 12px; display: grid; gap: 4px; color: var(--muted-foreground); font-size: var(--text-sm); }
   .full:empty { display: none; }
   .full-next { width: 100%; margin-top: 12px; }
