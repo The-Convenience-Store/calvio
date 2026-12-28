@@ -484,7 +484,7 @@ function EventForm({ et, team, me, hours, dirty, onCancel, onDone }: {
         </Field></Fixed>
 
         {own ? <Places value={spots} onChange={(v) => { locTouched.current = true; setSpots(v); }} ready={{ google_meet: meet, zoom, teams: !!teams }} hide={teams === null ? "teams" : undefined} group={+seats > 1} />
-        : <Fixed on={fixed("location")}><div className="grid gap-3">
+        : <Fixed on={fixed("location")}><div className="grid grid-cols-1 gap-3">
           <Label>Location</Label>
           <Select value={loc.kind} onValueChange={(k) => { locTouched.current = true; setLoc({ ...loc, kind: k as Location["kind"] }); }}>
             <SelectTrigger className="w-full" aria-label="Location"><SelectValue /></SelectTrigger>
