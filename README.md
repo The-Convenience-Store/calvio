@@ -40,7 +40,7 @@
 - The server is TypeScript on Cloudflare Workers, with a D1 database.
 - Open times are worked out in Rust, compiled to WebAssembly.
 - The dashboard is React.
-- The Mac app is Rust and Tauri.
+- The Mac app is Rust and Tauri. It is being rewritten in Rust with its own screens, in [`apps/mac`](apps/mac). That one isn't released yet: it builds beside today's app as "Calvio Next", so it never replaces it.
 
 ## Try it or run it for real
 

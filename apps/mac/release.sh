@@ -22,11 +22,12 @@ profile=${APPLE_NOTARY_PROFILE:-"<notary profile>"}
 apple() { if [ -n "$dry" ]; then echo "would run: $*"; else "$@"; fi; }
 
 mac=$(cd "$(dirname "$0")" && pwd)
+# Before the app is given to anyone: read the THIRD-PARTY-LICENSES.txt inside it once, for a licence that asks for more than its text.
 app=$(sh "$mac/package.sh" "$@" | tail -1)
 [ -d "$app" ]
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$mac/Cargo.toml" | head -1)
 out=$(dirname "$app")
-dmg="$out/Calvio_${version}_$(uname -m).dmg"
+dmg="$out/Calvio Next_${version}_$(uname -m).dmg"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -41,7 +42,7 @@ mkdir "$work/image"
 cp -R "$app" "$work/image/"
 ln -s /Applications "$work/image/Applications"
 rm -f "$dmg"
-hdiutil create -quiet -volname Calvio -srcfolder "$work/image" -format UDZO "$dmg"
+hdiutil create -quiet -volname "Calvio Next" -srcfolder "$work/image" -format UDZO "$dmg"
 
 apple codesign --force --timestamp --sign "$id" "$dmg"
 apple xcrun notarytool submit "$dmg" --keychain-profile "$profile" --wait --timeout 30m

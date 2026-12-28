@@ -95,3 +95,23 @@ The app needs a booking server to talk to. Without a hosted one, run your own on
 3. Open Calvio from Applications. Choose **Calvio > Change Server Address**, enter `http://localhost:8787`, then make your account with your email and a password. Sign in with them after that.
 
 Your booking page is at `http://localhost:8787/<your handle>/<event type>`. Open it in a browser to book as a guest. See [self-hosting](self-hosting.md) for Google Calendar, emails and the rest.
+
+## The new Mac app
+
+The Mac app is being rewritten in Rust with its own screens, in [`apps/mac`](../apps/mac). It isn't released yet. It builds as **Calvio Next**, with its own name and id, so it never replaces the Calvio in your Applications folder. Everything above is about today's app.
+
+You need an Apple silicon Mac with Xcode, Rust from https://rustup.rs (it fetches the version the folder pins) and, for packaging, Python 3.11 or later.
+
+Build and test it from its folder. The first build downloads its packages, including the Zed repository for the screen library.
+
+```sh
+cd apps/mac
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings -W clippy::pedantic
+cargo test --locked --workspace
+cargo test --locked --workspace --features pictures
+cargo build --release --locked
+sh package.sh
+```
+
+The last line makes `Calvio Next.app` in `apps/mac/target/release`, signed for that Mac only.
