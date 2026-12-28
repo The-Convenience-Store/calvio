@@ -1,7 +1,7 @@
 // The hosted version, for real on this computer: its staging settings, the database made by the deploy's own command, and a
 // stand-in for Platform on the other side of the bindings. Nothing goes online and no login is used.
 // npm run smoke:hosted [-- /path/to/another/calvio]
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -94,6 +94,10 @@ await run("HOSTED", async () => {
   const vars = { ACCOUNT_URL: account, PLATFORM_JWKS: jwks, APP_URL: base, LINK_KEY: "smoke-link-key", TOKEN_KEY: "11".repeat(32) };
   const first = await serve(["--env", "staging", "--port", String(port), "--test-scheduled", ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], app, base + "/login?provider=google");
   check("it starts, and signing in goes to Platform", first.status === 303 && first.headers.get("location")?.startsWith(account + "/authorize?"), first.status);
+  // The deploy workflow runs this against the live address, and says to take the app offline when it fails.
+  const walled = await new Promise((done) => execFile("sh", [join(app, "tools/check-app.sh"), base, account], { env: { ...process.env, CHECK_TRIES: "1", CHECK_DELAY: "0" }, timeout: 30_000 },
+    (error, out) => done({ ok: !error, out })));
+  check("the deploy's own check of the app passes", walled.ok, walled.out);
   // And Platform needs a moment to find the app, over 10 seconds on a busy Mac. Until then it answers "not found", or logs a
   // lost connection: that isn't the app.
   const before = logs.length;

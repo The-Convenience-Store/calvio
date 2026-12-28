@@ -1,8 +1,9 @@
 #!/bin/sh
-# Checks that $1/login sends people to sign in at $2, as only the deployed app does. Used by the deploy workflow.
+# Checks that $1/login?provider=google sends people to sign in at $2, as only the deployed app does. Used by the deploy workflow.
+# Plain /login answers with the app's own first page, which proves nothing about where signing in goes.
 # Cloudflare Access's redirect to its sign-in page doesn't count, so staging needs CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET (an Access service token).
 set -u
-url="$1/login" account="$2"
+url="$1/login?provider=google" account="$2"
 set -- -s --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}'
 if [ -n "${CF_ACCESS_CLIENT_ID:-}" ]; then
   set -- "$@" -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET:-}"
