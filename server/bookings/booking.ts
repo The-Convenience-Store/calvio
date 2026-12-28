@@ -971,16 +971,18 @@ export async function makeMeeting(db: D1Database, cal: Calendar, user: User, et:
 }
 
 const CALENDAR_TRIES = 8;
-/** Notes that a booking's calendar change failed, for retryCalendar. The wait doubles from 5 minutes, about a day in all. */
-const calendarLater = (db: D1Database, id: string) =>
-  db.prepare(`UPDATE bookings SET calendar_tries = calendar_tries + 1, calendar_retry_at = CASE WHEN calendar_tries < ${CALENDAR_TRIES} THEN ? + (300000 << calendar_tries) END WHERE id = ?`).bind(Date.now(), id).run();
+/** Notes that a booking's calendar change failed, for retryCalendar. The wait doubles from 5 minutes, about a day in all.
+ * wrote: the time just sent there. Then it's noted only when the booking has since left that time. */
+const calendarLater = (db: D1Database, id: string, wrote?: number) =>
+  db.prepare(`UPDATE bookings SET calendar_tries = calendar_tries + 1, calendar_retry_at = CASE WHEN calendar_tries < ${CALENDAR_TRIES} THEN ? + (300000 << calendar_tries) END WHERE id = ?${wrote === undefined ? "" : " AND start_utc <> ?"}`)
+    .bind(Date.now(), id, ...(wrote === undefined ? [] : [wrote])).run();
 
 /** After a reconnect, what was given up gets a fresh first try, for meetings that haven't ended. */
 export const retryGivenUp = (db: D1Database, userId: string) =>
   db.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ?1 WHERE user_id = ?2 AND calendar_tries > ?3 AND calendar_retry_at IS NULL AND end_utc > ?1").bind(Date.now(), userId, CALENDAR_TRIES).run();
 
 /** Brings the calendar in line with each booking whose last change failed: added, moved or removed, going by how the booking stands now.
- * shortcut: a failed removal from a team host who handed a booking over isn't noted, and Zoom changes aren't retried. */
+ * shortcut: a failed removal from a team host who handed a booking over isn't noted, and a failed Zoom change is only logged. */
 export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.now()) {
   const due = (await db.prepare("SELECT * FROM bookings WHERE calendar_retry_at <= ? ORDER BY calendar_retry_at LIMIT 10").bind(now).all<Booking>()).results;
   for (const row of due) {
@@ -992,7 +994,11 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
       db.prepare("SELECT * FROM users WHERE id = ?").bind(b.user_id).first<User>(),
     ]);
     if (!et || !user) continue;
-    const event = b.calendar_event_id;
+    const event = b.calendar_event_id, zoomId = b.location?.meeting_id;
+    // Before the calendar, and on its own: a Zoom that fails mustn't hold the calendar back.
+    if (zoomId && cal.zoom && b.status === "confirmed" && b.end_utc > now) {
+      try { await cal.zoom.move(user, zoomId, b.start_utc, (b.end_utc - b.start_utc) / 60_000); } catch (e) { console.error("zoom meeting not moved", b.id, e); }
+    }
     try {
       if (b.status === "confirmed" && b.end_utc > now) {
         // Notes its own failure.
@@ -1247,7 +1253,7 @@ export async function markComing(db: D1Database, id: string, userId: string, sta
 
 /** Moves a booking to a new open time of the same event type, under the same rules, in one statement. A guest who picks the time is coming to it; an owner's move asks again.
  * to: another host of a team's event type takes it over, with a meeting and calendar event of their own. */
-export async function rescheduleBooking(db: D1Database, cal: Calendar, user: User, id: string, startIn: string | number, by: "owner" | "guest" = "owner", to?: { user: User; room?: Room }, timezone?: unknown) {
+export async function rescheduleBooking(db: D1Database, cal: Calendar, user: User, id: string, startIn: string | number, by: "owner" | "guest" = "owner", to?: { user: User; room?: Room }, timezone?: unknown, after: (work: Promise<unknown>) => void = () => {}) {
   // Asked together: the event type is found by the booking's id.
   const [bookings, types] = await db.batch([
     db.prepare("SELECT * FROM bookings WHERE id = ? AND user_id = ? AND status = 'confirmed' AND end_utc > ?").bind(id, user.id, Date.now()),
@@ -1314,6 +1320,9 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
       try { await cal.zoom.move(user, zoomId, start, e.minutes); } catch (err) { console.error("zoom meeting not moved", id, err); }
     }
   })()]);
+  // Another move may have come in while these were on their way, and the slower one lands last. The retry then writes the time
+  // that counts. After the answer: the guest doesn't wait for this.
+  if (cur.calendar_event_id || (zoomId && cal.zoom)) after(calendarLater(db, id, start).catch((e) => console.error("later move not checked", id, e)));
   if (count.status === "rejected") throw count.reason;
   if (calendar.status === "rejected") throw calendar.reason;
   return moved;

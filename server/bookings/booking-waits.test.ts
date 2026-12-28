@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { DAY, HOUR, setup } from "../test/owner.fake.ts";
 import { seal } from "../shared/seal.ts";
+import { rescheduleBooking, retryCalendar } from "./booking.ts";
+import { ownerCalendar } from "../calendar/calendar.ts";
 import { METERS, UNLIMITED } from "../plan/plan.ts";
 
 // Nothing leaves this file, not even an email still being sent when a test ends.
@@ -129,6 +131,25 @@ test("a count that fails after a move doesn't end the request while the calendar
   console.error = () => {};
   try { assert.equal((await change(s, token, "reschedule", { start: later() })).status, 500); } finally { console.error = quiet; }
   assert.ok(answered.includes("PATCH"), "the calendar has answered by the time the request ends: " + answered);
+});
+
+for (const slow of ["calendar", "zoom"]) test(`two moves at once: a slow first ${slow} change can't leave it on a time the booking has left`, async () => {
+  const s = await owner(true);
+  await book(s);
+  await new Promise((r) => setTimeout(r, 200));
+  s.raw.exec(`UPDATE bookings SET location = '{"kind":"zoom","meeting_id":"9"}'`);
+  const { id } = s.raw.prepare("SELECT id FROM bookings").get() as { id: string };
+  const user = s.raw.prepare("SELECT * FROM users").get() as any;
+  // The first change sent there takes a moment, so it lands after the second.
+  const changes = (wait: boolean, at: number[]) => { let n = 0; return async (start: number) => { await new Promise((r) => setTimeout(r, wait && !n++ ? 200 : 0)); at.push(start); }; };
+  const calendar: number[] = [], zoom: number[] = [], inCalendar = changes(slow === "calendar", calendar), inZoom = changes(slow === "zoom", zoom);
+  const cal = { ...ownerCalendar(s.env), setGuests: undefined, moveEvent: async (_: unknown, __: string, start: number) => inCalendar(start), zoom: { move: async (_: unknown, __: string, start: number) => inZoom(start) } } as any;
+  const first = rescheduleBooking(s.env.DB, cal, user, id, later(), "owner");
+  await new Promise((r) => setTimeout(r, 50));
+  await Promise.all([first, rescheduleBooking(s.env.DB, cal, user, id, new Date(Date.parse(later()) + HOUR).toISOString(), "owner")]);
+  await retryCalendar(s.env.DB, cal, Date.now() + HOUR);
+  const { start_utc } = s.raw.prepare("SELECT start_utc FROM bookings").get() as { start_utc: number };
+  assert.deepEqual({ calendar: calendar.at(-1), zoom: zoom.at(-1) }, { calendar: start_utc, zoom: start_utc });
 });
 
 test("what refuses a move is still said in the same order", async () => {
