@@ -91,8 +91,8 @@ test("samples are made up when there are none, lookups hold this owner's data on
   assert.equal(made.booking.guest.email, "sam@example.com");
   assert.equal((await s.go("/api/zapier/samples?event=nope")).status, 400);
   const id = await s.book();
-  const cyType = await s.call(s.cy, "create_event_type", { slug: "cy", title: "Cy's", minutes: 30 });
-  await s.web("/api/book", { handle: "cy", slug: "cy", start: day(2) + 10 * HOUR, name: "Gia", email: "gia@example.com" });
+  const cyType = await s.call(s.cy, "create_event_type", { slug: "chat", title: "Cy's", minutes: 30 });
+  await s.web("/api/book", { handle: "cy", slug: "chat", start: day(2) + 10 * HOUR, name: "Gia", email: "gia@example.com" });
   assert.deepEqual((await s.go("/api/zapier/bookings?email=GIA@example.com")).body.map((b: any) => b.id), [id]);
   assert.deepEqual((await s.go("/api/zapier/samples?event=booked")).body.map((b: any) => b.booking.id), [id]);
   assert.equal((await s.go("/api/zapier/bookings")).status, 400);

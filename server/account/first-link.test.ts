@@ -14,3 +14,9 @@ test("asking for the first link twice at once makes one, and neither asking fail
   assert.equal((s.raw.prepare("SELECT COUNT(*) AS n FROM event_types").get() as any).n, 1);
   assert.equal((s.raw.prepare("SELECT COUNT(*) AS n FROM availability WHERE user_id = 'new'").get() as any).n, 5, "Monday to Friday, once");
 });
+
+test("someone who picks 30min as their handle still gets a first link that opens", async () => {
+  const { owner, call } = setup();
+  const made = await call({ ...owner("ava"), setup_step: 0 }, "quick_start", { handle: "30min" });
+  assert.match(made.link, /\/30min\/meeting$/);
+});
