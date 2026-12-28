@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DAY, HOUR, setup } from "../test/owner.fake.ts";
 import { seal } from "../shared/seal.ts";
+import { METERS, UNLIMITED } from "../plan/plan.ts";
 
 // Nothing leaves this file, not even an email still being sent when a test ends.
 globalThis.fetch = (async (u: any) => { throw new Error("no network here: " + u); }) as typeof fetch;
@@ -81,4 +82,14 @@ test("what refuses a booking is still said in the same order", async () => {
   // Too many tries today comes before anything about the plan or the guest.
   s.raw.prepare("UPDATE rate_limits SET n = 1000 WHERE key LIKE 'day:%'").run();
   assert.match((await book(s)).error!, /tried to book many times today/);
+});
+
+test("a booking with a stale plan asks Platform once, though two checks want it at the same moment", async () => {
+  const s = await owner(true);
+  let asked = 0;
+  // Room for everything: a meter a plan leaves out is none at all.
+  s.env.PLATFORM.allowance = async () => (asked++, { plan: "pro", limits: Object.fromEntries(Object.keys(METERS).map((m) => [m, UNLIMITED])), status: "active" });
+  s.raw.exec("UPDATE users SET plan_at = 0");
+  const { status } = await book(s);
+  assert.deepEqual({ status, asked }, { status: 201, asked: 1 });
 });
