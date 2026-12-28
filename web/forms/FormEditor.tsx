@@ -136,7 +136,7 @@ export function FormEditor({ form, events, me, dirty, onCancel, onDone }: { form
 
         <TryIt qs={qs} routing={routing} rules={rules.length} snapshot={snapshot} />
       </div>
-      <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
+      <SheetFooter className="flex-row flex-wrap justify-end gap-2 border-t p-4 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={saving}>{form ? "Save changes" : "Create form"}</Button>
       </SheetFooter>

@@ -682,7 +682,7 @@ function EventForm({ et, team, me, hours, dirty, onCancel, onDone }: {
         </Section>
       </div>
 
-      <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
+      <SheetFooter className="flex-row flex-wrap justify-end gap-2 border-t p-4 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={saving}>{et ? "Save changes" : "Create event type"}</Button>
       </SheetFooter>
