@@ -59,7 +59,7 @@ export class Held extends Error {
 
 /** The only way mail leaves: through the EMAIL binding when there is one, else Resend, and never past EMAIL_DAILY_CAP.
  * The cap counts tries in a UTC day, so a failed send uses one up too.
- * The last fifth, rounded down, is kept for sign-in links (keys "magic:"), so nobody is locked out by booking mail. */
+ * The last fifth, rounded down, is kept for sign-in links (keys "magic:"), so nobody is locked out by booking mail. A hosted copy sends none. */
 export function mailer(env: Env): Sender {
   const send = env.EMAIL ? cloudflare(env, env.EMAIL) : resend(env);
   return async (m, key) => {
@@ -68,7 +68,7 @@ export function mailer(env: Env): Sender {
       // A cap that can't be read stops everything: it must never mean no cap.
       if (!/^[1-9]\d*$/.test(cap)) throw new Held("EMAIL_DAILY_CAP isn't a whole number above 0", Date.now() + 3_600_000);
       // Everything else is counted on its own first, so a mail turned away here takes nothing from the kept part.
-      if ((!key.startsWith("magic:") && await overLimit(env.DB, "mail:other", Number(cap) - Math.floor(Number(cap) / 5), 1440))
+      if ((!key.startsWith("magic:") && await overLimit(env.DB, "mail:other", Number(cap) - (env.ACCOUNT_URL ? 0 : Math.floor(Number(cap) / 5)), 1440))
         || await overLimit(env.DB, "mail", Number(cap), 1440)) throw new Held("Daily email cap", (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS);
     }
     return send(m, key);

@@ -11,10 +11,10 @@ async function out(send: ReturnType<typeof mailer>, key: string, tries: number) 
   for (let i = 0; i < tries; i++) await send(mail, key + i).then(() => n++, () => {});
   return n;
 }
-async function capped(cap: string, run: (send: ReturnType<typeof mailer>) => Promise<void>) {
+async function capped(cap: string, run: (send: ReturnType<typeof mailer>) => Promise<void>, more = {}) {
   const real = globalThis.fetch;
   globalThis.fetch = (async () => Response.json({ id: "x" })) as typeof fetch;
-  try { await run(mailer(setup({ RESEND_API_KEY: "k", EMAIL_FROM: "a@b.c", EMAIL_DAILY_CAP: cap }).env)); } finally { globalThis.fetch = real; }
+  try { await run(mailer(setup({ RESEND_API_KEY: "k", EMAIL_FROM: "a@b.c", EMAIL_DAILY_CAP: cap, ...more }).env)); } finally { globalThis.fetch = real; }
 }
 
 test("booking mail can't use up the part of the day's cap kept for sign-in links", () => capped("50", async (send) => {
@@ -29,6 +29,10 @@ test("sign-in links can use the whole cap, and nothing goes past it", () => capp
   assert.equal(await out(send, "booked:", 20), 3);
   assert.equal(await out(send, "magic:", 5), 0);
 }));
+
+test("hosted: Platform signs people in, so booking mail gets the whole cap", () => capped("50", async (send) => {
+  assert.equal(await out(send, "booked:", 60), 50);
+}, { ACCOUNT_URL: "https://account.test" }));
 
 test("a cap under 5 keeps nothing back", async () => {
   for (const [cap, booked] of [["1", 1], ["4", 4], ["5", 4]] as const) await capped(cap, async (send) => {
