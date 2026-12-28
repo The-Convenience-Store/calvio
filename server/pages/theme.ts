@@ -22,6 +22,8 @@ export const THEME = `
     font: inherit; color: var(--foreground); background: var(--background); width: 100%;
     border: 1px solid var(--input); border-radius: var(--r-sm); min-height: 44px; padding: 8px 12px;
   }
+  /* iOS zooms into a field under 16px and stays zoomed, so the next screen is cut off. */
+  @media (pointer: coarse) { input, select, textarea { font-size: var(--text-base); } }
   input:hover, select:hover, textarea:hover { border-color: var(--muted-foreground); }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; border-color: var(--ring); }

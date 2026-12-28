@@ -71,7 +71,7 @@ const PAGE_CSS = `
 const legal = () => {
   const { lang, menu } = now(), grey = `style="color:var(--muted-foreground)"`;
   return `<nav class="legal" aria-label="${say("Legal")}" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:8px 16px;font-size:var(--text-sm)"><a href="/privacy" ${grey}>${say("Privacy")}</a><a href="/terms" ${grey}>${say("Terms")}</a>${menu.length ? `
-<select aria-label="${say("Language")}" autocomplete="off" style="width:auto;min-height:44px;padding:0 8px;border:0;background:var(--background);color:var(--muted-foreground);font:inherit;cursor:pointer" onchange="const q = new URLSearchParams(location.search); q.set('lang', this.value); location.search = q">${menu.map((l) => `<option value="${l}" lang="${l}"${l === lang ? " selected" : ""}>${LANGS[l]}</option>`).join("")}</select>` : ""}</nav>`;
+<select aria-label="${say("Language")}" autocomplete="off" style="width:auto;min-height:44px;padding:0 8px;border:0;background:var(--background);color:var(--muted-foreground);cursor:pointer" onchange="const q = new URLSearchParams(location.search); q.set('lang', this.value); location.search = q">${menu.map((l) => `<option value="${l}" lang="${l}"${l === lang ? " selected" : ""}>${LANGS[l]}</option>`).join("")}</select>` : ""}</nav>`;
 };
 /** Finishes a guest's page in the language being used: its scripts get their sentences, and its links keep a language the guest picked. */
 const inWords = (html: string) => {
