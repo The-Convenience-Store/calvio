@@ -188,13 +188,14 @@ function useMeetingReminders(me: Profile | null) {
   }, [minutes, hour12, timeZone]);
 }
 
-/** On a phone the main screens are one tap away. The sidebar sheet still holds the account menu. */
+/** On a phone the main screens are one tap away. The sidebar sheet still holds the account menu.
+ *  At large text sizes the labels stop growing where a fifth of the screen is full. */
 function TabBar({ section, waiting }: { section: SectionId; waiting: number }) {
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
       {SECTIONS.slice(0, 5).map((s) => (
         <a key={s.id} href={"#" + s.id} aria-current={s.id === section ? "page" : undefined}
-          className="grid min-h-16 content-center justify-items-center gap-1 text-xs text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-primary">
+          className="grid min-h-16 content-center justify-items-center gap-1 text-[length:min(0.75rem,4vw)]/[calc(1/0.75)] text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-primary">
           <span className="relative"><s.icon className="size-5" />{s.id === "bookings" && waiting > 0 && <span className="absolute -top-0.5 -right-1.5 size-2.5 rounded-full bg-sun ring-2 ring-background" />}</span>
           {s.id === "events" ? "Events" : s.title}{s.id === "bookings" && waiting > 0 && <span className="sr-only">, {waiting} waiting</span>}
         </a>
