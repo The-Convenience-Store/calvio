@@ -532,8 +532,8 @@ export async function flush(env: Env, send: Sender = mailer(env), limit = 20, st
       if (timed(r.id)) {
         const b = await env.DB.prepare("SELECT status, start_utc, scheduled_at, confirmed_for, release_at FROM bookings WHERE id = ?").bind(r.booking_id).first<{ release_at: number | null; status: string; start_utc: number; scheduled_at: number; confirmed_for: number | null }>();
         const last = r.id.startsWith("release"), asks = last || r.id.startsWith("confirm");
-        // A meeting that has started needs no reminder. Workflow mails can be meant for afterwards.
-        if (b?.status !== "confirmed" || (!r.id.startsWith("wf:") && b.start_utc <= now) || !r.id.replace(/:(guest|owner)$/, "").endsWith(`:${b.start_utc}:${b.scheduled_at}${last ? ":" + b.release_at : ""}`) || (asks && b.confirmed_for === b.start_utc)) {
+        // A meeting that has started needs no reminder. An owner's follow-up is meant for afterwards.
+        if (b?.status !== "confirmed" || ((!r.id.startsWith("wf:") || r.id.split(":")[2] === "before_start") && b.start_utc <= now) || !r.id.replace(/:(guest|owner)$/, "").endsWith(`:${b.start_utc}:${b.scheduled_at}${last ? ":" + b.release_at : ""}`) || (asks && b.confirmed_for === b.start_utc)) {
           // A confirm email that wasn't needed goes, so it can't read as one that failed.
           await env.DB.prepare(asks ? "DELETE FROM emails WHERE id = ?" : "UPDATE emails SET status = 'failed', error = 'Not sent: the booking was cancelled or moved' WHERE id = ?").bind(r.id).run();
           continue;
