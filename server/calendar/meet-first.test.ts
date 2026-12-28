@@ -95,3 +95,10 @@ test("the export and the pages read a place that was never set", async () => {
   assert.equal((await s.call(me(), "list_event_types"))[0].location, null);
   assert.equal((await s.req("/ava/30min")).status, 200);
 });
+
+test("an assistant sending back location: null leaves it never chosen, so Google Meet still arrives", async () => {
+  const id = await link();
+  await s.call(me(), "update_event_type", { id, location: null });
+  await connect();
+  assert.equal(place(id), MEET);
+});
