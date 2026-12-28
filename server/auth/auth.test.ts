@@ -158,6 +158,21 @@ test("hosted: a no at Google comes back to the same page with its reason", async
   assert.deepEqual([page.page, page.hosted, page.error], ["signin", true, "Sign-in didn't finish. Try again."]);
 });
 
+test("hosted: after a no, the page still carries the Mac app's request, taken only from this sign-in's own cookie", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const desktop = "45678." + "a".repeat(43), other = "45679." + "b".repeat(43);
+  const b = browser();
+  const start = async () => new URL((await b.call("GET", "/login?provider=google&desktop=" + desktop)).headers.get("location")!).searchParams.get("state");
+  const after = async (query: string) => (await pageConfig(await b.call("GET", "/auth/callback?" + query))).desktop;
+  let state = await start();
+  assert.equal(await after(`error=access_denied&state=${state}`), desktop);
+  assert.equal(await after(`code=bad&state=${state}&desktop=${other}`), desktop, "never from the address");
+  assert.equal(await after(`error=access_denied&state=wrong&desktop=${other}`), null, "another sign-in's state gets nothing");
+  state = await start();
+  b.jar.login_state = `${state}~verifier~80.short`;
+  assert.equal(await after(`error=access_denied&state=${state}`), null, "checked as /login checks it");
+});
+
 test("the callback needs the state from the same browser and a good code", async () => {
   const b = browser();
   const to = new URL((await b.call("GET", "/login?provider=google")).headers.get("location")!);

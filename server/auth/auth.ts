@@ -194,6 +194,12 @@ export async function startLogin(req: Request, env: Env, desktop: string | null,
   return { to: to.toString(), cookie: `${STATE}=${state}~${verifier}${desktop ? "~" + desktop : ""}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=600${secure(req)}` };
 }
 
+/** The desktop app's request, for the page after a sign-in that failed: only from the cookie that belongs to this state. */
+export function askedDesktop(req: Request) {
+  const [state, , desktop = ""] = (readCookie(req, STATE) ?? "").split("~");
+  return state && same(state, new URL(req.url).searchParams.get("state") ?? "") && DESKTOP.test(desktop) ? desktop : null;
+}
+
 export const clearLoginState = (req: Request) => `${STATE}=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0${secure(req)}`;
 
 export type Person = { sub: string; email: string; email_verified?: boolean; name: string };

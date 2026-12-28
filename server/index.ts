@@ -412,7 +412,7 @@ async function route(req: Request, env: B.Env): Promise<Response> {
       return hop("/dashboard", h);
     } catch (e) {
       if (!(e instanceof B.UserError)) console.error(e);
-      return signInPage(req, env, null, e instanceof B.UserError ? e.message : "Sign-in didn't finish. Try again.", 400);
+      return signInPage(req, env, A.askedDesktop(req), e instanceof B.UserError ? e.message : "Sign-in didn't finish. Try again.", 400);
     }
   }
   // The button on the page above. The SameSite cookie only comes with a POST from this site.
