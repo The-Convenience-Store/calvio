@@ -686,8 +686,11 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
       ? await B.bookOnce(env.DB, ownerCalendar(env), String(body.once), body, linkKey(env), (owner, et) => guestRoom(env, owner, et), true, (owner, et) => livePlaces(env, owner, et))
       : await B.findPublic(env.DB, body.handle ?? "", body.slug ?? "").then(async ({ user, et }) => {
         // By owner, not by the address typed: an old one still works, and would count apart.
-        await tried(user.id);
-        const [room, from] = await Promise.all([guestRoom(env, user, et), responseFor(env, user, et.id, body.form_response)]);
+        // The plan and the form's answers are read beside the count, and the count's refusal still comes first.
+        const reads = Promise.all([guestRoom(env, user, et), responseFor(env, user, et.id, body.form_response)]);
+        const [counted] = await Promise.allSettled([tried(user.id), reads]);
+        if (counted.status === "rejected") throw counted.reason;
+        const [room, from] = await reads;
         const one = picked(await livePlaces(env, user, et), body);
         return { user, et: one, b: await B.book(env.DB, ownerCalendar(env), user, one, body, linkKey(env), true, room, from) };
       });
