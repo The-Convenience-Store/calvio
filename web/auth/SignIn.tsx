@@ -10,7 +10,7 @@ import { HeroArt } from "../ui/HeroArt";
 
 export function SignIn() {
   return (
-    <div className="grid min-h-svh lg:grid-cols-2">
+    <div className="grid min-h-svh grid-cols-1 lg:grid-cols-2">
       <div className="hidden lg:block"><HeroArt /></div>
       <main className="flex flex-col items-center justify-center gap-10 p-6 md:p-10">
         {config.hosted || inDesktop ? <Account /> : config.signin?.setup ? <SetUp /> : <SelfHosted />}
@@ -33,7 +33,7 @@ function Account() {
         <p className="text-muted-foreground">{config.hosted ? "Use your email, Google or GitHub. New here? Signing in creates your account." : "Your browser opens to sign in, then brings you back here."}</p>
       </div>
       {config.error && <p role="alert" className="text-sm text-destructive">{config.error}</p>}
-      <Button asChild size="lg" className="h-11"><a href="/login">Sign in or sign up</a></Button>
+      <Button asChild size="lg" className="h-auto min-h-11 whitespace-normal"><a href="/login">Sign in or sign up</a></Button>
     </div>
   );
 }
