@@ -197,7 +197,8 @@ export type Calendar = {
   /** Reads these people's calendar accounts in one query, for the busy calls that follow. */
   ready?(users: User[]): Promise<void>;
   createEvent(user: User, et: EventType, b: Booking): Promise<{ id: string; meetUrl: string | null; connection?: string } | null>;
-  moveEvent(user: User, eventId: string, startMs: number, endMs: number): Promise<void>;
+  /** noMoves: the booking, once its guest's moves are used up, so the entry stops offering one. */
+  moveEvent(user: User, eventId: string, startMs: number, endMs: number, noMoves?: Booking): Promise<void>;
   /** quiet: without telling the guests. Outlook can't be quiet. */
   /** connection: the account holding it, once the booking no longer says. */
   deleteEvent(user: User, eventId: string, quiet?: boolean, connection?: string | null): Promise<void>;
@@ -997,7 +998,7 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
         // Notes its own failure.
         if (!event) await addMeeting(db, cal, user, typeFor(parsed(et), b), b);
         else {
-          await cal.moveEvent(user, event, b.start_utc, b.end_utc);
+          await cal.moveEvent(user, event, b.start_utc, b.end_utc, movesUsed(b) ? b : undefined);
           await shareGuests(db, cal, user, event);
         }
       } else if (event && (b.status === "cancelled" || b.status === "declined")) {
@@ -1287,7 +1288,7 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
     return moved;
   }
   if (cur.calendar_event_id) {
-    try { await cal.moveEvent(user, cur.calendar_event_id, start, end); } catch (err) { console.error("calendar event not moved", id, err); await calendarLater(db, id); }
+    try { await cal.moveEvent(user, cur.calendar_event_id, start, end, movesUsed(row) ? row : undefined); } catch (err) { console.error("calendar event not moved", id, err); await calendarLater(db, id); }
   }
   if (zoomId && cal.zoom) {
     try { await cal.zoom.move(user, zoomId, start, e.minutes); } catch (err) { console.error("zoom meeting not moved", id, err); }

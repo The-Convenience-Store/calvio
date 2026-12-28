@@ -5,7 +5,8 @@ import { UserError, type Shared } from "../bookings/booking.ts";
 import { needBusy, pick, RECONNECT, refusal, Refused, remove, rows, save, type Account } from "./connections.ts";
 import { bookingNote, calendarWhere, sharedWhere } from "../events/location.ts";
 import { open, seal } from "../shared/seal.ts";
-import { dropInviteLink, inviteLine } from "../mail/email.ts";
+import { movesUsed } from "../bookings/cutoff.ts";
+import { dropInviteLink, dropMoveWords, inviteLine } from "../mail/email.ts";
 import { zonedToUtc } from "../slots/slots.ts";
 
 const SCOPES = "openid email offline_access User.Read Calendars.ReadWrite";
@@ -234,13 +235,18 @@ export function outlookAccount(env: Env, r: OutlookRow): Account {
       if (res.status === 404) throw new Refused("Outlook bookings calendar is gone");
       const ev = (await res.json()) as { id: string; start?: { dateTime: string }; onlineMeeting?: { joinUrl?: string } };
       // An earlier try's event comes back as it was, so a booking moved since is moved there too.
-      if (ev.start && ev.start.dateTime.slice(0, 19) !== new Date(b.start_utc).toISOString().slice(0, 19)) await this.moveEvent!(user, PREFIX + ev.id, b.start_utc, b.end_utc);
+      if (ev.start && ev.start.dateTime.slice(0, 19) !== new Date(b.start_utc).toISOString().slice(0, 19)) await this.moveEvent!(user, PREFIX + ev.id, b.start_utc, b.end_utc, movesUsed(b) ? b : undefined);
       return { id: PREFIX + ev.id, meetUrl: ev.onlineMeeting?.joinUrl ?? null };
     },
     // Microsoft sends the guest the update or cancellation itself, since they're invited to the event.
-    async moveEvent(_user, ref, startMs, endMs) {
-      await graph(env, await accessToken(env, r), eventPath(ref), { method: "PATCH", body: JSON.stringify({
-        start: { dateTime: new Date(startMs).toISOString().slice(0, 19), timeZone: "UTC" }, end: { dateTime: new Date(endMs).toISOString().slice(0, 19), timeZone: "UTC" } }) });
+    async moveEvent(_user, ref, startMs, endMs, noMoves) {
+      const token = await accessToken(env, r);
+      // As Google. The body goes back as it came, so a Teams join block stays.
+      const had = noMoves && await graph(env, token, eventPath(ref) + "?$select=body")
+        .then((res) => res.ok ? res.json() as Promise<{ body: { contentType: string; content: string } }> : null).catch(() => null);
+      await graph(env, token, eventPath(ref), { method: "PATCH", body: JSON.stringify({
+        start: { dateTime: new Date(startMs).toISOString().slice(0, 19), timeZone: "UTC" }, end: { dateTime: new Date(endMs).toISOString().slice(0, 19), timeZone: "UTC" },
+        ...(had?.body ? { body: { contentType: had.body.contentType, content: dropMoveWords(had.body.content, noMoves!.guest_lang) } } : {}) }) });
     },
     async setGuests(_user, ref, guests, _quiet, hide, shared?: Shared) {
       const token = await accessToken(env, r);

@@ -54,3 +54,18 @@ test("outlook with Teams: an event for several from the start never writes the f
   const { body } = await sent("outlook", (a) => a.createEvent(user, type({ seats: 3 }), first, "cal"));
   assert.doesNotMatch(JSON.stringify([body.subject, body.body]), /Guest|private reason|\/manage\//);
 });
+
+for (const p of ["google", "outlook"] as const) {
+  test(`${p}: a move with no moves left takes the move words out, in the guest's language, and only then`, async () => {
+    const link = await url(), move = (a: any, ...more: unknown[]) => a.moveEvent(user, p === "google" ? "ev1" : "outlook:ev1", 0, 1, ...more);
+    // Outlook gives the body back as HTML, the address wrapped in a link.
+    const address = p === "google" ? link : `<a href="${link}">${link}</a>`;
+    const de = (await made(p, type(), meeting({ guest_lang: "de" }))).split("\n").at(-1)!.replace(link, address);
+    for (const [lang, had, want] of [[null, "Move or cancel at " + address, "Cancel at " + address], ["de", de, "Absagen unter " + address]]) {
+      const { text } = await sent(p, (a) => move(a, meeting({ moves_left: 0, guest_lang: lang })), "About the call\n" + had);
+      assert.equal(text, "About the call\n" + want);
+    }
+    const { body } = await sent(p, (a) => move(a), "Move or cancel at " + address);
+    assert.ok(!("description" in body) && !("body" in body), "other moves leave the words alone");
+  });
+}

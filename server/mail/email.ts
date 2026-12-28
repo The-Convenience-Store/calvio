@@ -167,6 +167,12 @@ export async function inviteLine(env: Env, user: User, et: EventType, b: Booking
   const url = `${await guestSite(env, user.id, home)}/manage/${await manageToken(key, b.id)}`;
   return inLang(b.guest_lang, () => et.requires_approval || movesUsed(b) ? say("Cancel at {url}", { url }) : say("Move or cancel at {url}", { url }));
 }
+/** That line once the guest's moves are used up: only the words change, so the link stays as it was sent. */
+export const dropMoveWords = (text: string, lang: string | null | undefined) => inLang(lang, () => {
+  const words = (line: string) => line.split("\0")[0]!;
+  const from = words(say("Move or cancel at {url}", { url: "\0" })), at = text.lastIndexOf(from);
+  return at < 0 || !text.slice(at).includes("/manage/") ? text : text.slice(0, at) + words(say("Cancel at {url}", { url: "\0" })) + text.slice(at + from.length);
+});
 /** For an entry a second guest is about to read: the first one's link stops working there. */
 export const dropInviteLink = (text: string) => text.replace(/\/manage\/[\w-]{32}/g, "/manage/");
 /** The link that takes someone off a waitlist. */

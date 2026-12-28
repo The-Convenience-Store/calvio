@@ -5,7 +5,7 @@ import { UserError, type Shared } from "../bookings/booking.ts";
 import { needBusy, pick, RECONNECT, refusal, Refused, remove, rows, save, type Account } from "./connections.ts";
 import { bookingNote, calendarWhere, sharedWhere } from "../events/location.ts";
 import { open, seal } from "../shared/seal.ts";
-import { inviteLine } from "../mail/email.ts";
+import { dropMoveWords, inviteLine } from "../mail/email.ts";
 
 export { open, seal };
 
@@ -213,10 +213,13 @@ export function googleAccount(env: Env, r: GoogleRow): Account {
       const ev = (await res.json()) as { id: string; hangoutLink?: string };
       return { id: eventRef(calendar, ev.id), meetUrl: ev.hangoutLink ?? null };
     },
-    async moveEvent(_user: User, eventId: string, startMs: number, endMs: number) {
+    async moveEvent(_user: User, eventId: string, startMs: number, endMs: number, noMoves?: Booking) {
+      // If the words can't be read, the new time still goes.
+      const had = noMoves && await api(env, r, eventPath(eventId)).then((res) => res.json() as Promise<{ description?: string }>).catch(() => null);
       await api(env, r, `${eventPath(eventId)}?sendUpdates=all`, {
         method: "PATCH",
-        body: JSON.stringify({ start: { dateTime: new Date(startMs).toISOString() }, end: { dateTime: new Date(endMs).toISOString() } }),
+        body: JSON.stringify({ start: { dateTime: new Date(startMs).toISOString() }, end: { dateTime: new Date(endMs).toISOString() },
+          ...(had?.description ? { description: dropMoveWords(had.description, noMoves!.guest_lang) } : {}) }),
       });
     },
     async setGuests(_user: User, eventId: string, guests: { name: string; email: string }[], quiet = false, hide = false, shared?: Shared) {
