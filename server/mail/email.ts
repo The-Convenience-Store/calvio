@@ -431,18 +431,19 @@ const tellHooks = (env: Env, kind: Kind, bookingId: string, extra: Parameters<ty
 async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parameters<typeof notify>[3] = {}) {
   try {
     // Kept even while emails are off, so reminders sent after they're turned on have full links.
-    if (extra.origin) await env.DB.prepare("UPDATE bookings SET origin = ? WHERE id = ? AND origin IS NULL").bind(extra.origin, bookingId).run();
-    if (!emailOn(env)) return;
+    const keep = extra.origin ? [env.DB.prepare("UPDATE bookings SET origin = ? WHERE id = ? AND origin IS NULL").bind(extra.origin, bookingId)] : [];
+    if (!emailOn(env)) return void (await keep[0]?.run());
     // One batch counts as one query, and a busy hour of reminders comes close to the limit on those.
     const of = (sql: string, ...more: string[]) => env.DB.prepare(sql).bind(bookingId, ...more);
-    const [found, owners, types, guests] = await env.DB.batch([
+    const [found, owners, types, guests] = (await env.DB.batch([
+      ...keep,
       of("SELECT * FROM bookings WHERE id = ?"),
       of("SELECT * FROM users WHERE id = (SELECT user_id FROM bookings WHERE id = ?)"),
       of(TYPE_BY_ID.replace("e.id = ?", "e.id = (SELECT event_type_id FROM bookings WHERE id = ?)")),
       // A cancellation only goes to those who were told of the meeting.
       of(`SELECT g.email FROM booking_guests g WHERE g.booking_id = ?1 AND (?2 <> 'cancelled'
         OR EXISTS (SELECT 1 FROM emails e JOIN bookings x ON x.id = e.booking_id WHERE e.to_addr = g.email AND (x.id = ?1 OR x.series_id = (SELECT series_id FROM bookings WHERE id = ?1))))`, kind),
-    ]);
+    ])).slice(keep.length);
     const b = found.results[0] as (Ctx["b"] & { answers: unknown; location: unknown; scheduled_at?: number | null; erased_at: number | null }) | undefined;
     // A deleted guest has nobody to write to.
     if (!b || b.erased_at) return;
