@@ -36,6 +36,8 @@ function Calendar({
         "group/calendar bg-background p-3 [--cell-size:--spacing(8)] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent",
         // Large text on a phone: the dialog (an @container) is too narrow, so take the dialog's padding and shrink to fit.
         "@max-[12rem]:-mx-6 @max-[12rem]:p-0 @max-[12rem]:w-[calc(100cqw+3rem)] @max-[12rem]:**:[[role=status]]:text-[calc((100cqw+3rem)/16)] @max-[12rem]:[--cell-size:calc((100cqw+3rem-2px)/7)] @max-[12rem]:**:[td_button,th]:text-[calc((100cqw+3rem)/16)]",
+        // A 320 phone: seven days at full size are 250px, a little wider than the dialog, so share the width instead.
+        "@min-[12rem]:@max-[15.625rem]:w-full @min-[12rem]:@max-[15.625rem]:[--cell-size:calc((100cqw-1.5rem-2px)/7)]",
         String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
         String.raw`rtl:**:[.rdp-button\_previous>svg]:rotate-180`,
         className

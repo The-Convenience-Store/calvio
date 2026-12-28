@@ -11,3 +11,10 @@ test("the editors' Save and Cancel can wrap", () => {
     for (const c of ["flex-wrap", "*:whitespace-normal", "*:max-w-full"]) assert.ok(footer.includes(c), `${file} footer lacks ${c}`);
   }
 });
+
+// Seven 2rem days, the padding and the border are 15.625rem. A 320 phone's dialog is narrower than that, and the window slid sideways.
+test("the calendar takes a narrow dialog's width, and only then", () => {
+  const calendar = read("ui/calendar.tsx");
+  assert.ok(calendar.includes("@min-[12rem]:@max-[15.625rem]:w-full"));
+  assert.ok(calendar.includes("@min-[12rem]:@max-[15.625rem]:[--cell-size:calc((100cqw-1.5rem-2px)/7)]"));
+});
