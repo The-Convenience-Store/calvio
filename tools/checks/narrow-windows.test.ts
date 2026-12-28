@@ -18,3 +18,8 @@ test("the calendar takes a narrow dialog's width, and only then", () => {
   assert.ok(calendar.includes("@min-[12rem]:@max-[15.625rem]:w-full"));
   assert.ok(calendar.includes("@min-[12rem]:@max-[15.625rem]:[--cell-size:calc((100cqw-1.5rem-2px)/7)]"));
 });
+
+test("Move and New poll: the calendar is as wide as the box on a phone and its rows don't grow", () => {
+  const picker = read("events/TimePicker.tsx");
+  for (const c of ["w-full", "**:[td]:aspect-auto", "**:[td_button]:aspect-auto", "**:[td_button]:h-(--cell-size)"]) assert.ok(picker.includes(`max-sm:@min-[12rem]:${c}`), c);
+});

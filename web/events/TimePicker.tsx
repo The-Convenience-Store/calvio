@@ -37,7 +37,8 @@ export function TimePicker({ slug, exclude, first, time, picked, onPick, onTurn 
 
   return (
     <div className="grid gap-4 sm:grid-cols-[auto_1fr] @max-[12rem]:w-[100cqw] @max-[12rem]:grid-cols-1">
-      <Calendar mode="single" selected={day} onSelect={(d) => { setDay(d); onTurn?.(); }} month={month} onMonthChange={setMonth} startMonth={today} weekStartsOn={1} disabled={(d) => !byDay?.has(d.toDateString())} className="rounded-lg border" />
+      {/* On a phone the box takes the whole width and its rows keep their height, so the window doesn't grow. */}
+      <Calendar mode="single" selected={day} onSelect={(d) => { setDay(d); onTurn?.(); }} month={month} onMonthChange={setMonth} startMonth={today} weekStartsOn={1} disabled={(d) => !byDay?.has(d.toDateString())} className="rounded-lg border max-sm:@min-[12rem]:w-full max-sm:@min-[12rem]:**:[td]:aspect-auto max-sm:@min-[12rem]:**:[td_button]:aspect-auto max-sm:@min-[12rem]:**:[td_button]:h-(--cell-size) max-sm:@min-[12rem]:**:[td_button]:min-w-0" />
       <div className="grid content-start gap-2 @max-[12rem]:grid-cols-1">
         <p className="text-sm font-medium">{day ? long.format(day) : "Pick a day"}</p>
         {!byDay ? <Skeleton className="h-24" /> : !slots ? null : slots.length ? (
