@@ -749,7 +749,12 @@ export async function checkGuest(db: D1Database, user: User, et: EventType, a: G
   need(name && name.length <= 100, "Name is required, up to 100 characters");
   need(!(guest ? oddName(name) : /[\x00-\x1f\x7f]/.test(name)), "Name looks wrong");
   need(EMAIL.test(email), "Email looks wrong");
-  if (guest) await refuseBlocked(db, [user, ...mates].map((h) => h.id).concat(et.user_id), email, user.name);
+  // What the database has to say is asked at once, and heard in the order it's refused in.
+  const blocked = guest ? refuseBlocked(db, [user, ...mates].map((h) => h.id).concat(et.user_id), email, user.name) : undefined;
+  const made = db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND created_at > ? AND (made_by IS 'guest') = ?").bind(user.id, Date.now() - DAY, guest ? 1 : 0).first<{ n: number }>();
+  const share = guestRoom(db, email);
+  for (const read of [made, share]) read.catch(() => {});
+  await blocked;
   const answers = checkAnswers(et.questions, a.answers);
   const own = [...answers];
   if (from) answers.push(...carried(from, answers, name, email));
@@ -762,9 +767,9 @@ export async function checkGuest(db: D1Database, user: User, et: EventType, a: G
     need(PHONE.test(phone), "Enter a phone number we can call you on");
     location = { ...location, guest_phone: phone };
   }
-  const today = await db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND created_at > ? AND (made_by IS 'guest') = ?").bind(user.id, Date.now() - DAY, guest ? 1 : 0).first<{ n: number }>();
+  const today = await made;
   need((today?.n ?? 0) + meetings <= (guest ? GUEST_MADE_PER_DAY : OWNER_BOOKINGS_PER_DAY), `${user.name} can't take more bookings today. Try again tomorrow.`, 429);
-  await guestRoom(db, email);
+  await share;
   return { name, email, answers, own, guestTz, location };
 }
 
