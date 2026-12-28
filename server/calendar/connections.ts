@@ -1,6 +1,6 @@
 // The calendar accounts an owner connected, as stored rows. An owner can have several of each kind, so everything here goes by the
 // connection's id, and every id is looked up among the owner's own rows.
-import { UserError, type Booking, type Calendar, type Env, type EventType, type Room, type User } from "../bookings/booking.ts";
+import { retryGivenUp, UserError, type Booking, type Calendar, type Env, type EventType, type Room, type User } from "../bookings/booking.ts";
 
 export const TABLES = { google: "calendar_connections", outlook: "outlook_connections", caldav: "caldav_connections" } as const;
 export type Kind = keyof typeof TABLES;
@@ -52,7 +52,7 @@ export async function save(env: Env, kind: Kind, userId: string, old: { id: stri
   const table = TABLES[kind], cols = Object.keys(set), vals = Object.values(set);
   if (old) {
     const res = await env.DB.prepare(`UPDATE ${table} SET ${cols.map((c) => c + " = ?").join(", ")}, broken_at = NULL WHERE id = ? AND user_id = ?`).bind(...vals, old.id, userId).run();
-    if (res.meta.changes) return;
+    if (res.meta.changes) return void await retryGivenUp(env.DB, userId);
   }
   const res = await env.DB.prepare(`INSERT INTO ${table} (user_id, created_at, ${cols.join(", ")}) SELECT ?, ?${", ?".repeat(cols.length)} WHERE ${COUNT} < ?
     ON CONFLICT (user_id, ${key.join(", ")}) DO UPDATE SET ${cols.map((c) => `${c} = excluded.${c}`).join(", ")}, broken_at = NULL`)
