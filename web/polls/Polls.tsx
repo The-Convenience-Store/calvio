@@ -162,7 +162,7 @@ function PollForm({ poll, hour12, when, onDone }: { poll?: Poll; hour12: boolean
           </div>
           <div className="grid gap-2">
             <Label htmlFor="poll_closes">Answer by</Label>
-            <Input id="poll_closes" type="datetime-local" value={closes} onChange={(e) => setCloses(e.target.value)} aria-describedby="poll_closes_hint" />
+            <Input id="poll_closes" type="datetime-local" className="pointer-coarse:appearance-none" value={closes} onChange={(e) => setCloses(e.target.value)} aria-describedby="poll_closes_hint" />
             <p id="poll_closes_hint" className="text-sm text-muted-foreground">Optional. Without it, answers stop once the last time passes.</p>
           </div>
         </div>
