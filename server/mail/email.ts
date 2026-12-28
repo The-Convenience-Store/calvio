@@ -58,7 +58,8 @@ export class Held extends Error {
 }
 
 /** The only way mail leaves: through the EMAIL binding when there is one, else Resend, and never past EMAIL_DAILY_CAP.
- * The cap counts tries in a UTC day, so a failed send uses one up too. */
+ * The cap counts tries in a UTC day, so a failed send uses one up too.
+ * The last fifth, rounded down, is kept for sign-in links (keys "magic:"), so nobody is locked out by booking mail. */
 export function mailer(env: Env): Sender {
   const send = env.EMAIL ? cloudflare(env, env.EMAIL) : resend(env);
   return async (m, key) => {
@@ -66,7 +67,9 @@ export function mailer(env: Env): Sender {
     if (cap !== undefined) {
       // A cap that can't be read stops everything: it must never mean no cap.
       if (!/^[1-9]\d*$/.test(cap)) throw new Held("EMAIL_DAILY_CAP isn't a whole number above 0", Date.now() + 3_600_000);
-      if (await overLimit(env.DB, "mail", Number(cap), 1440)) throw new Held("Daily email cap", (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS);
+      // Everything else is counted on its own first, so a mail turned away here takes nothing from the kept part.
+      if ((!key.startsWith("magic:") && await overLimit(env.DB, "mail:other", Number(cap) - Math.floor(Number(cap) / 5), 1440))
+        || await overLimit(env.DB, "mail", Number(cap), 1440)) throw new Held("Daily email cap", (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS);
     }
     return send(m, key);
   };
@@ -540,9 +543,12 @@ export async function flush(env: Env, send: Sender = mailer(env), limit = 20, st
         const b = await env.DB.prepare("SELECT status, start_utc, scheduled_at, confirmed_for, release_at FROM bookings WHERE id = ?").bind(r.booking_id).first<{ release_at: number | null; status: string; start_utc: number; scheduled_at: number; confirmed_for: number | null }>();
         const last = r.id.startsWith("release"), asks = last || r.id.startsWith("confirm");
         // A meeting that has started needs no reminder. An owner's follow-up is meant for afterwards.
-        if (b?.status !== "confirmed" || ((!r.id.startsWith("wf:") || r.id.split(":")[2] === "before_start") && b.start_utc <= now) || !r.id.replace(/:(guest|owner)$/, "").endsWith(`:${b.start_utc}:${b.scheduled_at}${last ? ":" + b.release_at : ""}`) || (asks && b.confirmed_for === b.start_utc)) {
+        const gone = b?.status !== "confirmed" || !r.id.replace(/:(guest|owner)$/, "").endsWith(`:${b.start_utc}:${b.scheduled_at}${last ? ":" + b.release_at : ""}`) || (asks && b.confirmed_for === b.start_utc);
+        const late = !gone && (!r.id.startsWith("wf:") || r.id.split(":")[2] === "before_start") && b.start_utc <= now;
+        if (gone || late) {
           // A confirm email that wasn't needed goes, so it can't read as one that failed.
-          await env.DB.prepare(asks ? "DELETE FROM emails WHERE id = ?" : "UPDATE emails SET status = 'failed', error = 'Not sent: the booking was cancelled or moved' WHERE id = ?").bind(r.id).run();
+          const why = late ? "Not sent: the meeting had already started" : "Not sent: the booking was cancelled or moved";
+          await (asks ? env.DB.prepare("DELETE FROM emails WHERE id = ?").bind(r.id) : env.DB.prepare("UPDATE emails SET status = 'failed', error = ? WHERE id = ?").bind(why, r.id)).run();
           continue;
         }
       }
