@@ -1,7 +1,9 @@
-# Checks every pull request and every push to staging and main. Standard Linux runners only.
+# Checks every pull request and every push to staging and main, and runs when started by hand.
 name: Booking
 
 on:
+  # By hand before a Mac build is handed out: nothing to compare with, so both desktop jobs run whatever changed.
+  workflow_dispatch:
   pull_request:
   push:
     branches: [staging, main]
@@ -50,15 +52,21 @@ jobs:
   desktop:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      changed: ${{ steps.changed.outputs.desktop }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # Built only when it changed, or when there's nothing to compare with, such as on a branch's first push.
+      # Built only when it changed, or when there's nothing to compare with: a branch's first push, or a run started by hand.
+      # The paths are all the app is built from. src-tauri holds its code, settings, icons and its one lock file; the page
+      # folder is packed into it, signed-in.html compiled in, with its own copies of the colours and fonts. It shares no code
+      # with server, web or crates. package-lock.json only picks the Tauri command line, which these jobs don't run.
+      # A path the app starts to read from elsewhere has to be added here.
       - id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: git diff --quiet "$BASE" HEAD -- apps/desktop/src-tauri apps/desktop/page .github/workflows/booking.yml || echo "desktop=true" >> "$GITHUB_OUTPUT"
+        run: git diff --quiet "$BASE" HEAD -- apps/desktop/src-tauri apps/desktop/page .github/workflows/booking.yml && echo "desktop=false" >> "$GITHUB_OUTPUT" || echo "desktop=true" >> "$GITHUB_OUTPUT"
       - if: steps.changed.outputs.desktop == 'true'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
       - if: steps.changed.outputs.desktop == 'true'
@@ -79,7 +87,10 @@ jobs:
   # The desktop app's Mac-only parts, which the Linux job never compiles. Only in our public repository, where Mac
   # minutes are free.
   desktop-mac:
-    if: github.repository == 'The-Convenience-Store/calvio'
+    needs: desktop
+    # Skipped only when the Linux job's comparison said nothing changed, so a Mac isn't waited for to learn that. If that job
+    # failed, or never got as far as comparing, this one still runs.
+    if: ${{ !cancelled() && github.repository == 'The-Convenience-Store/calvio' && needs.desktop.outputs.changed != 'false' }}
     runs-on: macos-26
     timeout-minutes: 30
     concurrency:
@@ -89,25 +100,16 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: git diff --quiet "$BASE" HEAD -- apps/desktop/src-tauri apps/desktop/page .github/workflows/booking.yml || echo "desktop=true" >> "$GITHUB_OUTPUT"
-      - if: steps.changed.outputs.desktop == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             apps/desktop/src-tauri/target
           key: cargo-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
-      - if: steps.changed.outputs.desktop == 'true'
-        working-directory: apps/desktop/src-tauri
+      - working-directory: apps/desktop/src-tauri
         run: cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
-      - if: steps.changed.outputs.desktop == 'true'
-        working-directory: apps/desktop/src-tauri
+      - working-directory: apps/desktop/src-tauri
         run: cargo test --locked
 
   # Known security advisories in any Rust dependency, for the slot engine and the desktop app.
