@@ -982,7 +982,8 @@ export const retryGivenUp = (db: D1Database, userId: string) =>
   db.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ?1 WHERE user_id = ?2 AND calendar_tries > ?3 AND calendar_retry_at IS NULL AND end_utc > ?1").bind(Date.now(), userId, CALENDAR_TRIES).run();
 
 /** Brings the calendar in line with each booking whose last change failed: added, moved or removed, going by how the booking stands now.
- * shortcut: a failed removal from a team host who handed a booking over isn't noted, and a failed Zoom change is only logged. */
+ * shortcut: a failed removal from a team host who handed a booking over isn't noted, a failed Zoom change is only logged, and a move
+ * that lands while another host is taking the booking over can leave their new entry on the earlier time. */
 export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.now()) {
   const due = (await db.prepare("SELECT * FROM bookings WHERE calendar_retry_at <= ? ORDER BY calendar_retry_at LIMIT 10").bind(now).all<Booking>()).results;
   for (const row of due) {
@@ -1017,6 +1018,8 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
       }
       // Not one given up just now: adding notes its own failure, and the count is how a reconnect finds it.
       await db.prepare("UPDATE bookings SET calendar_tries = 0 WHERE id = ? AND calendar_retry_at IS NULL AND calendar_tries <= ?").bind(b.id, CALENDAR_TRIES).run();
+      // A move that landed while this was writing: the calendar may hold the time it left.
+      await calendarLater(db, b.id, b.start_utc);
     } catch (e) {
       console.error("calendar change not made", b.id, e);
       await calendarLater(db, b.id);

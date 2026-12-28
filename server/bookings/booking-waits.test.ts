@@ -152,6 +152,18 @@ for (const slow of ["calendar", "zoom"]) test(`two moves at once: a slow first $
   assert.deepEqual({ calendar: calendar.at(-1), zoom: zoom.at(-1) }, { calendar: start_utc, zoom: start_utc });
 });
 
+for (const moved of [true, false]) test(`a retry writes the calendar ${moved ? "while a move lands, and notes another retry" : "with no move in between, and notes nothing"}`, async () => {
+  const s = await owner(true);
+  await book(s);
+  await new Promise((r) => setTimeout(r, 200));
+  s.raw.exec("UPDATE bookings SET calendar_tries = 1, calendar_retry_at = 1");
+  let written = 0;
+  const cal = { ...ownerCalendar(s.env), setGuests: undefined, moveEvent: async () => { written++; if (moved) s.raw.exec(`UPDATE bookings SET start_utc = start_utc + ${HOUR}, end_utc = end_utc + ${HOUR}`); } } as any;
+  await retryCalendar(s.env.DB, cal);
+  const { calendar_tries: tries, calendar_retry_at: again } = s.raw.prepare("SELECT calendar_tries, calendar_retry_at FROM bookings").get() as { calendar_tries: number; calendar_retry_at: number | null };
+  assert.deepEqual({ written, tries, noted: again !== null }, { written: 1, tries: moved ? 1 : 0, noted: moved });
+});
+
 test("what refuses a move is still said in the same order", async () => {
   const s = await owner(false);
   const token = (await book(s) as { manage_url?: string }).manage_url!.split("/").pop()!;
