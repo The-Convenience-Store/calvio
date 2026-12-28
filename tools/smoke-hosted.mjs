@@ -6,6 +6,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { app, check, dir, env, freePort, logs, run, serve, wrangler } from "./local.mjs";
 
 const [port, platformPort, accountPort] = [await freePort(), await freePort(), await freePort()];
@@ -76,7 +77,7 @@ const act = (tool, args) => go("/api/action", { tool, args });
 /** The host's screens aren't built here, so signed in means a host's call is answered. */
 const signedIn = async () => (await act("list_event_types", {})).status === 200;
 const hook = (method, ...args) => fetch(`http://127.0.0.1:${platformPort}/${method}`, { method: "POST", body: JSON.stringify(args) }).then((r) => r.json());
-const assistant = (method, params, scope) => fetch(`http://127.0.0.1:${platformPort}/mcp`, { method: "POST", headers: { "content-type": "application/json", "cs-user-id": "u_host", "cs-scope": scope },
+const assistant = (method, params, scope) => fetch(`http://127.0.0.1:${platformPort}/mcp`, { method: "POST", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json", "cs-user-id": "u_host", "cs-scope": scope },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).then((r) => r.json());
 /** Goes to Platform's sign-in and comes back with a code. */
 async function signIn(desktop = "") {
@@ -88,10 +89,13 @@ async function signIn(desktop = "") {
 await run("HOSTED", async () => {
   execFileSync(wrangler, ["d1", "migrations", "apply", "DB", "--local", "--env", "staging", "--persist-to", dir], { cwd: app, env, stdio: ["ignore", "ignore", "pipe"] });
   check("every migration applies to an empty database", true);
+  // Platform first: the app connects to it only when it finds it running, and a sign-in before that fails.
+  await serve(["--port", String(platformPort)], platform, `http://127.0.0.1:${platformPort}/up`);
   const vars = { ACCOUNT_URL: account, PLATFORM_JWKS: jwks, APP_URL: base, LINK_KEY: "smoke-link-key", TOKEN_KEY: "11".repeat(32) };
   const first = await serve(["--env", "staging", "--port", String(port), "--test-scheduled", ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], app, base + "/login");
   check("it starts, and signing in goes to Platform", first.status === 303 && first.headers.get("location")?.startsWith(account + "/authorize?"), first.status);
-  await serve(["--port", String(platformPort)], platform, `http://127.0.0.1:${platformPort}/up`);
+  // And Platform takes a moment to find the app. Until then it answers with words, not JSON.
+  for (const until = Date.now() + 10_000; Date.now() < until && !(await assistant("tools/list", {}, "").then(() => true, () => false));) await sleep(250);
 
   for (const [path, body] of [["setup", { code: "x", name: "A", email: "a@example.com", password: "smoke-only-password" }], ["password", { email: "a@example.com", password: "smoke-only-password" }],
     ["signup", { name: "A", email: "a@example.com", password: "smoke-only-password" }], ["magic-link", { email: "a@example.com" }], ["passkey-options", {}], ["google", new URLSearchParams()], ["cloudflare", new URLSearchParams()]]) {
