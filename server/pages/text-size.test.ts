@@ -16,3 +16,9 @@ test("a touch screen's fields have 16px text, so a phone doesn't zoom into them"
   const own = readFileSync(new URL("./page.ts", import.meta.url), "utf8").match(/<(?:input|select|textarea)\b[^\n>]*?style="[^"]*\bfont/g);
   assert.equal(own, null, "a field's own font beats the rule above");
 });
+
+// An iPhone draws a date box at its own width, past the edge of the page.
+test("a touch screen's date boxes fit the form, with the date on the left", () => {
+  assert.match(THEME, /@media \(pointer: coarse\) \{[^@]*input\[type=date\] \{ -webkit-appearance: none; min-width: 0; \}/);
+  assert.match(THEME, /@media \(pointer: coarse\) \{[^@]*input\[type=date\]::-webkit-date-and-time-value \{ text-align: left; \}/);
+});

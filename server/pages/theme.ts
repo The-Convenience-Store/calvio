@@ -24,6 +24,11 @@ export const THEME = `
   }
   /* iOS zooms into a field under 16px and stays zoomed, so the next screen is cut off. */
   @media (pointer: coarse) { input, select, textarea { font-size: var(--text-base); } }
+  /* An iPhone draws a date box at its own width, past the edge of the page. */
+  @media (pointer: coarse) {
+    input[type=date] { -webkit-appearance: none; min-width: 0; }
+    input[type=date]::-webkit-date-and-time-value { text-align: left; }
+  }
   input:hover, select:hover, textarea:hover { border-color: var(--muted-foreground); }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; border-color: var(--ring); }
