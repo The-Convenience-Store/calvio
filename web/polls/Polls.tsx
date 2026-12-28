@@ -127,7 +127,7 @@ function PollForm({ poll, hour12, when, onDone }: { poll?: Poll; hour12: boolean
   };
 
   return (
-    <form onSubmit={save} className="grid grid-cols-1 gap-5">
+    <form onSubmit={save} className="grid grid-cols-1 gap-5 @max-[12rem]:w-[100cqw]">
       <DialogHeader>
         <DialogTitle>{poll ? "Change this poll" : "New poll"}</DialogTitle>
         <DialogDescription>Offer 2 to {MAX} times. They stay open to other bookings until you pick one.</DialogDescription>
@@ -139,10 +139,10 @@ function PollForm({ poll, hour12, when, onDone }: { poll?: Poll; hour12: boolean
         </div>
       ) : (<>
         {!poll && (
-          <div className="grid gap-2">
+          <div className="grid gap-2 @max-[12rem]:grid-cols-1">
             <Label htmlFor="poll_type">Event type</Label>
             <Select value={slug} onValueChange={(v) => { setSlug(v); setTimes([]); }}>
-              <SelectTrigger id="poll_type" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="poll_type" className="w-full @max-[12rem]:h-auto! @max-[12rem]:gap-1 @max-[12rem]:px-1 @max-[12rem]:whitespace-normal @max-[12rem]:text-left @max-[12rem]:*:data-[slot=select-value]:line-clamp-none"><SelectValue /></SelectTrigger>
               <SelectContent>{types!.map((t) => <SelectItem key={t.id} value={t.slug}>{t.title}, {dur(t.minutes)}</SelectItem>)}</SelectContent>
             </Select>
           </div>

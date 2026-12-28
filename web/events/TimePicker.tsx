@@ -36,12 +36,12 @@ export function TimePicker({ slug, exclude, first, time, picked, onPick, onTurn 
   const slots = byDay && day ? byDay.get(day.toDateString()) ?? [] : null;
 
   return (
-    <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
+    <div className="grid gap-4 sm:grid-cols-[auto_1fr] @max-[12rem]:w-[100cqw] @max-[12rem]:grid-cols-1">
       <Calendar mode="single" selected={day} onSelect={(d) => { setDay(d); onTurn?.(); }} month={month} onMonthChange={setMonth} startMonth={today} weekStartsOn={1} disabled={(d) => !byDay?.has(d.toDateString())} className="rounded-lg border" />
-      <div className="grid content-start gap-2">
+      <div className="grid content-start gap-2 @max-[12rem]:grid-cols-1">
         <p className="text-sm font-medium">{day ? long.format(day) : "Pick a day"}</p>
         {!byDay ? <Skeleton className="h-24" /> : !slots ? null : slots.length ? (
-          <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-1">
+          <div className="grid max-h-64 grid-cols-2 @max-[12rem]:grid-cols-1 gap-2 overflow-y-auto pr-1">
             {slots.map((s) => (
               <Button key={s} type="button" aria-pressed={picked.includes(s)} variant={picked.includes(s) ? "default" : "outline"} size="sm" className="tabular-nums" onClick={() => onPick(s)}>
                 {time.format(Date.parse(s))}

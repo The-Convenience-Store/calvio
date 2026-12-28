@@ -499,7 +499,7 @@ function DateForm({ o, taken, several, hoursId, onSaved }: {
   };
 
   return (
-    <form onSubmit={save} className="grid gap-5">
+    <form onSubmit={save} className="grid gap-5 @max-[12rem]:w-[100cqw] @max-[12rem]:grid-cols-1">
       <DialogHeader>
         <DialogTitle>{o ? longDate(o.date) : "Add a date"}</DialogTitle>
         <DialogDescription>{o ? "Change what happens on this date." : "Pick a date, then set a day off or different hours."}</DialogDescription>
@@ -508,9 +508,9 @@ function DateForm({ o, taken, several, hoursId, onSaved }: {
         <Calendar mode="single" selected={date} onSelect={setDate} className="mx-auto rounded-lg border"
           disabled={[{ before: today }, ...taken.map((d) => new Date(d + "T12:00:00"))]} />
       )}
-      <RadioGroup value={off ? "off" : "hours"} onValueChange={(v) => setOff(v === "off")} aria-label="What happens on this date" className="grid-cols-2">
+      <RadioGroup value={off ? "off" : "hours"} onValueChange={(v) => setOff(v === "off")} aria-label="What happens on this date" className="grid-cols-2 @max-[12rem]:grid-cols-1">
         {[["off", "Day off", "No bookings"], ["hours", "Different hours", "Replace weekly hours"]].map(([v, title, sub]) => (
-          <label key={v} className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent/50">
+          <label key={v} className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 @max-[12rem]:flex-col @max-[12rem]:gap-2 @max-[12rem]:p-2 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent/50">
             <RadioGroupItem value={v} className="mt-0.5" />
             <span className="grid gap-0.5"><span className="text-sm font-medium">{title}</span><span className="text-xs text-muted-foreground">{sub}</span></span>
           </label>
