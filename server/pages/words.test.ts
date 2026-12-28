@@ -9,7 +9,7 @@ import { fromHeader, inLang, isLang, langsOn, LANGS, LISTS, READ, resay, say, sc
 import { ERRORS, SENTENCES } from "./words/en.ts";
 
 const ALL = { GUEST_LANGS: "es,fr,de,pt" }, OTHERS = Object.keys(LISTS) as (keyof typeof LISTS)[], gaps = (s: string) => [...new Set(s.match(/\{\w+\}/g))].sort();
-const source = readdirSync(join(import.meta.dirname, ".."), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !/\.(test|fake)\.ts$|^pages\/words(\.ts|\/)/.test(f)).map((f) => readFileSync(join(import.meta.dirname, "..", f), "utf8")).join("\n");
+const source = readdirSync(join(import.meta.dirname, ".."), { recursive: true, encoding: "utf8" }).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".ts") && !/\.(test|fake)\.ts$|^pages\/words(\.ts|\/)/.test(f)).map((f) => readFileSync(join(import.meta.dirname, "..", f), "utf8")).join("\n");
 
 test("every language has every sentence, with the same gaps and nothing that breaks a page", () => {
   for (const l of OTHERS) {

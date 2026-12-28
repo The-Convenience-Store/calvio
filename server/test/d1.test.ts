@@ -16,7 +16,7 @@ test("no migration adds a trigger but the two that keep a joined booking's start
 // that line's count alone, and the move reads its row back with RETURNING.
 test("only two statements set those triggers off", () => {
   const dir = join(import.meta.dirname, "..");
-  const found = (readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.startsWith("test/"))
+  const found = (readdirSync(dir, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.startsWith("test/"))
     .flatMap((f) => [...readFileSync(join(dir, f), "utf8").matchAll(/INSERT[A-Z ]* INTO booking_hosts|UPDATE booking_hosts|UPDATE bookings SET (?:(?!WHERE)[^`"])*?\bstart_utc = /g)].map((m) => `${f}: ${m[0]}`));
   assert.deepEqual(found.sort(), ["bookings/booking.ts: INSERT INTO booking_hosts", "bookings/booking.ts: UPDATE bookings SET start_utc = "]);
 });
