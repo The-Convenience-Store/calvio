@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { setup, HOUR } from "../test/owner.fake.ts";
 import { localDay } from "../slots/slots.ts";
 
@@ -105,4 +106,32 @@ test("the export has the list's dates", async () => {
   const s = fresh({}, 5);
   const data = await s.call(s.me(), "export_data");
   assert.deepEqual(data.getting_started, { started_at: 5, visits_seen_at: null });
+});
+
+test("CalDAV's button goes to Hours, where calendars are", () => {
+  const web = (file: string) => readFileSync(new URL("../../web/" + file, import.meta.url), "utf8");
+  assert.match(web("bookings/GettingStarted.tsx"), /CalDAV", start: "#hours"/);
+  assert.match(web("events/Availability.tsx"), /<Calendars \/>/);
+});
+
+test("a calendar that needs a new sign-in unticks the row, even beside one that works", async () => {
+  const s = fresh(GOOGLE);
+  s.connect();
+  s.insert("caldav_connections", { user_id: "ava", server_url: "https://dav.example.com", username: "ava", password_enc: "x", calendars: "[]", busy_urls: "[]", broken_at: 1, created_at: 0 });
+  assert.deepEqual((await s.list()).calendar, { provider: "caldav", connected: false, reconnect: true });
+});
+
+test("finishing setup starts the list for someone halfway, and for nobody else", async () => {
+  const s = setup();
+  const after = async (id: string, setup_step: number, started_at: number | null) => {
+    const who = s.owner(id);
+    s.raw.prepare("UPDATE users SET setup_step = ?, started_at = ? WHERE id = ?").run(setup_step, started_at, id);
+    await s.call(who, "finish_setup");
+    return s.raw.prepare("SELECT setup_step, started_at FROM users WHERE id = ?").get(id) as any;
+  };
+  const halfway = await after("ava", 1, null);
+  assert.equal(halfway.setup_step, 2);
+  assert.ok(halfway.started_at > Date.now() - 60_000);
+  assert.equal((await after("bo", 2, null)).started_at, null, "one who hid it, or is from before");
+  assert.equal((await after("cy", 1, 5)).started_at, 5, "the day the link was made is kept");
 });
