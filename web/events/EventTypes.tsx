@@ -129,10 +129,10 @@ export function EventTypes({ me }: { me: Profile }) {
         )}
       </div>
       {list === null ? <Skeleton className="h-96 rounded-xl" /> : list.length ? (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-muted-foreground">Meetings people can book with you</p>
-            <Button onClick={add}><Plus />New event type</Button>
+            <Button className="h-auto min-h-9 whitespace-normal" onClick={add}><Plus />New event type</Button>
           </div>
           <ul className="divide-y border-y">
             {list.map((et) => <EventRow key={et.id} et={et} path={`/${me.handle}/${et.slug}`} color={me.brand_color} waiting={waiting.filter((w) => w.event_type_id === et.id).length} onWaiting={() => setShowing(et)} onEdit={() => edit(et)} onDelete={et.managed ? undefined : () => setDeleting(et)} onOnce={() => makeLink(et)} onKeep={limit && !et.managed ? () => keep(et) : undefined} />)}
@@ -284,7 +284,7 @@ function EventRow({ et, path, color, hosts, waiting = 0, onWaiting, onEdit, onDe
         {hosts && hosts.mode !== "each" && <p className="text-sm wrap-anywhere">{hosts.hosts.length ? "Hosted by " + names(hosts.hosts.map((h) => h.name), hosts.mode === "round_robin") : "Nobody hosts this, so it can't be booked"}</p>}
       </div>
       <p className="text-sm"><span className="font-medium">{et.lengths ? names(et.lengths.map((l) => l.minutes).sort((a, b) => a - b).map(String), true) + " minutes" : dur(et.minutes)}</span><span className="block text-muted-foreground">{facts}</span></p>
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         {et.paused ? onKeep && <Button size="sm" variant="outline" className="text-foreground" onClick={onKeep} aria-label={"Keep " + et.title + " live"}>Keep this one live</Button>
           : url && <Button size="sm" variant="outline" onClick={copyLink} aria-label={"Copy link to " + et.title}>{copied ? <Check /> : <Copy />}Copy link</Button>}
         {onEdit && <Button variant="ghost" size="sm" onClick={onEdit} aria-label={"Edit " + et.title}>Edit</Button>}
