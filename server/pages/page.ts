@@ -365,7 +365,7 @@ const cfg = ${data}, $ = (id) => document.getElementById(id);
 const at = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: cfg.hour12 });
 for (const t of document.querySelectorAll("time[data-at]")) { const ms = Number(t.dataset.at); t.textContent = at.format(ms); t.dateTime = new Date(ms).toISOString(); }
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-if ($("tz")) $("tz").textContent = tzName(tz);
+if ($("tz")) $("tz").textContent = say("Times are in {zone}.", { zone: tzName(tz) });
 if ($("form")) $("form").onsubmit = async (e) => {
   e.preventDefault();
   const f = new FormData(e.target), choices = {};

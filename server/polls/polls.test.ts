@@ -1,4 +1,5 @@
 import { changed } from "../test/d1.fake.ts";
+import { inLang, say as words } from "../pages/words.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import { platformFake } from "../test/platform.fake.ts";
 import assert from "node:assert/strict";
@@ -306,4 +307,22 @@ test("a blocked guest can't answer a poll, or change an answer, in the words a b
   }
   assert.equal((await say(p, "Noor", ["yes", "no", "no"])).status, 201);
   assert.equal(count("SELECT COUNT(*) AS n FROM poll_votes"), 2);
+});
+
+/** The poll page's script, run on stand-ins for its elements. */
+async function run(p: any, query: string) {
+  env.GUEST_LANGS = "es fr de pt";
+  const html = await (await call("GET", "/poll/" + tokenOf(p) + query)).text(), els = new Map<string, any>();
+  const $ = (id: string) => html.includes(`id="${id}"`) ? els.get(id) ?? els.set(id, { textContent: "", value: "", select() {}, focus() {} }).get(id) : null;
+  new Function("document", "location", "fetch", "FormData", "window", html.match(/<script>([\s\S]*?)<\/script>/)![1])(
+    { getElementById: $, querySelectorAll: () => [] }, { origin: "https://book.test" },
+    async () => ({ ok: true, json: async () => ({ edit: "mine" }) }), class { get() { return ""; } }, {});
+  return { $, zone: () => $("tz")?.textContent };
+}
+const zoneLine = (lang: string) => inLang(lang, () => words("Times are in {zone}.", {
+  zone: new Intl.DateTimeFormat(lang, { timeZoneName: "longGeneric" }).formatToParts().find((x) => x.type === "timeZoneName")!.value }));
+
+test("the poll page names the time zone in the booking page's words, in every language", async () => {
+  const p = await make();
+  for (const lang of ["en", "es", "fr", "de", "pt"]) assert.equal((await run(p, "?lang=" + lang)).zone(), zoneLine(lang), lang);
 });
