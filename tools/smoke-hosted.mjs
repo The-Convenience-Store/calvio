@@ -94,8 +94,10 @@ await run("HOSTED", async () => {
   const vars = { ACCOUNT_URL: account, PLATFORM_JWKS: jwks, APP_URL: base, LINK_KEY: "smoke-link-key", TOKEN_KEY: "11".repeat(32) };
   const first = await serve(["--env", "staging", "--port", String(port), "--test-scheduled", ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], app, base + "/login");
   check("it starts, and signing in goes to Platform", first.status === 303 && first.headers.get("location")?.startsWith(account + "/authorize?"), first.status);
-  // And Platform takes a moment to find the app. Until then it answers with words, not JSON.
+  // And Platform takes a moment to find the app. Until then it answers with words, not JSON, and logs an error we don't count.
+  const before = logs.length;
   for (const until = Date.now() + 10_000; Date.now() < until && !(await assistant("tools/list", {}, "").then(() => true, () => false));) await sleep(250);
+  logs.splice(before);
 
   for (const [path, body] of [["setup", { code: "x", name: "A", email: "a@example.com", password: "smoke-only-password" }], ["password", { email: "a@example.com", password: "smoke-only-password" }],
     ["signup", { name: "A", email: "a@example.com", password: "smoke-only-password" }], ["magic-link", { email: "a@example.com" }], ["passkey-options", {}], ["google", new URLSearchParams()], ["cloudflare", new URLSearchParams()]]) {
