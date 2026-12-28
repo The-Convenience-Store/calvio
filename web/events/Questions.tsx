@@ -31,10 +31,10 @@ export function QuestionList({ qs, setQs, kinds }: { qs: Draft[]; setQs: (qs: Dr
   const move = (i: number, d: number) => { const n = [...qs]; [n[i], n[i + d]] = [n[i + d], n[i]]; setQs(n); };
   return (
     <>
-      <ol className="grid gap-3">
+      <ol className="grid grid-cols-1 gap-3">
         {qs.map((q, i) => (
-          <li key={q.id} className="grid gap-3 rounded-lg border bg-card p-3">
-            <div className="grid gap-2 sm:grid-cols-[1fr_10rem]">
+          <li key={q.id} className="grid grid-cols-1 gap-3 rounded-lg border bg-card p-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_10rem]">
               <Input aria-label="Question" required maxLength={200} placeholder="What should we cover?" value={q.label}
                 autoFocus={!q.label} onChange={(e) => update(i, { label: e.target.value })} />
               <Select value={q.kind} onValueChange={(k) => update(i, { kind: k as Question["kind"] })}>
@@ -53,7 +53,7 @@ export function QuestionList({ qs, setQs, kinds }: { qs: Draft[]; setQs: (qs: Dr
                 <Field label="Largest" id={"max-" + q.id}><Input id={"max-" + q.id} type="number" step="any" placeholder="Any" value={q.maxText} onChange={(e) => update(i, { maxText: e.target.value })} /></Field>
               </div>
             )}
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               <label className="mr-auto flex items-center gap-2 text-sm"><Checkbox checked={q.required} onCheckedChange={(c) => update(i, { required: c === true })} />Required</label>
               <Button type="button" variant="ghost" size="icon" aria-label="Move question up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
               <Button type="button" variant="ghost" size="icon" aria-label="Move question down" disabled={i === qs.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
@@ -62,7 +62,7 @@ export function QuestionList({ qs, setQs, kinds }: { qs: Draft[]; setQs: (qs: Dr
           </li>
         ))}
       </ol>
-      <Button type="button" variant="outline" className="justify-self-start" disabled={qs.length >= 10}
+      <Button type="button" variant="outline" className="h-auto min-h-9 max-w-full justify-self-start py-1.5 whitespace-normal" disabled={qs.length >= 10}
         onClick={() => setQs([...qs, { id: newId(), kind: "short", label: "", required: false, optionsText: "", minText: "", maxText: "" }])}>
         <Plus />Add a question
       </Button>

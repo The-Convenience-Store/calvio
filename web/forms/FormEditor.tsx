@@ -80,7 +80,7 @@ export function FormEditor({ form, events, me, dirty, onCancel, onDone }: { form
           </Field>
         </div>
 
-        <section aria-labelledby="form-questions" className="grid gap-3">
+        <section aria-labelledby="form-questions" className="grid grid-cols-1 gap-3">
           <div>
             <h3 id="form-questions" className="font-semibold">Questions</h3>
             <p className="text-sm text-muted-foreground">When a visitor goes on to book, what they told you here is filled in for them.</p>
@@ -88,14 +88,14 @@ export function FormEditor({ form, events, me, dirty, onCancel, onDone }: { form
           <QuestionList qs={qs} setQs={setQs} kinds={["short", "long", "phone", "choice", "email", "number"]} />
         </section>
 
-        <section aria-labelledby="form-rules" className="grid gap-3">
+        <section aria-labelledby="form-rules" className="grid grid-cols-1 gap-3">
           <div>
             <h3 id="form-rules" className="font-semibold">Rules</h3>
             <p className="text-sm text-muted-foreground">Checked from the top. The first one that fits decides where they go.</p>
           </div>
-          <ol className="grid gap-3">
+          <ol className="grid grid-cols-1 gap-3">
             {rules.map((r, i) => (
-              <li key={r.key} className="grid gap-3 rounded-lg border bg-card p-3" aria-label={"Rule " + (i + 1)}>
+              <li key={r.key} className="grid grid-cols-1 gap-3 rounded-lg border bg-card p-3" aria-label={"Rule " + (i + 1)}>
                 <div className="flex items-center gap-1">
                   <span className="mr-auto font-medium">Rule {i + 1}</span>
                   <Button type="button" variant="ghost" size="icon" aria-label={"Move rule " + (i + 1) + " up"} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
@@ -246,7 +246,7 @@ function TryIt({ qs, routing, rules, snapshot }: { qs: Draft[]; routing: () => o
           </Field>
         );
       })}
-      <Button type="button" variant="outline" className="justify-self-start" onClick={run}>See where they go</Button>
+      <Button type="button" variant="outline" className="h-auto min-h-9 max-w-full justify-self-start py-1.5 whitespace-normal" onClick={run}>See where they go</Button>
       <div role="status" className="empty:hidden">{got && <p className={"text-sm wrap-anywhere " + (got.bad ? "text-destructive" : "")}><span className="font-medium">{got.text}</span>{got.why && <span className="block text-muted-foreground">{got.why}</span>}</p>}</div>
     </section>
   );
