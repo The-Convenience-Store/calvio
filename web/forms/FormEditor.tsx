@@ -96,7 +96,7 @@ export function FormEditor({ form, events, me, dirty, onCancel, onDone }: { form
           <ol className="grid grid-cols-1 gap-3">
             {rules.map((r, i) => (
               <li key={r.key} className="grid grid-cols-1 gap-3 rounded-lg border bg-card p-3" aria-label={"Rule " + (i + 1)}>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   <span className="mr-auto font-medium">Rule {i + 1}</span>
                   <Button type="button" variant="ghost" size="icon" aria-label={"Move rule " + (i + 1) + " up"} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
                   <Button type="button" variant="ghost" size="icon" aria-label={"Move rule " + (i + 1) + " down"} disabled={i === rules.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
