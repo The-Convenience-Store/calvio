@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { flush, queueReminders } from "../mail/email.ts";
-import { bookingPage, managePage } from "./page.ts";
+import { bookingPage, joinPage, managePage } from "./page.ts";
 import { DAY, HOUR, refused, setup } from "../test/owner.fake.ts";
-import { fromHeader, inLang, isLang, langsOn, LANGS, LISTS, READ, resay, say, voiceFor, type Lang } from "./words.ts";
+import { fromHeader, inLang, isLang, langsOn, LANGS, LISTS, READ, resay, say, scriptWords, voiceFor, type Lang } from "./words.ts";
 import { ERRORS, SENTENCES } from "./words/en.ts";
 
 const ALL = { GUEST_LANGS: "es,fr,de,pt" }, OTHERS = Object.keys(LISTS) as (keyof typeof LISTS)[], gaps = (s: string) => [...new Set(s.match(/\{\w+\}/g))].sort();
@@ -171,4 +171,14 @@ test("no page a guest books on leaves English words, and what they typed stays e
     }
   }
   assert.ok(isLang("de") && !isLang("toString"));
+});
+
+test("a picked language goes before a link's #, on the page and in its scripts", () => {
+  const picked = { lang: "es" as Lang, picked: "es" as Lang, menu: [] };
+  const by = { id: "ava", name: "Ava", handle: "ava" } as any, me = { name: "Bo", email: "bo@example.com" } as any;
+  const page = inLang(picked, () => joinPage("App", { team: "T", by } as any, "x".repeat(43), me, true));
+  assert.match(page, /href="\/dashboard\?lang=es#team"/);
+  const keep = new Function("navigator", inLang(picked, () => scriptWords("")) + "return keep;")({ languages: [] });
+  assert.equal(keep("https://elsewhere.test/p?a=1#/x?y#z"), "https://elsewhere.test/p?a=1&lang=es#/x?y#z");
+  assert.equal(keep("/ava/chat"), "/ava/chat?lang=es");
 });

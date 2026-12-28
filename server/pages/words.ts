@@ -99,6 +99,10 @@ function tzName(tz) {
   } catch (e) {}
   return tz.replace(/_/g, " ");
 }
-const keep = (path) => (picked ? path + (path.includes("?") ? "&" : "?") + "lang=" + picked : path);
+const keep = (path) => {
+  if (!picked) return path;
+  const [at, ...hash] = path.split("#");
+  return [at + (at.includes("?") ? "&" : "?") + "lang=" + picked, ...hash].join("#");
+};
 `;
 }

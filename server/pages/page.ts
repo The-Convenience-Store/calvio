@@ -77,7 +77,7 @@ const legal = () => {
 const inWords = (html: string) => {
   const { lang, picked } = now();
   const out = html.replace('<html lang="en">', `<html lang="${lang}">`).replace(/<script>\n([\s\S]*?)<\/script>/g, (all, js: string) => `<script>\n${scriptWords(js)}${js}</script>`);
-  return picked ? out.replace(/(<a [^>]*?href="\/(?!privacy"|terms")[^"]*)"/g, (all, a: string) => `${a}${a.includes("?") ? "&amp;" : "?"}lang=${picked}"`) : out;
+  return picked ? out.replace(/(<a [^>]*?href="\/(?!privacy"|terms")(?:&#|[^"#])*)([^"]*)"/g, (all, a: string, hash: string) => `${a}${a.includes("?") ? "&amp;" : "?"}lang=${picked}${hash}"`) : out;
 };
 
 /** The owner's page: who they are and every event type people can book. */
