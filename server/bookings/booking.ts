@@ -796,7 +796,7 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
   const since = monthStart(user.timezone), busy = idsOf([user, ...mates]), caps = capSql(et, user.id, b.start_utc, user.timezone);
   const answered = answersSql(from, answers, own);
   const counted = await countGuest(db, email, b.id);
-  const [res, marked] = await db.batch([db.prepare(
+  const done = await db.batch([db.prepare(
     `INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, guest_lang, change_hours, moves_left, guests_hidden)
      SELECT ?, ?, ?, ?, ?, ?, ?, ${answered.sql}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${timeHidden()}
      WHERE NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.status IN ('confirmed', 'pending')
@@ -816,7 +816,10 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
     ...(from ? [db.prepare("UPDATE form_responses SET booking_id = ?1 WHERE id = ?2 AND user_id = ?3 AND booking_id IS NULL AND EXISTS (SELECT 1 FROM bookings WHERE id = ?1)").bind(b.id, from.id, user.id)] : []),
     ...mates.map((m) => db.prepare("INSERT INTO booking_hosts (booking_id, user_id) SELECT id, ? FROM bookings WHERE id = ?").bind(m.id, b.id)),
     ...others.map((e) => db.prepare("INSERT INTO booking_guests (booking_id, email) SELECT id, ? FROM bookings WHERE id = ?").bind(e, b.id)),
-    counted]);
+    counted,
+    // For the calendar entry, read here rather than on a trip of its own.
+    db.prepare(`SELECT ${timeHidden()} AS hidden`).bind(et.id, et.id, b.start_utc)]);
+  const res = done[0], hidden = (done.at(-1)!.results[0] as { hidden: number }).hidden === 1;
   if (res.meta.changes !== 1 && hold) {
     const held = await db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND guest_email = ? AND status = 'pending' AND start_utc > ?")
       .bind(user.id, email, b.created_at).first<{ n: number }>();
@@ -829,8 +832,8 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
   }
   need(res.meta.changes === 1, "That time was just taken");
   // Another booking took the form's answers first. Its line is the batch's second.
-  if (from && marked.meta.changes !== 1) b.answers = own;
-  if (b.status === "confirmed") await addMeeting(db, cal, user, et, b);
+  if (from && done[1].meta.changes !== 1) b.answers = own;
+  if (b.status === "confirmed") await addMeeting(db, cal, user, et, b, hidden);
   return { ...b, manage_token: token };
 }
 
@@ -915,8 +918,9 @@ async function joinMeeting(db: D1Database, cal: Calendar, user: User, et: EventT
 }
 
 /** A confirmed booking's Zoom meeting and calendar event. It stands even if these fail: the guest has their time and the owner sees it. */
-async function addMeeting(db: D1Database, cal: Calendar, user: User, et: EventType, b: Booking) {
-  if (et.seats <= 1) return makeMeeting(db, cal, user, et, b);
+/** hidden: already read with the booking. A shared time reads it again, after waiting its turn. */
+async function addMeeting(db: D1Database, cal: Calendar, user: User, et: EventType, b: Booking, hidden?: boolean) {
+  if (et.seats <= 1) return makeMeeting(db, cal, user, et, b, hidden);
   // Two guests confirmed at once into a new session: one makes the meeting while the other waits, then joins it.
   const key = `${et.id}:${b.start_utc}`;
   let at = 0;
@@ -937,7 +941,7 @@ async function addMeeting(db: D1Database, cal: Calendar, user: User, et: EventTy
   }
 }
 
-export async function makeMeeting(db: D1Database, cal: Calendar, user: User, et: EventType, b: Booking) {
+export async function makeMeeting(db: D1Database, cal: Calendar, user: User, et: EventType, b: Booking, hidden?: boolean) {
   const location = b.location ?? null;
   if (et.mode === "collective") b.mates = (await matesOf(db, b.id)).filter((m) => m.email).map(({ name, email }) => ({ name, email }));
   if (location?.kind === "zoom" && !location.meeting_id && cal.zoom) {
@@ -951,7 +955,7 @@ export async function makeMeeting(db: D1Database, cal: Calendar, user: User, et:
     }
   }
   try {
-    const hide = await guestsHidden(db, b.event_type_id, b.start_utc);
+    const hide = hidden ?? await guestsHidden(db, b.event_type_id, b.start_utc);
     const ev = await cal.createEvent(user, et, { ...b, guests_hidden: hide ? 1 : 0 });
     if (ev) {
       b.calendar_event_id = ev.id;

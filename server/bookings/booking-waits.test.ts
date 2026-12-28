@@ -57,7 +57,7 @@ async function waits(hosted: boolean) {
 }
 
 test("how often a booking waits for the database", async () => {
-  assert.deepEqual({ own: await waits(false), hosted: await waits(true) }, { own: 13, hosted: 15 });
+  assert.deepEqual({ own: await waits(false), hosted: await waits(true) }, { own: 12, hosted: 14 });
 });
 
 test("two at once for one time: one is booked, with one mail each way and one calendar entry", async () => {
