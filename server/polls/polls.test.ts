@@ -326,3 +326,10 @@ test("the poll page names the time zone in the booking page's words, in every la
   const p = await make();
   for (const lang of ["en", "es", "fr", "de", "pt"]) assert.equal((await run(p, "?lang=" + lang)).zone(), zoneLine(lang), lang);
 });
+
+test("a poll with its time picked still says whose time it shows", async () => {
+  const p = await make();
+  await say(p, "Ann", ["yes", "no", "no"]);
+  await tool("confirm_poll", { id: p.id, option_id: p.options[0].id, confirm: true });
+  assert.equal((await run(p, "?lang=de")).zone(), zoneLine("de"));
+});

@@ -323,7 +323,7 @@ ${brandStyle(user)}</head>
 <main class="card">
   ${marks(user, 72)}
   <h1>${say("{event} with {name}", { event: esc(poll.title), name: owner })}</h1>
-  <p class="facts"><span>${icon("clock")}${say("{n} minutes", { n: et.minutes })}</span>${form ? `<span>${icon("calendar")}<span id="tz"></span></span>` : ""}</p>
+  <p class="facts"><span>${icon("clock")}${say("{n} minutes", { n: et.minutes })}</span>${form || booked ? `<span>${icon("calendar")}<span id="tz"></span></span>` : ""}</p>
   ${booked ? `<p class="note">${say("{name} picked {time}.", { name: owner, time: `<strong><time data-at="${booked.start_utc}"></time></strong>` })}${mail ? " " + say("If you're invited, the details are in your email.") : ""}</p>`
     : poll.status !== "open" ? `<p class="note">${say("This poll is closed.")}</p>`
     : !v.open ? `<p class="note">${say("This poll isn't taking answers any more. {name} will pick a time.", { name: owner })}</p>`
