@@ -72,6 +72,10 @@ export async function finishConnect(env: Env, url: URL, userId: string, room?: R
   if (!old) await needBusy(env, userId, null, 1);
   await save(env, "google", userId, old, ["account_email"], { account_email: email, refresh_token_enc: await seal(env, t.refresh_token),
     access_token_enc: await seal(env, t.access_token), access_expires: Date.now() + t.expires_in * 1000 }, room);
+  // A link made before Google was connected has no place yet. A host with another calendar keeps theirs: Meet would move their bookings to Google.
+  if (!all.length) await env.DB.prepare(`UPDATE event_types SET location = ?1 WHERE user_id = ?2 AND location IS NULL AND team_id IS NULL AND managed_id IS NULL AND active = 1
+    AND NOT EXISTS (SELECT 1 FROM outlook_connections WHERE user_id = ?2) AND NOT EXISTS (SELECT 1 FROM caldav_connections WHERE user_id = ?2)`)
+    .bind(JSON.stringify({ kind: "google_meet" }), userId).run();
   return userId;
 }
 
