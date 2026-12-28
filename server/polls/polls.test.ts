@@ -319,8 +319,11 @@ async function run(p: any, query: string) {
     async () => ({ ok: true, json: async () => ({ edit: "mine" }) }), class { get() { return ""; } }, {});
   return { $, zone: () => $("tz")?.textContent };
 }
-const zoneLine = (lang: string) => inLang(lang, () => words("Times are in {zone}.", {
-  zone: new Intl.DateTimeFormat(lang, { timeZoneName: "longGeneric" }).formatToParts().find((x) => x.type === "timeZoneName")!.value }));
+/** What the page should say on this machine. One set to UTC, as GitHub's are, has no name to show in most languages. */
+const zoneLine = (lang: string) => inLang(lang, () => {
+  const name = new Intl.DateTimeFormat(lang, { timeZoneName: "longGeneric" }).formatToParts().find((x) => x.type === "timeZoneName")!.value;
+  return words("Times are in {zone}.", { zone: /^GMT/.test(name) ? new Intl.DateTimeFormat().resolvedOptions().timeZone : name });
+});
 
 test("the poll page names the time zone in the booking page's words, in every language", async () => {
   const p = await make();
