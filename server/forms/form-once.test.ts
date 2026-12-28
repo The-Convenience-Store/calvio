@@ -18,7 +18,9 @@ async function form() {
   // The bookings carrying the answers, and the one the answer row points to.
   const carrying = () => (s.raw.prepare("SELECT id FROM bookings WHERE answers LIKE '%Team size%' ORDER BY start_utc").all() as any[]).map((b) => b.id);
   const linked = () => (s.raw.prepare("SELECT booking_id AS b FROM form_responses").get() as any).b;
-  return { send, at, carrying, linked, count: () => (s.raw.prepare("SELECT COUNT(*) AS n FROM bookings").get() as any).n };
+  // The booking the answers point to, with the rest of its run if it has one.
+  const winner = () => (s.raw.prepare("SELECT b.id FROM bookings b JOIN bookings l ON l.id = ? WHERE b.id = l.id OR b.series_id = l.series_id ORDER BY b.start_utc").all(linked()) as any[]).map((b) => b.id);
+  return { send, at, carrying, linked, winner, count: () => (s.raw.prepare("SELECT COUNT(*) AS n FROM bookings").get() as any).n };
 }
 
 test("two bookings sent at once: the form's answers go into one, and both are made", async () => {
@@ -35,9 +37,8 @@ test("a booking and a run sent at once: the answers go into one of them", async 
   const both = await Promise.all([f.send("gia", 2), f.send("hal", 4, run)]);
   assert.deepEqual(both.map((x) => x.status), [201, 201], await both[1].clone().text());
   assert.equal(f.count(), 3);
-  // Every meeting of a run carries them, so either the one booking alone or the run's two.
-  assert.ok(f.carrying().includes(f.linked()), "linked booking carries them");
-  assert.ok([1, 2].includes(f.carrying().length) && (f.carrying().length === 1) === (f.carrying()[0] === f.linked()), JSON.stringify(f.carrying()));
+  // Either of the two may get there first. A run carries them on every meeting, and nothing outside the winner has them.
+  assert.deepEqual(f.carrying(), f.winner());
 });
 
 test("a booking that fails leaves the answers for the next one", async () => {
