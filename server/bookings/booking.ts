@@ -1172,10 +1172,9 @@ export async function cancelBooking(db: D1Database, cal: Calendar, user: User, i
   }
   const why = String(reason ?? "").trim();
   need(why.length <= 500, "Keep the reason to 500 characters or fewer");
-  const res = await db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_by = ?, cancel_reason = ?, ics_seq = ics_seq + 1 WHERE id = ? AND user_id = ? AND status IN ('confirmed', 'pending') AND end_utc > ?")
-    .bind(by, why || null, id, user.id, Date.now()).run();
-  need(res.meta.changes === 1, "No open booking with that id");
-  const b = (await db.prepare("SELECT calendar_event_id, location FROM bookings WHERE id = ?").bind(id).first<{ calendar_event_id: string | null; location: string | null }>())!;
+  const b = await db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_by = ?, cancel_reason = ?, ics_seq = ics_seq + 1 WHERE id = ? AND user_id = ? AND status IN ('confirmed', 'pending') AND end_utc > ? RETURNING calendar_event_id, location")
+    .bind(by, why || null, id, user.id, Date.now()).first<{ calendar_event_id: string | null; location: string | null }>();
+  need(b, "No open booking with that id");
   return clearMeeting(db, cal, user, id, b);
 }
 
@@ -1183,10 +1182,11 @@ export async function cancelBooking(db: D1Database, cal: Calendar, user: User, i
 export async function clearMeeting(db: D1Database, cal: Calendar, user: User, id: string, b: { calendar_event_id: string | null; location: string | null }, quiet = false) {
   // In a group session, the shared event and meeting stay while anyone else is still coming.
   const zoomId = (JSON.parse(b.location ?? "null") as BookedLocation | null)?.meeting_id;
-  const others = await db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE status = 'confirmed' AND user_id = ?
+  // With neither there is nothing shared to leave standing, so nothing to ask.
+  const others = (b.calendar_event_id || zoomId) && await db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE status = 'confirmed' AND user_id = ?
     AND ((calendar_event_id IS NOT NULL AND calendar_event_id = ?) OR (? IS NOT NULL AND json_extract(location, '$.meeting_id') = ?))`)
     .bind(user.id, b.calendar_event_id, zoomId ?? null, zoomId ?? null).first<{ n: number }>();
-  if (others?.n) {
+  if (others && others.n) {
     if (b.calendar_event_id) await shareGuests(db, cal, user, b.calendar_event_id);
     return { id, status: "cancelled" };
   }
@@ -1248,13 +1248,18 @@ export async function markComing(db: D1Database, id: string, userId: string, sta
 /** Moves a booking to a new open time of the same event type, under the same rules, in one statement. A guest who picks the time is coming to it; an owner's move asks again.
  * to: another host of a team's event type takes it over, with a meeting and calendar event of their own. */
 export async function rescheduleBooking(db: D1Database, cal: Calendar, user: User, id: string, startIn: string | number, by: "owner" | "guest" = "owner", to?: { user: User; room?: Room }, timezone?: unknown) {
-  const cur = await db.prepare("SELECT * FROM bookings WHERE id = ? AND user_id = ? AND status = 'confirmed' AND end_utc > ?").bind(id, user.id, Date.now()).first<Booking>();
+  // Asked together: the event type is found by the booking's id.
+  const [bookings, types] = await db.batch([
+    db.prepare("SELECT * FROM bookings WHERE id = ? AND user_id = ? AND status = 'confirmed' AND end_utc > ?").bind(id, user.id, Date.now()),
+    db.prepare("SELECT * FROM event_types WHERE id = (SELECT event_type_id FROM bookings WHERE id = ?)").bind(id),
+  ]);
+  const cur = bookings.results[0] as Booking | undefined;
   need(cur, "No open booking with that id");
   if (by === "guest") {
     need(!changesClosed(cur), closedWords(cur, user), 409);
     need(!movesUsed(cur), movesWords(user), 409);
   }
-  const et = await db.prepare("SELECT * FROM event_types WHERE id = ?").bind(cur.event_type_id).first<EventType>();
+  const et = types.results[0] as EventType | undefined;
   need(et && (et as unknown as { active: number }).active, "This event type was deleted, so its bookings can't be moved. Cancel and book again.");
   // As at booking: an unknown one is left out, and the booking keeps what it had.
   let guestTz: string | null = null;
@@ -1263,9 +1268,16 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
   need(typeFor(e, cur).seats <= 1, "Group bookings can't be moved. Cancel this one and book another time.");
   const start = typeof startIn === "number" ? startIn : Date.parse(startIn);
   need(start !== cur.start_utc, "That's the time it's already booked for");
-  await guestRoom(db, cur.guest_email);
-  const mates = e.mode === "collective" ? await matesOf(db, id) : [], host = to?.user ?? user, busy = idsOf([host, ...mates]);
-  await checkTime(db, cal, host, e, start, id, mates);
+  let mates: User[] = [];
+  const host = to?.user ?? user;
+  // Asked together, and the guest's day still refuses first.
+  const [guest, time] = await Promise.allSettled([guestRoom(db, cur.guest_email), (async () => {
+    if (e.mode === "collective") mates = await matesOf(db, id);
+    await checkTime(db, cal, host, e, start, id, mates);
+  })()]);
+  if (guest.status === "rejected") throw guest.reason;
+  if (time.status === "rejected") throw time.reason;
+  const busy = idsOf([host, ...mates]);
   const caps = capSql(e, host.id, start, host.timezone, id);
   const end = start + e.minutes * 60_000;
   // What's already made is the old host's, so a new one starts without it.
@@ -1284,33 +1296,39 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
     need(!movesUsed(left ?? {}), movesWords(user), 409);
   }
   need(row, "That time was just taken");
-  await guestRoom(db, cur.guest_email, 1);
+  const counted = () => guestRoom(db, cur.guest_email, 1);
   const moved = { id, status: "confirmed", start: new Date(start).toISOString(), end: new Date(end).toISOString() };
   if (to) {
+    await counted();
     if (cur.calendar_event_id) try { await cal.deleteEvent(user, cur.calendar_event_id, false, cur.calendar_connection); } catch (err) { console.error("calendar event not deleted", id, err); }
     if (zoomId && cal.zoom) try { await cal.zoom.remove(user, zoomId); } catch (err) { console.error("zoom meeting not deleted", id, err); }
     await addMeeting(db, cal, host, e, parsed(row));
     return moved;
   }
-  if (cur.calendar_event_id) {
-    try { await cal.moveEvent(user, cur.calendar_event_id, start, end, movesUsed(row) ? row : undefined); } catch (err) { console.error("calendar event not moved", id, err); await calendarLater(db, id); }
-  }
-  if (zoomId && cal.zoom) {
-    try { await cal.zoom.move(user, zoomId, start, e.minutes); } catch (err) { console.error("zoom meeting not moved", id, err); }
-  }
+  // The guest is counted beside the calendar's move: neither needs the other.
+  await Promise.all([counted(), (async () => {
+    if (cur.calendar_event_id) {
+      try { await cal.moveEvent(user, cur.calendar_event_id, start, end, movesUsed(row) ? row : undefined); } catch (err) { console.error("calendar event not moved", id, err); await calendarLater(db, id); }
+    }
+    if (zoomId && cal.zoom) {
+      try { await cal.zoom.move(user, zoomId, start, e.minutes); } catch (err) { console.error("zoom meeting not moved", id, err); }
+    }
+  })()]);
   return moved;
 }
 
 /** The booking, its event type and owner for a guest's manage token, or null. The owner's name covers everyone who joins. */
 export async function findByToken(db: D1Database, token: string) {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
-  const b = await db.prepare("SELECT * FROM bookings WHERE manage_hash = ?").bind(await hashToken(token)).first<Booking>();
-  if (!b) return null;
-  const [et, user] = await Promise.all([
-    db.prepare(TYPE_BY_ID).bind(b.event_type_id).first<EventType>(),
-    db.prepare("SELECT * FROM users WHERE id = ?").bind(b.user_id).first<User>(),
+  const hash = await hashToken(token), of = (sql: string) => db.prepare(sql).bind(hash), its = (column: string) => `(SELECT ${column} FROM bookings WHERE manage_hash = ?)`;
+  // Asked together: the event type and owner are found by the same link as the booking.
+  const [bookings, types, users] = await db.batch([
+    of("SELECT * FROM bookings WHERE manage_hash = ?"),
+    of(TYPE_BY_ID.replace("e.id = ?", "e.id = " + its("event_type_id"))),
+    of("SELECT * FROM users WHERE id = " + its("user_id")),
   ]);
-  if (!et || !user) return null;
+  const b = bookings.results[0] as Booking | undefined, et = types.results[0] as EventType | undefined, user = users.results[0] as User | undefined;
+  if (!b || !et || !user) return null;
   const mates = et.mode === "collective" ? await matesOf(db, b.id) : [];
   return { b: parsed(b), et: typeFor(parsed(et), b), user: { ...user, name: nameList([user, ...mates].map((u) => u.name)) }, mates, names: [user, ...mates].map((u) => u.name) };
 }

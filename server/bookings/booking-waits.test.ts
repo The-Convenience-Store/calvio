@@ -69,7 +69,7 @@ async function waits(hosted: boolean, then?: "reschedule" | "cancel") {
 }
 
 test("how often a booking waits for the database", async () => {
-  assert.deepEqual({ own: await waits(false), hosted: await waits(true) }, { own: 12, hosted: 13 });
+  assert.deepEqual({ own: await waits(false), hosted: await waits(true) }, { own: 11, hosted: 13 });
 });
 
 test("two at once for one time: one is booked, with one mail each way and one calendar entry", async () => {
@@ -106,8 +106,8 @@ test("a booking with a stale plan asks Platform once, though two checks want it 
 });
 
 test("how often a guest's move and cancel wait for the database", async () => {
-  assert.deepEqual({ own: await waits(false, "reschedule"), hosted: await waits(true, "reschedule") }, { own: 15, hosted: 16 });
-  assert.deepEqual({ own: await waits(false, "cancel"), hosted: await waits(true, "cancel") }, { own: 12, hosted: 13 });
+  assert.deepEqual({ own: await waits(false, "reschedule"), hosted: await waits(true, "reschedule") }, { own: 10, hosted: 10 });
+  assert.deepEqual({ own: await waits(false, "cancel"), hosted: await waits(true, "cancel") }, { own: 8, hosted: 10 });
 });
 
 test("what refuses a move is still said in the same order", async () => {

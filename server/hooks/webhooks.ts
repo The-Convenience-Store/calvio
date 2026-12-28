@@ -73,11 +73,12 @@ export async function removeWebhook(db: D1Database, user: User, id: string) {
 
 /** What a delivery says about a booking. Never the guest's private manage link. */
 export async function payloadFor(env: Env, bookingId: string) {
-  const b = await env.DB.prepare(`SELECT b.*, ${slugOf("e")} AS et_slug, e.title AS et_title, e.team_id, u.name AS host_name, u.email AS host_email, (SELECT t.name FROM team_pages t WHERE t.team_id = e.team_id) AS team_name, (SELECT s.count FROM booking_series s WHERE s.id = b.series_id) AS series_of
+  const [found, forms] = await env.DB.batch([env.DB.prepare(`SELECT b.*, ${slugOf("e")} AS et_slug, e.title AS et_title, e.team_id, u.name AS host_name, u.email AS host_email, (SELECT t.name FROM team_pages t WHERE t.team_id = e.team_id) AS team_name, (SELECT s.count FROM booking_series s WHERE s.id = b.series_id) AS series_of
     FROM bookings b JOIN event_types e ON e.id = b.event_type_id JOIN users u ON u.id = b.user_id WHERE b.id = ?`)
-    .bind(bookingId).first<any>();
+    .bind(bookingId),
+    env.DB.prepare("SELECT id FROM form_responses WHERE booking_id = ?").bind(bookingId)]);
+  const b = found.results[0] as any, form = forms.results[0] as { id: string } | undefined;
   if (!b || b.erased_at) return null;
-  const form = await env.DB.prepare("SELECT id FROM form_responses WHERE booking_id = ?").bind(bookingId).first<{ id: string }>();
   return {
     user_id: b.user_id as string,
     booking: {

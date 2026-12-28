@@ -174,10 +174,12 @@ export async function moveSlots(env: Env, host: User, b: { id: string }, et: Eve
 
 /** Moves a booking. Its host keeps it when they're free. Otherwise the next host who is takes it over, and from says who had it, for the emails. */
 export async function moveBooking(env: Env, host: User, id: string, start: string | number, by: "owner" | "guest" = "owner", timezone?: unknown) {
-  const cal = ownerCalendar(env), had = await env.DB.prepare("SELECT calendar_event_id AS event FROM bookings WHERE id = ?").bind(id).first<{ event: string | null }>();
+  const cal = ownerCalendar(env);
   try { return { moved: await B.rescheduleBooking(env.DB, cal, host, id, start, by, undefined, timezone) }; } catch (e) {
     // A host whose calendar just didn't answer may well be free, so nobody takes their meeting for that.
     if (!(e instanceof UserError) || e.status >= 429) throw e;
+    // Read before anyone else takes it over, which gives it another calendar event. A move that failed changed nothing.
+    const had = await env.DB.prepare("SELECT calendar_event_id AS event FROM bookings WHERE id = ?").bind(id).first<{ event: string | null }>();
     for (const h of (await takers(env, host, id, by)).slice(1)) {
       try {
         const moved = await B.rescheduleBooking(env.DB, cal, host, id, start, by, { user: h, room: await needRoom(env, h, "bookings_per_month", { guest: true }) }, timezone);
