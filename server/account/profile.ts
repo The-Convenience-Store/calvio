@@ -45,10 +45,10 @@ export async function handleHeld(db: D1Database, handle: string) {
   return Boolean(await db.prepare("SELECT 1 FROM held_handles WHERE handle = ? AND until > ?").bind(handle, Date.now()).first());
 }
 
-/** Finds a user by their handle or by one they used before, so old links keep working. */
 /** Whose link this is, under their handle or an old one. ?1: the handle. */
 export const BY_HANDLE = "handle = ?1 OR id = (SELECT user_id FROM old_handles WHERE handle = ?1)";
 
+/** Finds a user by their handle or by one they used before, so old links keep working. */
 export async function userByHandle(db: D1Database, handle: string) {
   return db.prepare("SELECT * FROM users WHERE " + BY_HANDLE).bind(handle).first<User>();
 }
