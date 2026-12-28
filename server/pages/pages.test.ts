@@ -148,7 +148,7 @@ test("guest pages size text only from the type scale, with 16px body text", () =
   const pages = [profilePage(user, [{ ...et, where: "" }], ""), bookingPage(user, et), managePage(user, et, b, "t".repeat(32), null), notFoundPage()];
   for (const html of pages) {
     assert.match(html, /body \{[^}]*font: var\(--text-base\)\/1\.5 /);
-    assert.match(html, /--text-base: 16px;/);
+    assert.match(html, /--text-base: 1rem;/); // 16px unless the guest set bigger text
     const sizes = [...html.matchAll(/font-size:\s*([^;}"]+)/g)].map((m) => m[1].trim());
     assert.ok(sizes.length > 0);
     for (const s of sizes) assert.match(s, /^var\(--text-(xs|sm|base|lg|xl|2xl|3xl|4xl|6xl)\)$/, s);

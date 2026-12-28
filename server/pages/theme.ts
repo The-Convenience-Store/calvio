@@ -8,7 +8,7 @@ export const THEME = `
   ${TOKENS}
   :root { color-scheme: light dark; /* Controls, then cards. */ --r-sm: calc(var(--radius) - 2px); --r-md: calc(var(--radius) + 2px); --font-display: var(--font-serif);
     /* The dashboard's type scale (Tailwind's steps); guest pages use only these sizes. */
-    --text-xs: 12px; --text-sm: 14px; --text-base: 16px; --text-lg: 18px; --text-xl: 20px; --text-2xl: 24px; --text-3xl: 30px; --text-4xl: 36px; --text-6xl: 60px; }
+    --text-xs: 0.75rem; --text-sm: 0.875rem; --text-base: 1rem; --text-lg: 1.125rem; --text-xl: 1.25rem; --text-2xl: 1.5rem; --text-3xl: 1.875rem; --text-4xl: 2.25rem; --text-6xl: 3.75rem; }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--background); color: var(--foreground); font: var(--text-base)/1.5 var(--font); overflow-wrap: anywhere; /* a long name without spaces must not push the page wide */ }
