@@ -229,9 +229,9 @@ function Answers({ id, me, hour12, when, onBooked, onClosed }: { id: string; me:
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-b align-top">
-              <th scope="col" className="sticky left-0 z-10 min-w-32 bg-background sm:min-w-56 p-3 text-left font-medium">{people.length === 1 ? "1 person" : people.length + " people"}</th>
+              <th scope="col" className="sticky left-0 z-10 min-w-32 @max-[20rem]:min-w-20 bg-background sm:min-w-56 p-3 text-left font-medium">{people.length === 1 ? "1 person" : people.length + " people"}</th>
               {poll.options.map((o) => (
-                <th key={o.id} id={o.id === pick ? "chosen_time" : undefined} scope="col" className={cn("min-w-24 scroll-ml-32 p-0.5 sm:min-w-28 sm:scroll-ml-56 sm:p-1 font-normal", o.id === pick && "bg-accent/50")}>
+                <th key={o.id} id={o.id === pick ? "chosen_time" : undefined} scope="col" className={cn("min-w-24 @max-[20rem]:min-w-19 scroll-ml-32 p-0.5 sm:min-w-28 sm:scroll-ml-56 sm:p-1 font-normal", o.id === pick && "bg-accent/50")}>
                   <button type="button" disabled={!isOpen || o.free === false} aria-pressed={isOpen ? o.id === pick : undefined} onClick={() => choose(poll, o.id)}
                     className="grid w-full justify-items-center gap-1 rounded-sm px-0.5 py-2 text-center tabular-nums sm:px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:cursor-pointer enabled:hover:bg-accent">
                     <span className={cn("grid", o.free === false && "text-muted-foreground line-through")}><span>{day.format(Date.parse(o.start))}</span><span className="font-semibold">{time.format(Date.parse(o.start))}</span></span>
@@ -272,7 +272,7 @@ function Answers({ id, me, hour12, when, onBooked, onClosed }: { id: string; me:
 
       {isOpen && (
         <DialogFooter className="flex-wrap sm:justify-between">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 *:max-w-full @max-[15.625rem]:*:h-auto @max-[15.625rem]:*:min-h-8 @max-[15.625rem]:*:whitespace-normal">
             <Button variant="outline" size="sm" onClick={() => copy(poll.url, "Poll link copied")}><Copy />Copy link</Button>
             <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Change times</Button>
             <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setAsking("close")}>Close poll</Button>
