@@ -1305,8 +1305,8 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
     await addMeeting(db, cal, host, e, parsed(row));
     return moved;
   }
-  // The guest is counted beside the calendar's move: neither needs the other.
-  await Promise.all([counted(), (async () => {
+  // The guest is counted beside the calendar's move: neither needs the other. Both finish before either one's error is said.
+  const [count, calendar] = await Promise.allSettled([counted(), (async () => {
     if (cur.calendar_event_id) {
       try { await cal.moveEvent(user, cur.calendar_event_id, start, end, movesUsed(row) ? row : undefined); } catch (err) { console.error("calendar event not moved", id, err); await calendarLater(db, id); }
     }
@@ -1314,6 +1314,8 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
       try { await cal.zoom.move(user, zoomId, start, e.minutes); } catch (err) { console.error("zoom meeting not moved", id, err); }
     }
   })()]);
+  if (count.status === "rejected") throw count.reason;
+  if (calendar.status === "rejected") throw calendar.reason;
   return moved;
 }
 

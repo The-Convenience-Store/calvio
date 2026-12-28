@@ -110,6 +110,27 @@ test("how often a guest's move and cancel wait for the database", async () => {
   assert.deepEqual({ own: await waits(false, "cancel"), hosted: await waits(true, "cancel") }, { own: 8, hosted: 10 });
 });
 
+test("a count that fails after a move doesn't end the request while the calendar is still moving", async () => {
+  const s = await owner(true);
+  const token = (await book(s) as { manage_url?: string }).manage_url!.split("/").pop()!;
+  await new Promise((r) => setTimeout(r, 200));
+  // A calendar that takes a moment, and a guest's count that fails at once.
+  const answered: string[] = [], fake = globalThis.fetch;
+  globalThis.fetch = (async (u: any, init: any) => {
+    await new Promise((r) => setTimeout(r, 50));
+    const res = await fake(u, init);
+    if (String(u).includes("/events/")) answered.push(init?.method ?? "GET");
+    return res;
+  }) as typeof fetch;
+  const db = s.env.DB;
+  const failing = (x: any): any => ({ ...x, bind: (...a: unknown[]) => String(a[0]).startsWith("guest:") && a.length > 2 ? { first: async () => { throw new Error("count failed"); } } : x.bind(...a) });
+  s.env.DB = { prepare: (sql: string) => (sql.startsWith("INSERT INTO rate_limits") ? failing(db.prepare(sql)) : db.prepare(sql)), batch: (l: any[]) => db.batch(l) };
+  const quiet = console.error;
+  console.error = () => {};
+  try { assert.equal((await change(s, token, "reschedule", { start: later() })).status, 500); } finally { console.error = quiet; }
+  assert.ok(answered.includes("PATCH"), "the calendar has answered by the time the request ends: " + answered);
+});
+
 test("what refuses a move is still said in the same order", async () => {
   const s = await owner(false);
   const token = (await book(s) as { manage_url?: string }).manage_url!.split("/").pop()!;
