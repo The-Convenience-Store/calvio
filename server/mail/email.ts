@@ -526,6 +526,13 @@ const logged = (id: string) => id.replace(/:with:.*/, ":with");
 /** The last mails of a closed account or a deleted guest leave no copy behind. */
 const cleanUp = (env: Env, id: string) => env.DB.prepare("DELETE FROM emails WHERE id = ? AND status IN ('sent', 'failed') AND NOT EXISTS (SELECT 1 FROM bookings WHERE id = emails.booking_id AND erased_at IS NULL)").bind(id);
 
+/** After this long, nothing newer goes ahead of a waiting mail. */
+const OLDEST = 3 * DAY_MS;
+/** What goes first when more is due than gets out, as after a day at the cap: the mail about the soonest meeting that hasn't
+ * started. A mail with no meeting keeps its place by age, ahead of those. The rest count as 3 days after they were made. */
+const turn = (now: number) => `COALESCE((SELECT MIN(CASE WHEN b.start_utc > ${now} THEN b.start_utc ELSE emails.created_at + ${OLDEST} END, emails.created_at + ${OLDEST})
+  FROM bookings b WHERE b.id = emails.booking_id), created_at)`;
+
 /** Sends what's due. Rows are claimed first, so two runs at once never send the same email. */
 /** stands: offerStands from waitlist.ts, which the scheduled run passes in. Offers are left waiting without it, since they're checked right before they go. */
 export async function flush(env: Env, send: Sender = mailer(env), limit = 20, stands?: (env: Env, id: string, start: number) => Promise<boolean>) {
@@ -533,8 +540,10 @@ export async function flush(env: Env, send: Sender = mailer(env), limit = 20, st
   if (!emailOn(env) || !key) return 0;
   const now = Date.now();
   const rows = (await env.DB.prepare(`UPDATE emails SET status = 'sending', next_at = ? WHERE id IN
-      (SELECT id FROM emails WHERE status IN ('pending', 'sending') AND next_at <= ?${stands ? "" : " AND id NOT LIKE 'wait:%'"} ORDER BY next_at LIMIT ?) RETURNING id, booking_id, mail, attempts`)
-    .bind(now + 10 * 60_000, now, limit).all<{ id: string; booking_id: string; mail: string; attempts: number }>()).results;
+      (SELECT id FROM emails WHERE status IN ('pending', 'sending') AND next_at <= ?${stands ? "" : " AND id NOT LIKE 'wait:%'"} ORDER BY ${turn(now)}, next_at LIMIT ?) RETURNING id, booking_id, mail, attempts, ${turn(now)} AS turn`)
+    .bind(now + 10 * 60_000, now, limit).all<{ id: string; booking_id: string; mail: string; attempts: number; turn: number }>()).results
+    // The database gives claimed rows back in any order, and the cap can stop a run halfway.
+    .sort((a, b) => a.turn - b.turn);
   let sent = 0;
   for (const r of rows) {
     try {
