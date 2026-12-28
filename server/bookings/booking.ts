@@ -725,6 +725,12 @@ const carried = (from: FromForm, answers: Answer[], ...said: string[]) => {
   return from.answers.filter((a) => !asked.has(low(a.question)) && !said.some((s) => low(s) === low(a.answer)));
 };
 
+/** The answers column of an insert. Two bookings sent at once both find the form's answers unused, so the insert asks again:
+ * each runs in its own transaction with the line that marks them used, and only the first takes them. */
+export const answersSql = (from: FromForm | null | undefined, answers: Answer[], own: Answer[]) => from
+  ? { sql: "CASE WHEN EXISTS (SELECT 1 FROM form_responses WHERE id = ? AND booking_id IS NULL) THEN ? ELSE ? END", binds: [from.id, JSON.stringify(answers), JSON.stringify(own)] }
+  : { sql: "?", binds: [JSON.stringify(answers)] };
+
 // A name goes into mail and calendar invites to other people, where an address becomes a link.
 // "St.John" and "Ma.de Lourdes" are names, so an ending only counts when it's a common one.
 const WEB_ADDRESS = /:\/\/|\bwww\.|[\p{L}\p{N}-]\.\p{L}{2,}\/|[\p{L}\p{N}-]{2,}\.(?:com|net|org|info|biz|io|co|ai|app|dev|me|ly|gg|to|ru|cn|in|uk|fr|es|pt|br|us|xyz|top|link|click|shop|online|site)(?![\p{L}\p{N}])/iu;
@@ -741,6 +747,7 @@ export async function checkGuest(db: D1Database, user: User, et: EventType, a: G
   need(EMAIL.test(email), "Email looks wrong");
   if (guest) await refuseBlocked(db, [user, ...mates].map((h) => h.id).concat(et.user_id), email, user.name);
   const answers = checkAnswers(et.questions, a.answers);
+  const own = [...answers];
   if (from) answers.push(...carried(from, answers, name, email));
   // The guest's own timezone, for their emails. A bad one from a browser falls back to the owner's rather than failing the booking.
   let guestTz = user.timezone;
@@ -754,7 +761,7 @@ export async function checkGuest(db: D1Database, user: User, et: EventType, a: G
   const today = await db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND created_at > ? AND (made_by IS 'guest') = ?").bind(user.id, Date.now() - DAY, guest ? 1 : 0).first<{ n: number }>();
   need((today?.n ?? 0) + meetings <= (guest ? GUEST_MADE_PER_DAY : OWNER_BOOKINGS_PER_DAY), `${user.name} can't take more bookings today. Try again tomorrow.`, 429);
   await guestRoom(db, email);
-  return { name, email, answers, guestTz, location };
+  return { name, email, answers, own, guestTz, location };
 }
 
 /** guest: they book for themselves, rather than the owner for them. */
@@ -762,7 +769,7 @@ export async function checkGuest(db: D1Database, user: User, et: EventType, a: G
 /** room: the plan's monthly booking limit, checked in the insert so parallel requests can't pass it. */
 export async function book(db: D1Database, cal: Calendar, user: User, et: EventType, a: GuestInput, linkKey = "", guest = false, room?: Room, from?: FromForm | null, mates: User[] = []) {
   const start = typeof a.start === "number" ? a.start : Date.parse(a.start);
-  const { name, email, answers, guestTz, location } = await checkGuest(db, user, et, a, guest, from, 1, mates);
+  const { name, email, answers, own, guestTz, location } = await checkGuest(db, user, et, a, guest, from, 1, mates);
   await checkTime(db, cal, user, et, start, "", mates);
   // After the time is known to be open, so a try that fails doesn't count against a colleague.
   const others = guest ? await colleagues(db, [user, ...mates], et, location, email, a.guests) : [];
@@ -778,9 +785,10 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
   // pending booking, how many such holds this guest already has, and the plan's monthly limit.
   const hold = guest && b.status !== "confirmed" ? 1 : 0;
   const since = monthStart(user.timezone), busy = idsOf([user, ...mates]), caps = capSql(et, user.id, b.start_utc, user.timezone);
-  const [res] = await db.batch([db.prepare(
+  const answered = answersSql(from, answers, own);
+  const [res, marked] = await db.batch([db.prepare(
     `INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, guest_lang, change_hours, moves_left, guests_hidden)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${timeHidden()}
+     SELECT ?, ?, ?, ?, ?, ?, ?, ${answered.sql}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${timeHidden()}
      WHERE NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.status IN ('confirmed', 'pending')
          AND x.start_utc - e.buffer_before * 60000 < ? AND x.end_utc + e.buffer_after * 60000 > ? AND NOT (x.event_type_id = ? AND x.start_utc = ?))
        AND (SELECT COUNT(*) FROM bookings WHERE event_type_id = ? AND user_id = ? AND start_utc = ? AND status IN ('confirmed', 'pending')) < ?
@@ -788,7 +796,7 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
        AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
        AND (? = 0 OR (SELECT COUNT(*) FROM bookings WHERE user_id = ? AND guest_email = ? AND status = 'pending' AND start_utc > ?) < ?)
        AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?)`,
-  ).bind(b.id, b.event_type_id, b.user_id, b.start_utc, b.end_utc, b.guest_name, b.guest_email, JSON.stringify(answers), JSON.stringify(location), b.meet_url, await hashToken(token), guestTz, b.created_at, b.status, b.created_at, guest ? "guest" : "owner", b.guest_lang ?? null, et.change_hours ?? null, et.max_moves ?? null, et.id, et.id, b.start_utc,
+  ).bind(b.id, b.event_type_id, b.user_id, b.start_utc, b.end_utc, b.guest_name, b.guest_email, ...answered.binds, JSON.stringify(location), b.meet_url, await hashToken(token), guestTz, b.created_at, b.status, b.created_at, guest ? "guest" : "owner", b.guest_lang ?? null, et.change_hours ?? null, et.max_moves ?? null, et.id, et.id, b.start_utc,
     // Only a group session shares its time. For a team, someone else may hold a meeting at the same start that one of these people joins.
     ...takes(busy, b.start_utc, b.end_utc), b.end_utc + et.buffer_after * 60_000, b.start_utc - et.buffer_before * 60_000, et.team_id ? "" : et.id, b.start_utc,
     et.id, user.id, b.start_utc, et.seats,
@@ -809,6 +817,8 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
     if ((n?.n ?? 0) >= room.max) throw room.full;
   }
   need(res.meta.changes === 1, "That time was just taken");
+  // Another booking took the form's answers first.
+  if (from && marked.meta.changes !== 1) b.answers = own;
   await guestRoom(db, email, 1);
   if (b.status === "confirmed") await addMeeting(db, cal, user, et, b);
   return { ...b, manage_token: token };

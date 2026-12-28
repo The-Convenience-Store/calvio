@@ -84,7 +84,7 @@ export async function bookRun(env: Env, user: User, et: EventType, a: RunInput, 
   need(length !== "not a run", "Those dates don't make a run. Load the page again and choose the time once more.");
   need(length !== "too close", "Two of those meetings are too close together. Pick another time for one of them.");
 
-  const { name, email, answers, guestTz, location } = await B.checkGuest(db, user, et, a, guest, o.from, n);
+  const { name, email, answers, own, guestTz, location } = await B.checkGuest(db, user, et, a, guest, o.from, n);
   const { open } = await look(env, user, et, { start, every, count: length });
   // One place says what went, whether it was seen here or by the insert.
   const lang = keepLang(user, a.guest_lang);
@@ -108,15 +108,16 @@ export async function bookRun(env: Env, user: User, et: EventType, a: RunInput, 
   const clash = `x.start_utc - e.buffer_before * 60000 < q.e + ? AND x.end_utc + e.buffer_after * 60000 > q.s - ?`;
   const R = `WITH r AS (SELECT ${["id", "hash", "s", "e", "no"].map(col).join(", ")}, ${["d0", "d1", "w0", "w1", "m0", "m1"].map(col).join(", ")} FROM json_each(?))`, json = JSON.stringify(rows);
   const after = et.buffer_after * 60_000, ahead = et.buffer_before * 60_000;
+  const answered = B.answersSql(o.from, answers, own);
   // The same checks as one booking, for every date at once: overlap with buffers, the daily cap, a live event type and the plan's month.
   const [res] = await db.batch([
     db.prepare(`${R} INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, origin, series_id, guest_lang, series_no, change_hours, moves_left, guests_hidden)
-      SELECT r.id, ?, ?, r.s, r.e, ?, ?, ?, ?, ?, r.hash, ?, ?, 'confirmed', ?, ?, ?, ?, ?, r.no, ?, ?, ${B.timeHidden("r.s")} FROM r
+      SELECT r.id, ?, ?, r.s, r.e, ?, ?, ${answered.sql}, ?, ?, r.hash, ?, ?, 'confirmed', ?, ?, ?, ?, ?, r.no, ?, ?, ${B.timeHidden("r.s")} FROM r
       WHERE NOT EXISTS (SELECT 1 FROM r q JOIN bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.status IN ${HELD} AND ${clash})
         AND ${["d", "w", "m"].map((p) => `(? = 0 OR NOT EXISTS (SELECT 1 FROM r q WHERE (SELECT COUNT(DISTINCT start_utc) FROM bookings WHERE event_type_id = ? AND user_id = ? AND status IN ${HELD} AND start_utc >= q.${p}0 AND start_utc < q.${p}1 AND start_utc NOT IN (SELECT s FROM r)) + (SELECT COUNT(*) FROM r z WHERE z.s >= q.${p}0 AND z.s < q.${p}1) > ?))`).join(" AND ")}
         AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
         AND (? IS NULL OR (${MONTH_BOOKINGS}) + ? <= ?)`)
-      .bind(json, et.id, user.id, name, email, JSON.stringify(answers), JSON.stringify(location), location?.kind === "link" ? location.url : null, guestTz, now, now, guest ? "guest" : "owner", env.origin ?? null, id, lang, et.change_hours ?? null, et.max_moves ?? null, et.id, et.id,
+      .bind(json, et.id, user.id, name, email, ...answered.binds, JSON.stringify(location), location?.kind === "link" ? location.url : null, guestTz, now, now, guest ? "guest" : "owner", env.origin ?? null, id, lang, et.change_hours ?? null, et.max_moves ?? null, et.id, et.id,
         ...B.takes(busy, Math.min(...starts), Math.max(...starts) + long), after, ahead,
         ...[et.daily_cap, et.week_cap, et.month_cap].flatMap((cap) => [cap, et.id, user.id, cap]), et.id,
         o.room?.max ?? null, user.id, since, n, o.room?.max ?? null),
