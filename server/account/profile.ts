@@ -46,8 +46,11 @@ export async function handleHeld(db: D1Database, handle: string) {
 }
 
 /** Finds a user by their handle or by one they used before, so old links keep working. */
+/** Whose link this is, under their handle or an old one. ?1: the handle. */
+export const BY_HANDLE = "handle = ?1 OR id = (SELECT user_id FROM old_handles WHERE handle = ?1)";
+
 export async function userByHandle(db: D1Database, handle: string) {
-  return db.prepare("SELECT * FROM users WHERE handle = ?1 OR id = (SELECT user_id FROM old_handles WHERE handle = ?1)").bind(handle).first<User>();
+  return db.prepare("SELECT * FROM users WHERE " + BY_HANDLE).bind(handle).first<User>();
 }
 
 /** Minutes before a meeting the dashboard can notify the owner. 0 is off. */

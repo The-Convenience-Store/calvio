@@ -41,10 +41,10 @@ function breakRead(s: ReturnType<typeof hosted>) {
   return () => tried;
 }
 
-// Today's salt, the owner, the event type, then the plan and the page's reads at once. A plan with a limit has one more, the list of live types.
+// Today's salt, the owner with the event type, then the plan and the page's reads at once. A plan with a limit has one more, the list of live types.
 test("a hosted booking page checks the plan while it reads the page", async () => {
-  assert.deepEqual(await waitsFor(hosted(), "/ava/intro"), { status: 200, waits: 4 });
-  assert.deepEqual(await waitsFor(hosted(5), "/ava/intro"), { status: 200, waits: 5 });
+  assert.deepEqual(await waitsFor(hosted(), "/ava/intro"), { status: 200, waits: 3 });
+  assert.deepEqual(await waitsFor(hosted(5), "/ava/intro"), { status: 200, waits: 4 });
 });
 
 test("a paused page wins when another read fails, and shows nothing of the event", async () => {

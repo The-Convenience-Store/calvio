@@ -1,6 +1,6 @@
 // Every action lives here once; the public API, the page and the MCP tools all call these.
 import { limitBroken, localDay, openTimes, sharedPiece, sharedStarts, zonedToUtc, type Limits, type Window } from "../slots/slots.ts";
-import { checkTimezone, userByHandle } from "../account/profile.ts";
+import { checkTimezone, BY_HANDLE } from "../account/profile.ts";
 import { checkAnswers, checkQuestions, type Answer, type Question } from "../events/questions.ts";
 import { PLACES } from "../events/places.ts";
 import { capFull, capSql, inRoom } from "./caps.ts";
@@ -280,9 +280,13 @@ export function need(ok: unknown, msg: string, status: 400 | 402 | 404 | 409 | 4
 }
 
 export async function findPublic(db: D1Database, handle: string, slug: string) {
-  const user = await userByHandle(db, handle);
+  // Asked together: the event type finds its owner by the same words as the first read.
+  const [users, types] = await db.batch([
+    db.prepare("SELECT * FROM users WHERE " + BY_HANDLE).bind(handle),
+    db.prepare(`SELECT * FROM event_types WHERE user_id = (SELECT id FROM users WHERE ${BY_HANDLE}) AND slug = ?2 AND team_id IS NULL AND active = 1`).bind(handle, slug),
+  ]);
+  const user = users.results[0] as User | undefined, et = types.results[0] as EventType | undefined;
   need(user, "No such person", 404);
-  const et = await db.prepare("SELECT * FROM event_types WHERE user_id = ? AND slug = ? AND team_id IS NULL AND active = 1").bind(user.id, slug).first<EventType>();
   need(et, "No such event", 404);
   return { user, et: parsed(et) };
 }
