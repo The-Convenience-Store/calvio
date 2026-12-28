@@ -10,7 +10,7 @@ import { HeroArt } from "../ui/HeroArt";
 import { FirstPage } from "./FirstPage";
 
 export function SignIn() {
-  if (config.hosted) return <FirstPage />;
+  if (config.hosted && !inDesktop) return <FirstPage />;
   return (
     <div className="grid min-h-svh grid-cols-1 lg:grid-cols-2">
       <div className="hidden lg:block"><HeroArt /></div>

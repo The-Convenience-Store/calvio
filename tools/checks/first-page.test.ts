@@ -16,3 +16,10 @@ test("both ways in are the one button", () => {
   for (const way of ["google", "email"]) assert.ok(page.includes(`<Way to="${way}"`), way);
   assert.equal(page.match(/<a className=\{WAY\}/g)?.length, 1);
 });
+
+// The Mac app opens the browser at /login without the chosen way, so a choice made in its window would be asked again there.
+test("the app's own window keeps the Account page, hosted or not", () => {
+  const signIn = read("auth/SignIn.tsx");
+  assert.ok(signIn.includes("if (config.hosted && !inDesktop) return <FirstPage />;"));
+  assert.ok(signIn.includes("{inDesktop ? <Account />"));
+});
