@@ -76,6 +76,40 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked
 
+  # The desktop app's Mac-only parts, which the Linux job never compiles. Only in our public repository, where Mac
+  # minutes are free.
+  desktop-mac:
+    if: github.repository == 'The-Convenience-Store/calvio'
+    runs-on: macos-26
+    timeout-minutes: 30
+    concurrency:
+      group: desktop-mac-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: git diff --quiet "$BASE" HEAD -- apps/desktop/src-tauri apps/desktop/page .github/workflows/booking.yml || echo "desktop=true" >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.desktop == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+      - if: steps.changed.outputs.desktop == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
+      - if: steps.changed.outputs.desktop == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
+
   # Known security advisories in any Rust dependency, for the slot engine and the desktop app.
   rust-advisories:
     runs-on: ubuntu-latest
