@@ -220,6 +220,21 @@ for (const what of ["move", "cancel"]) test(`a ${what} while another host takes 
   assert.deepEqual([...s.at.values()].map((e) => e.start), what === "move" ? [start_utc] : []);
 });
 
+test("a move that read the booking before its entry was saved still moves the entry and the Zoom meeting", async () => {
+  const s = await entries();
+  s.raw.exec("UPDATE bookings SET calendar_event_id = NULL");
+  s.at.clear();
+  const db = s.env.DB, zoom: number[] = [];
+  // Both are saved between the move's first look and its change.
+  const late = { ...db, prepare: (sql: string) => {
+    if (sql.startsWith("UPDATE bookings SET start_utc")) s.raw.exec(`UPDATE bookings SET calendar_event_id = 'e1', location = '{"kind":"zoom","meeting_id":"9"}'`);
+    return db.prepare(sql);
+  }, batch: (list: any[]) => db.batch(list) } as any;
+  await rescheduleBooking(late, { ...s.cal, zoom: { move: async (_: unknown, __: string, start: number) => { zoom.push(start); } } }, s.user, s.id, later());
+  const { start_utc } = s.raw.prepare("SELECT start_utc FROM bookings").get() as { start_utc: number };
+  assert.deepEqual({ calendar: s.at.get("e1")?.start, zoom: zoom.at(-1) }, { calendar: start_utc, zoom: start_utc });
+});
+
 test("what refuses a move is still said in the same order", async () => {
   const s = await owner(false);
   const token = (await book(s) as { manage_url?: string }).manage_url!.split("/").pop()!;

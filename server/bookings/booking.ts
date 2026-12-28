@@ -1316,18 +1316,20 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
     await addMeeting(db, cal, host, e, parsed(row));
     return moved;
   }
+  // From the row as changed: an entry or a Zoom meeting saved since the first look is on it, not on cur.
+  const event = row.calendar_event_id, meeting = parsed(row).location?.meeting_id;
   // The guest is counted beside the calendar's move: neither needs the other. Both finish before either one's error is said.
   const [count, calendar] = await Promise.allSettled([counted(), (async () => {
-    if (cur.calendar_event_id) {
-      try { await cal.moveEvent(user, cur.calendar_event_id, start, end, movesUsed(row) ? row : undefined); } catch (err) { console.error("calendar event not moved", id, err); await calendarLater(db, id); }
+    if (event) {
+      try { await cal.moveEvent(user, event, start, end, movesUsed(row) ? row : undefined); } catch (err) { console.error("calendar event not moved", id, err); await calendarLater(db, id); }
     }
-    if (zoomId && cal.zoom) {
-      try { await cal.zoom.move(user, zoomId, start, e.minutes); } catch (err) { console.error("zoom meeting not moved", id, err); }
+    if (meeting && cal.zoom) {
+      try { await cal.zoom.move(user, meeting, start, e.minutes); } catch (err) { console.error("zoom meeting not moved", id, err); }
     }
   })()]);
   // Another move may have come in while these were on their way, and the slower one lands last. The retry then writes the time
   // that counts. After the answer: the guest doesn't wait for this.
-  if (cur.calendar_event_id || (zoomId && cal.zoom)) after(calendarLater(db, id, start).catch((e) => console.error("later move not checked", id, e)));
+  if (event || (meeting && cal.zoom)) after(calendarLater(db, id, start).catch((e) => console.error("later move not checked", id, e)));
   if (count.status === "rejected") throw count.reason;
   if (calendar.status === "rejected") throw calendar.reason;
   return moved;
