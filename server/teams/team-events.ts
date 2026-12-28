@@ -115,8 +115,10 @@ export async function teamSlots(env: Env, { et, hosts }: { et: EventType; hosts:
 
 /** Whose turn it is: the fewest bookings for this team this month, then the order they were chosen in. */
 async function inTurn(env: Env, { team, hosts }: { team: Pick<TeamPage, "team_id" | "owner">; hosts: User[] }) {
+  // By host, and +status: looked up by status, this read every booking anybody had ever made.
   const rows = (await env.DB.prepare(`SELECT b.user_id AS id, COUNT(*) AS n FROM bookings b JOIN event_types e ON e.id = b.event_type_id
-    WHERE e.team_id = ? AND b.created_at >= ? AND b.status IN ('confirmed', 'pending') GROUP BY b.user_id`).bind(team.team_id, B.monthStart(team.owner.timezone)).all<{ id: string; n: number }>()).results;
+    WHERE b.user_id IN (SELECT value FROM json_each(?)) AND b.created_at >= ? AND e.team_id = ? AND +b.status IN ('confirmed', 'pending') GROUP BY b.user_id`)
+    .bind(B.idsOf(hosts), B.monthStart(team.owner.timezone), team.team_id).all<{ id: string; n: number }>()).results;
   const of = new Map(rows.map((r) => [r.id, r.n])), n = (u: User) => of.get(u.id) ?? 0;
   // The sort keeps the chosen order between people with as many.
   return [...hosts].sort((a, b) => n(a) - n(b));
