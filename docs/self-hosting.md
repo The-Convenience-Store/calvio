@@ -95,7 +95,9 @@ npm run db:seed
 npm run dev
 ```
 
-`npm run dev` builds the owner app and rebuilds it when you change files under `web/`. On Windows, `npm run dev` doesn't work yet. Run `npm run build`, then `npx wrangler dev --test-scheduled`.
+`npm run dev` builds the owner app and rebuilds it when you change files under `web/`. Press Ctrl+C to stop it.
+
+On Windows, use `copy` instead of `cp`. If PowerShell says that running scripts is disabled, use the Command Prompt.
 
 `npm run db:seed` is optional. It adds a demo owner with the handle `demo`, weekday hours and one event type. Leave `OWNER_HANDLE=demo` to set up the server as that owner. If you set up before seeding, the hours and event type go on your owner.
 

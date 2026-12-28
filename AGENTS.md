@@ -22,7 +22,9 @@ npm run db:seed
 npm run dev
 ```
 
-On Windows, `npm run dev` doesn't work yet. Run `npm run build`, then `npx wrangler dev --test-scheduled`. Then open `http://localhost:8787`.
+On Windows, use `copy` instead of `cp`. If PowerShell says that running scripts is disabled, use the Command Prompt.
+
+Open `http://localhost:8787`.
 
 ## Check
 
