@@ -124,7 +124,7 @@ async function signInPage(req: Request, env: B.Env, desktop: string | null, erro
  * A sign-in for the desktop app starts with a click on this site. A provider or Access can sign the visitor in with no
  * screen of its own, so otherwise any site could send them to the link and have the code go to whatever listens on that port.
  */
-const desktopClick = (env: B.Env, action: string, desktop: string) => html(`<!doctype html><meta charset="utf-8"><title>Sign in</title>
+const desktopClick = (env: B.Env, action: string, desktop: string) => html(`<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Sign in</title>
 <body style="font-family:system-ui;background:#000;color:#f2f2f2;display:grid;place-items:center;height:100vh;margin:0">
 <form method="post" action="${esc(action)}"><input type="hidden" name="desktop" value="${esc(desktop)}"><button style="font:inherit;padding:.6em 1.2em">Sign in to the ${esc(env.APP_NAME)} app</button></form>`, 200, { "Cache-Control": "no-store" });
 
@@ -333,7 +333,7 @@ async function route(req: Request, env: B.Env): Promise<Response> {
   // A magic link opens a page with one button, so a mail scanner that follows links doesn't use it up.
   if (path === "/auth/magic" && !A.hosted(env) && req.method === "GET") {
     const t = url.searchParams.get("t") ?? "";
-    return html(`<!doctype html><meta charset="utf-8"><meta name="referrer" content="same-origin"><title>Sign in</title>
+    return html(`<!doctype html><meta charset="utf-8"><meta name="referrer" content="same-origin"><meta name="robots" content="noindex"><title>Sign in</title>
 <body style="font-family:system-ui;background:#000;color:#f2f2f2;display:grid;place-items:center;height:100vh;margin:0">
 <form method="post" action="/auth/magic"><input type="hidden" name="t" value="${esc(t)}"><button style="font:inherit;padding:.6em 1.2em">Continue to ${esc(env.APP_NAME)}</button></form>`, 200, { "Cache-Control": "no-store", "Referrer-Policy": "same-origin" });
   }
