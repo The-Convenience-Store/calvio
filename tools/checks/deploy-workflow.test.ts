@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -101,4 +101,28 @@ test("each hosted copy gives Platform the ids it knows, whatever the app is call
   assert.deepEqual(all("ACCOUNT_CLIENT_ID"), ["booking-web-staging", "booking-web"]);
   assert.deepEqual(all("name"), ["booking-api-staging", "booking-api"]);
   assert.deepEqual(all("service"), ["platform-metering-staging", "platform-metering"]);
+});
+
+test("the code doesn't go on when the database lacks a trigger the migrations create", () => {
+  const step = "Check the database has every trigger", at = (words: string) => workflow.indexOf(words);
+  assert.ok(at("d1 migrations apply") < at("- name: " + step) && at("- name: " + step) < at("run: npx wrangler deploy"));
+  const root = new URL("../..", import.meta.url), cwd = mkdtempSync(join(tmpdir(), "deploy-"));
+  cpSync(new URL("tools/check-triggers.mjs", root), join(cwd, "tools/check-triggers.mjs"));
+  cpSync(new URL("migrations", root), join(cwd, "migrations"), { recursive: true });
+  // Stands in for wrangler, answering with the triggers named in $HAS, or failing when it is unset.
+  writeFileSync(join(cwd, "npx"), `#!/bin/sh\n[ -n "$HAS" ] || exit 1\necho "$HAS"\n`, { mode: 0o755 });
+  const has = (...names: string[]) => JSON.stringify([{ results: names.map((name) => ({ name })), success: true }]);
+  const check = (HAS: string) => execFileSync("sh", ["-ec", scriptOf(step)], { cwd, stdio: "pipe", env: { PATH: cwd + ":" + process.env.PATH, TARGET: "production", HAS } });
+  const says = (words: string) => (e: { stdout: Buffer }) => e.stdout.includes(words);
+  const all = ["booking_hosts_joined", "booking_hosts_moved"];
+  check(has(...all, "one_made_by_hand"));
+  for (const gone of all) assert.throws(() => check(has(...all.filter((n) => n !== gone))), says(`lacks the trigger ${gone}.`), gone);
+  assert.throws(() => check(has()), says("booking_hosts_joined, booking_hosts_moved"));
+  for (const unread of ["", "not an answer", "[]", "{}"]) assert.throws(() => check(unread), undefined, unread);
+  // A later step that drops one, or the table it's on, takes it off the list; one that adds puts it on.
+  writeFileSync(join(cwd, "migrations/9001_later.sql"), "-- DROP TRIGGER booking_hosts_moved;\nDROP TRIGGER booking_hosts_joined;\nCREATE TABLE t (a);\nCREATE TRIGGER t_new AFTER INSERT ON t BEGIN SELECT 1; END;\n");
+  check(has("booking_hosts_moved", "t_new"));
+  assert.throws(() => check(has("booking_hosts_moved")), says("lacks the trigger t_new."));
+  writeFileSync(join(cwd, "migrations/9002_later.sql"), "DROP TABLE t;\n");
+  check(has("booking_hosts_moved"));
 });

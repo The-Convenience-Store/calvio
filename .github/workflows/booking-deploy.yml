@@ -99,6 +99,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler d1 migrations apply DB --remote --env "$TARGET" --config wrangler.deploy.toml
+      # A step can be recorded as applied with a trigger missing, and the code counts on each one.
+      - name: Check the database has every trigger
+        if: steps.ready.outputs.go == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler d1 execute DB --remote --env "$TARGET" --config wrangler.deploy.toml --json \
+            --command "SELECT name FROM sqlite_master WHERE type = 'trigger'" | node tools/check-triggers.mjs
       - name: Deploy
         if: steps.ready.outputs.go == 'true'
         env:
