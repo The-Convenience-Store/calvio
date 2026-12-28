@@ -529,9 +529,10 @@ const cleanUp = (env: Env, id: string) => env.DB.prepare("DELETE FROM emails WHE
 /** After this long, nothing newer goes ahead of a waiting mail. */
 const OLDEST = 3 * DAY_MS;
 /** What goes first when more is due than gets out, as after a day at the cap: the mail about the soonest meeting that hasn't
- * started. A mail with no meeting keeps its place by age, ahead of those. The rest count as 3 days after they were made. */
-const turn = (now: number) => `COALESCE((SELECT MIN(CASE WHEN b.start_utc > ${now} THEN b.start_utc ELSE emails.created_at + ${OLDEST} END, emails.created_at + ${OLDEST})
-  FROM bookings b WHERE b.id = emails.booking_id), created_at)`;
+ * started. A mail with no meeting keeps its place by age, ahead of those, and so does a "moved" one: the old time may be
+ * sooner than the new. The rest count as 3 days after they were made. */
+const turn = (now: number) => `CASE WHEN emails.id LIKE 'moved:%' THEN created_at ELSE COALESCE((SELECT MIN(CASE WHEN b.start_utc > ${now} THEN b.start_utc ELSE emails.created_at + ${OLDEST} END, emails.created_at + ${OLDEST})
+  FROM bookings b WHERE b.id = emails.booking_id), created_at) END`;
 
 /** Sends what's due. Rows are claimed first, so two runs at once never send the same email. */
 /** stands: offerStands from waitlist.ts, which the scheduled run passes in. Offers are left waiting without it, since they're checked right before they go. */
