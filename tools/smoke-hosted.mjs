@@ -92,7 +92,7 @@ await run("HOSTED", async () => {
   // Platform first: the app connects to it only when it finds it running, and a sign-in before that fails.
   await serve(["--port", String(platformPort)], platform, `http://127.0.0.1:${platformPort}/up`);
   const vars = { ACCOUNT_URL: account, PLATFORM_JWKS: jwks, APP_URL: base, LINK_KEY: "smoke-link-key", TOKEN_KEY: "11".repeat(32) };
-  const first = await serve(["--env", "staging", "--port", String(port), "--test-scheduled", ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], app, base + "/login");
+  const first = await serve(["--env", "staging", "--port", String(port), "--test-scheduled", ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], app, base + "/login?provider=google");
   check("it starts, and signing in goes to Platform", first.status === 303 && first.headers.get("location")?.startsWith(account + "/authorize?"), first.status);
   // And Platform needs a moment to find the app, over 10 seconds on a busy Mac. Until then it answers "not found", or logs a
   // lost connection: that isn't the app.
