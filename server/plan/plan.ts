@@ -115,8 +115,11 @@ export async function needLive(env: Env, user: User, id: string, guest = false) 
 
 /** What a guest's booking needs from the owner's plan: a live event type, and room this month. */
 export async function guestRoom(env: Env, user: User, et: { id: string }) {
-  await needLive(env, user, et.id, true);
-  return needRoom(env, user, "bookings_per_month", { guest: true });
+  const room = needRoom(env, user, "bookings_per_month", { guest: true });
+  // Asked together. A paused event type is said before a full month.
+  const [live] = await Promise.allSettled([needLive(env, user, et.id, true), room]);
+  if (live.status === "rejected") throw live.reason;
+  return room;
 }
 
 /** Keeps an event type live. When the plan is full another one pauses, so this names the ones that did. */
