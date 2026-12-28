@@ -132,7 +132,7 @@ export function EventTypes({ me }: { me: Profile }) {
         <div className="grid grid-cols-1 gap-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-muted-foreground">Meetings people can book with you</p>
-            <Button className="h-auto min-h-9 whitespace-normal" onClick={add}><Plus />New event type</Button>
+            <Button className="h-auto min-h-9 min-w-0 shrink whitespace-normal" onClick={add}><Plus />New event type</Button>
           </div>
           <ul className="divide-y border-y">
             {list.map((et) => <EventRow key={et.id} et={et} path={`/${me.handle}/${et.slug}`} color={me.brand_color} waiting={waiting.filter((w) => w.event_type_id === et.id).length} onWaiting={() => setShowing(et)} onEdit={() => edit(et)} onDelete={et.managed ? undefined : () => setDeleting(et)} onOnce={() => makeLink(et)} onKeep={limit && !et.managed ? () => keep(et) : undefined} />)}
