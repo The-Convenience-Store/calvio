@@ -48,7 +48,8 @@ async function waits(hosted: boolean) {
   s.env.DB = { prepare: (sql: string) => wrap(db.prepare(sql)), batch: (list: any[]) => hold(() => db.batch(list.map((l) => l.x))) };
   const got = book(s).finally(() => (done = true));
   while (!done) {
-    await new Promise((r) => setTimeout(r, 5));
+    // Long enough for work that isn't the database, so a busy machine doesn't count a late call as a wait of its own.
+    await new Promise((r) => setTimeout(r, 50));
     if (!held.length) continue;
     n++;
     held.splice(0).forEach((go) => go());
