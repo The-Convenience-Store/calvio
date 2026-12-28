@@ -311,6 +311,11 @@ ${tabIcon(user)}
     .seg label { flex: auto; }
     .seg span { padding: 0 8px; }
   }
+  /* At very large text three answers side by side break their words. */
+  @media (max-width: 15em) {
+    .seg { flex-direction: column; }
+    .seg label + label { border-left: 0; border-top: 1px solid var(--input); }
+  }
 </style>
 ${brandStyle(user)}</head>
 <body>

@@ -39,6 +39,8 @@ export const THEME = `
     border: 1px solid var(--input); border-radius: var(--r-sm); background: var(--background); color: var(--foreground);
     font-weight: 500; font-size: var(--text-sm); text-decoration: none; white-space: nowrap; transition: background .15s, border-color .15s;
   }
+  /* Text so large that a button's words can't share one line on a phone. */
+  @media (max-width: 15em) { .btn { white-space: normal; text-align: center; padding-block: 8px; } }
   .btn:hover { background: var(--secondary); }
   .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
   .btn-primary:hover { background: color-mix(in oklab, var(--primary) 86%, var(--card)); }

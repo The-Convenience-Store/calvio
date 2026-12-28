@@ -22,3 +22,8 @@ test("a touch screen's date boxes fit the form, with the date on the left", () =
   assert.match(THEME, /@media \(pointer: coarse\) \{[^@]*input\[type=date\] \{ -webkit-appearance: none; min-width: 0; \}/);
   assert.match(THEME, /@media \(pointer: coarse\) \{[^@]*input\[type=date\]::-webkit-date-and-time-value \{ text-align: left; \}/);
 });
+
+test("at very large text a button's words wrap, and a poll's three answers stack, so no page is wider than the phone", () => {
+  assert.match(THEME, /@media \(max-width: 15em\) \{ \.btn \{[^}]*white-space: normal/);
+  assert.match(readFileSync(new URL("./page.ts", import.meta.url), "utf8"), /@media \(max-width: 15em\) \{\s*\.seg \{ flex-direction: column; \}/);
+});
