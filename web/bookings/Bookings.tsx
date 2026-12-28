@@ -414,7 +414,7 @@ function MoveForm({ b, time, told, onMoved }: { b: Booking; time: Intl.DateTimeF
   const long = F({ weekday: "long", month: "long", day: "numeric" });
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5 @max-[12rem]:w-[100cqw] @max-[12rem]:grid-cols-1">
       <DialogHeader>
         <DialogTitle>Move {b.event_title} with {b.guest_name}</DialogTitle>
         <DialogDescription>Now {long.format(b.start_utc)}, {time.format(b.start_utc)}.{told ? " Their calendar invite moves too." : OFF}{b.team && !b.also_hosting!.length && ` If ${b.host!.you ? "you aren't" : b.host!.name + " isn't"} free at the new time, another host may take it.`}</DialogDescription>
@@ -422,7 +422,7 @@ function MoveForm({ b, time, told, onMoved }: { b: Booking; time: Intl.DateTimeF
       <TimePicker slug={b.event_slug} exclude={b.id} first={b.start_utc} time={time} picked={pick ? [pick] : []} onPick={setPick} onTurn={() => setPick(null)} />
       <DialogFooter className="items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">{pick ? "Move to " + long.format(Date.parse(pick)) + ", " + time.format(Date.parse(pick)) : ""}</p>
-        <Button onClick={move} disabled={!pick || saving}>Move booking</Button>
+        <Button className="h-auto min-h-9 whitespace-normal" onClick={move} disabled={!pick || saving}>Move booking</Button>
       </DialogFooter>
     </div>
   );
