@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { DAY, HOUR, setup } from "../test/owner.fake.ts";
 import { seal } from "../shared/seal.ts";
-import { rescheduleBooking, retryCalendar } from "./booking.ts";
+import { cancelBooking, rescheduleBooking, retryCalendar } from "./booking.ts";
 import { ownerCalendar } from "../calendar/calendar.ts";
 import { METERS, UNLIMITED } from "../plan/plan.ts";
 
@@ -162,6 +162,62 @@ for (const moved of [true, false]) test(`a retry writes the calendar ${moved ? "
   await retryCalendar(s.env.DB, cal);
   const { calendar_tries: tries, calendar_retry_at: again } = s.raw.prepare("SELECT calendar_tries, calendar_retry_at FROM bookings").get() as { calendar_tries: number; calendar_retry_at: number | null };
   assert.deepEqual({ written, tries, noted: again !== null }, { written: 1, tries: moved ? 1 : 0, noted: moved });
+});
+
+/** A booking whose calendar is a map of entries here. `during` runs `act` while the first write of that kind is on its way, and lets it land after. */
+async function entries() {
+  const s = await owner(true);
+  await book(s);
+  await new Promise((r) => setTimeout(r, 200));
+  const { id, calendar_event_id: first, start_utc } = s.raw.prepare("SELECT * FROM bookings").get() as { id: string; calendar_event_id: string; start_utc: number };
+  const at = new Map<string, { start?: number; guests?: string[] }>([[first, { start: start_utc, guests: ["gia@example.com"] }]]);
+  let stuck: { kind: string; reached: () => void; go: Promise<void> } | undefined, made = 0;
+  const send = async (kind: string) => { const g = stuck; if (g?.kind !== kind) return; stuck = undefined; g.reached(); await g.go; };
+  const cal = { ...ownerCalendar(s.env), zoom: undefined,
+    createEvent: async (_: unknown, __: unknown, b: { start_utc: number }) => { await send("add"); at.set("new" + ++made, { start: b.start_utc }); return { id: "new" + made, meetUrl: null }; },
+    moveEvent: async (_: unknown, event: string, start: number) => { at.set(event, { ...at.get(event), start }); },
+    setGuests: async (_: unknown, event: string, guests: { email: string }[]) => { await send("guests"); at.set(event, { ...at.get(event), guests: guests.map((g) => g.email) }); },
+    deleteEvent: async (_: unknown, event: string) => { at.delete(event); } } as any;
+  const during = async (kind: string, write: () => Promise<unknown>, act: () => Promise<unknown>) => {
+    let reached!: () => void, go!: () => void;
+    const there = new Promise<void>((r) => (reached = r));
+    stuck = { kind, reached, go: new Promise<void>((r) => (go = r)) };
+    const writing = write();
+    await there;
+    await act();
+    go();
+    await writing;
+    await retryCalendar(s.env.DB, cal, Date.now() + HOUR);
+  };
+  const user = s.raw.prepare("SELECT * FROM users WHERE id = 'ava'").get() as any;
+  return { ...s, id, user, cal, at, during };
+}
+
+test("a cancel while a retry adds the entry doesn't leave it in the calendar", async () => {
+  const s = await entries();
+  s.raw.exec("UPDATE bookings SET calendar_event_id = NULL, calendar_tries = 1, calendar_retry_at = 1");
+  s.at.clear();
+  await s.during("add", () => retryCalendar(s.env.DB, s.cal), () => cancelBooking(s.env.DB, s.cal, s.user, s.id));
+  assert.deepEqual([...s.at.keys()], []);
+});
+
+test("a cancel while a retry writes a shared entry doesn't leave that guest on it", async () => {
+  const s = await entries();
+  s.raw.exec(`INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, status, created_at, calendar_event_id, calendar_connection)
+    SELECT 'b2', event_type_id, user_id, start_utc, end_utc, 'Bea', 'bea@example.com', status, created_at + 1, calendar_event_id, calendar_connection FROM bookings`);
+  s.raw.exec(`UPDATE bookings SET calendar_tries = 1, calendar_retry_at = 1 WHERE id = '${s.id}'`);
+  await s.during("guests", () => retryCalendar(s.env.DB, s.cal), () => cancelBooking(s.env.DB, s.cal, s.user, s.id));
+  assert.deepEqual([...s.at.values()].map((e) => e.guests), [["bea@example.com"]]);
+});
+
+for (const what of ["move", "cancel"]) test(`a ${what} while another host takes the booking over reaches their new entry`, async () => {
+  const s = await entries();
+  s.owner("bo");
+  const bo = s.raw.prepare("SELECT * FROM users WHERE id = 'bo'").get() as any;
+  await s.during("add", () => rescheduleBooking(s.env.DB, s.cal, s.user, s.id, later(), "owner", { user: bo }),
+    () => what === "move" ? rescheduleBooking(s.env.DB, s.cal, bo, s.id, new Date(Date.parse(later()) + HOUR).toISOString()) : cancelBooking(s.env.DB, s.cal, bo, s.id));
+  const { start_utc } = s.raw.prepare("SELECT start_utc FROM bookings").get() as { start_utc: number };
+  assert.deepEqual([...s.at.values()].map((e) => e.start), what === "move" ? [start_utc] : []);
 });
 
 test("what refuses a move is still said in the same order", async () => {

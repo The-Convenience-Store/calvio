@@ -962,7 +962,10 @@ export async function makeMeeting(db: D1Database, cal: Calendar, user: User, et:
       b.calendar_event_id = ev.id;
       b.calendar_connection = ev.connection ?? null;
       b.meet_url = ev.meetUrl ?? b.meet_url;
-      await db.prepare("UPDATE bookings SET calendar_event_id = ?, calendar_connection = ?, meet_url = COALESCE(?, meet_url) WHERE id = ?").bind(ev.id, b.calendar_connection, ev.meetUrl, b.id).run();
+      const now = await db.prepare("UPDATE bookings SET calendar_event_id = ?, calendar_connection = ?, meet_url = COALESCE(?, meet_url) WHERE id = ? RETURNING start_utc, status")
+        .bind(ev.id, b.calendar_connection, ev.meetUrl, b.id).first<{ start_utc: number; status: string }>();
+      // Moved or cancelled while the entry was being made: they found none to change, so the retry does it.
+      if (now && (now.start_utc !== b.start_utc || now.status === "cancelled" || now.status === "declined")) await calendarLater(db, b.id);
     }
   } catch (e) {
     console.error("calendar event not created", b.id, e);
@@ -972,18 +975,17 @@ export async function makeMeeting(db: D1Database, cal: Calendar, user: User, et:
 
 const CALENDAR_TRIES = 8;
 /** Notes that a booking's calendar change failed, for retryCalendar. The wait doubles from 5 minutes, about a day in all.
- * wrote: the time just sent there. Then it's noted only when the booking has since left that time. */
-const calendarLater = (db: D1Database, id: string, wrote?: number) =>
-  db.prepare(`UPDATE bookings SET calendar_tries = calendar_tries + 1, calendar_retry_at = CASE WHEN calendar_tries < ${CALENDAR_TRIES} THEN ? + (300000 << calendar_tries) END WHERE id = ?${wrote === undefined ? "" : " AND start_utc <> ?"}`)
-    .bind(Date.now(), id, ...(wrote === undefined ? [] : [wrote])).run();
+ * wrote: the time just sent there, and was: the status it went by. Then it's noted only when the booking has since left either. */
+const calendarLater = (db: D1Database, id: string, wrote?: number, was = "confirmed") =>
+  db.prepare(`UPDATE bookings SET calendar_tries = calendar_tries + 1, calendar_retry_at = CASE WHEN calendar_tries < ${CALENDAR_TRIES} THEN ? + (300000 << calendar_tries) END WHERE id = ?${wrote === undefined ? "" : " AND (start_utc <> ? OR status <> ?)"}`)
+    .bind(Date.now(), id, ...(wrote === undefined ? [] : [wrote, was])).run();
 
 /** After a reconnect, what was given up gets a fresh first try, for meetings that haven't ended. */
 export const retryGivenUp = (db: D1Database, userId: string) =>
   db.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ?1 WHERE user_id = ?2 AND calendar_tries > ?3 AND calendar_retry_at IS NULL AND end_utc > ?1").bind(Date.now(), userId, CALENDAR_TRIES).run();
 
 /** Brings the calendar in line with each booking whose last change failed: added, moved or removed, going by how the booking stands now.
- * shortcut: a failed removal from a team host who handed a booking over isn't noted, a failed Zoom change is only logged, and a move
- * that lands while another host is taking the booking over can leave their new entry on the earlier time. */
+ * shortcut: a failed removal from a team host who handed a booking over isn't noted, and a failed Zoom change is only logged. */
 export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.now()) {
   const due = (await db.prepare("SELECT * FROM bookings WHERE calendar_retry_at <= ? ORDER BY calendar_retry_at LIMIT 10").bind(now).all<Booking>()).results;
   for (const row of due) {
@@ -1018,8 +1020,8 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
       }
       // Not one given up just now: adding notes its own failure, and the count is how a reconnect finds it.
       await db.prepare("UPDATE bookings SET calendar_tries = 0 WHERE id = ? AND calendar_retry_at IS NULL AND calendar_tries <= ?").bind(b.id, CALENDAR_TRIES).run();
-      // A move that landed while this was writing: the calendar may hold the time it left.
-      await calendarLater(db, b.id, b.start_utc);
+      // A move or cancel that landed while this was writing: the calendar may hold what it left.
+      await calendarLater(db, b.id, b.start_utc, b.status);
     } catch (e) {
       console.error("calendar change not made", b.id, e);
       await calendarLater(db, b.id);
