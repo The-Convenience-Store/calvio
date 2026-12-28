@@ -1,6 +1,7 @@
 // A booking waits for the database as few times as it can, and everything it promises still holds.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { DAY, HOUR, setup } from "../test/owner.fake.ts";
 import { seal } from "../shared/seal.ts";
 import { METERS, UNLIMITED } from "../plan/plan.ts";
@@ -33,20 +34,29 @@ async function book(s: Awaited<ReturnType<typeof owner>>, email = "gia@example.c
   const res = await s.req("/api/book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "ava", slug: "intro", start, name: "Gia", email, timezone: "UTC", answers: [] }) });
   return { status: res.status, ...(await res.json() as { error?: string }) };
 }
+const later = () => new Date(Date.parse(tomorrow()) + 2 * HOUR).toISOString();
+async function change(s: Awaited<ReturnType<typeof owner>>, token: string, action: "reschedule" | "cancel", body: object) {
+  const res = await s.req(`/api/manage/${token}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { ...(await res.json() as { error?: string }), status: res.status };
+}
 const count = (s: Awaited<ReturnType<typeof owner>>, sql: string) => Number((s.raw.prepare(sql).get() as any).n);
 
 /** Holds every database call until none is left to start, and counts how often that happens. */
-async function waits(hosted: boolean) {
+async function waits(hosted: boolean, then?: "reschedule" | "cancel") {
   const s = await owner(hosted);
   // The one-in-a-hundred tidying of old limit counts would be a wait of its own.
   Math.random = () => 0.5;
   // The first request also makes what the Worker keeps, so it isn't counted.
   await s.req("/ava");
+  // A guest's own change to a booking already made, from the link in their mail.
+  const token = then && (await book(s) as { manage_url?: string }).manage_url!.split("/").pop();
+  // Its mails and hooks are done with before anything is counted.
+  if (then) await new Promise((r) => setTimeout(r, 200));
   let held: (() => void)[] = [], n = 0, done = false;
   const db = s.env.DB, hold = <T>(run: () => Promise<T>) => new Promise<void>((go) => held.push(go)).then(run);
   const wrap = (x: any): any => ({ x, bind: (...a: unknown[]) => wrap(x.bind(...a)), first: () => hold(() => x.first()), all: () => hold(() => x.all()), run: () => hold(() => x.run()) });
   s.env.DB = { prepare: (sql: string) => wrap(db.prepare(sql)), batch: (list: any[]) => hold(() => db.batch(list.map((l) => l.x))) };
-  const got = book(s).finally(() => (done = true));
+  const got = (then ? change(s, token!, then, then === "reschedule" ? { start: later() } : {}) : book(s)).finally(() => (done = true));
   while (!done) {
     // Long enough for work that isn't the database, so a busy machine doesn't count a late call as a wait of its own.
     await new Promise((r) => setTimeout(r, 50));
@@ -54,7 +64,7 @@ async function waits(hosted: boolean) {
     n++;
     held.splice(0).forEach((go) => go());
   }
-  assert.equal((await got).status, 201);
+  assert.equal((await got).status, then ? 200 : 201);
   return n;
 }
 
@@ -93,4 +103,39 @@ test("a booking with a stale plan asks Platform once, though two checks want it 
   s.raw.exec("UPDATE users SET plan_at = 0");
   const { status } = await book(s);
   assert.deepEqual({ status, asked }, { status: 201, asked: 1 });
+});
+
+test("how often a guest's move and cancel wait for the database", async () => {
+  assert.deepEqual({ own: await waits(false, "reschedule"), hosted: await waits(true, "reschedule") }, { own: 15, hosted: 16 });
+  assert.deepEqual({ own: await waits(false, "cancel"), hosted: await waits(true, "cancel") }, { own: 12, hosted: 13 });
+});
+
+test("what refuses a move is still said in the same order", async () => {
+  const s = await owner(false);
+  const token = (await book(s) as { manage_url?: string }).manage_url!.split("/").pop()!;
+  const sql = (q: string, ...a: any[]) => s.raw.prepare(q).run(...a);
+  const move = async (start: string) => (await change(s, token, "reschedule", { start })).error;
+  // Everything wrong at once, then put right one at a time: the same time it has, a guest over their day, a deleted and group event.
+  sql("UPDATE event_types SET active = 0, seats = 5");
+  const rateKey = "guest:" + createHash("sha256").update("gia@example.com").digest("hex");
+  sql("UPDATE rate_limits SET n = 1000 WHERE key = ?", rateKey);
+  assert.match((await move(tomorrow()))!, /event type was deleted/);
+  sql("UPDATE event_types SET active = 1");
+  assert.match((await move(tomorrow()))!, /Group bookings can't be moved/);
+  sql("UPDATE event_types SET seats = 1");
+  assert.match((await move(tomorrow()))!, /already booked for/);
+  // The guest's day comes before whether the time is open.
+  const past = new Date(Date.now() - DAY).toISOString();
+  assert.match((await move(past))!, /can't be made right now/);
+  sql("DELETE FROM rate_limits WHERE key = ?", rateKey);
+  assert.match((await move(past))!, /time has passed/);
+  // The host's notice and limit on moves come before all of it.
+  sql("UPDATE bookings SET moves_left = 0");
+  assert.match((await move(past))!, /move|moved/i);
+  sql("UPDATE bookings SET change_hours = 100000");
+  assert.match((await change(s, token, "reschedule", { start: past })).error!, /hours|changes|closed/i);
+  // A cancel inside the notice is refused before its reason is looked at.
+  assert.match((await change(s, token, "cancel", { reason: "x".repeat(501) })).error!, /hours|changes|closed/i);
+  sql("UPDATE bookings SET change_hours = NULL");
+  assert.match((await change(s, token, "cancel", { reason: "x".repeat(501) })).error!, /500 characters/);
 });
