@@ -52,3 +52,28 @@ test("the export says when a link was first copied", async () => {
   s.raw.prepare("UPDATE users SET shared_at = 7").run();
   assert.equal((await s.call(s.raw.prepare("SELECT * FROM users").get(), "export_data")).link_copied_at, 7);
 });
+
+/** An owner who has copied a link, so the pages anyone may be sent are listed. */
+async function sharedOwner() {
+  const s = setup(), ava = s.owner("ava");
+  s.insert("event_types", { id: "et", user_id: "ava", slug: "chat", title: "Chat", minutes: 30 });
+  await s.call(ava, "mark_link_shared");
+  const page = async (path: string) => { const r = await s.req(path); assert.equal(r.status, 200, path); return r.text(); };
+  return { ...s, ava, page };
+}
+
+test("the page where a guest moves a booking stays out of search engines", async () => {
+  const s = await sharedOwner();
+  const from = new Date(Date.now() + 86_400_000).toISOString();
+  const { slots } = await (await s.req(`/api/slots?handle=ava&slug=chat&from=${from}&days=14`)).json() as { slots: number[] };
+  const booked = await s.req("/api/book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "ava", slug: "chat", start: slots[0], name: "Gia", email: "gia@example.com" }) });
+  assert.equal(booked.status, 201);
+  const { manage_url } = await booked.json() as { manage_url: string };
+  assert.match(await s.page(new URL(manage_url).pathname + "/reschedule"), hidden);
+});
+
+test("a single-use link's page stays out of search engines", async () => {
+  const s = await sharedOwner();
+  const { token } = await s.call(s.ava, "create_single_use_link", { event_type_id: "et" });
+  assert.match(await s.page("/once/" + token), hidden);
+});
