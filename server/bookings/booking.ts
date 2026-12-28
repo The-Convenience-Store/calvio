@@ -166,13 +166,12 @@ export function suspended(team: string, u: string) { return `EXISTS (SELECT 1 FR
 export const slugOf = (t: string) => `CASE WHEN ${t}.team_id IS NULL THEN ${t}.slug ELSE substr(${t}.slug, 1, instr(${t}.slug, '~') - 1) END`;
 /** An event type by id, with where to book it again. */
 export const TYPE_BY_ID = `SELECT e.*, (SELECT 'team/' || p.handle || CASE WHEN e.active = 1 THEN '/' || ${slugOf("e")} ELSE '' END FROM team_pages p WHERE p.team_id = e.team_id) AS page FROM event_types e WHERE e.id = ?`;
-/** Bookings that take up any of these people's time, held or joined. Bind the JSON list of their ids twice. */
+/** Bookings that take up any of these people's time, held or joined. Bind with takes(). */
 // Each side of "their own or co-hosted" goes through its own index. An OR here made SQLite read everybody's history.
-// shortcut: co-hosted ids have no time on them, so those are all looked up; give booking_hosts a start time if that grows.
 export const TAKES = (b: string) => `${b}.id IN (SELECT id FROM bookings WHERE user_id IN (SELECT value FROM json_each(?)) AND start_utc > ? AND start_utc < ?
-  UNION ALL SELECT booking_id FROM booking_hosts WHERE user_id IN (SELECT value FROM json_each(?)))`;
+  UNION ALL SELECT booking_id FROM booking_hosts WHERE user_id IN (SELECT value FROM json_each(?)) AND start_utc > ? AND start_utc < ?)`;
 /** A booking is at most 8 hours with 4 hours of buffer each side (the schema's limits), so one that reaches a range starts less than a day from it. */
-export const takes = (ids: string, from = -8.64e15, to = 8.64e15) => [ids, from - DAY, to + DAY, ids];
+export const takes = (ids: string, from = -8.64e15, to = 8.64e15) => [ids, from - DAY, to + DAY, ids, from - DAY, to + DAY];
 export const idsOf = (people: User[]) => JSON.stringify(people.map((u) => u.id));
 export const typeById = async (db: D1Database, id: string) => { const et = await db.prepare("SELECT * FROM event_types WHERE id = ?").bind(id).first<EventType>(); return et && parsed(et); };
 /** Names as a sentence has them. */

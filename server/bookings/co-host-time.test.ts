@@ -41,3 +41,24 @@ test("bookings joined before this step get their time from it", () => {
   for (const f of files.slice(step)) raw.exec(readFileSync(join(dir, f), "utf8"));
   assert.equal((raw.prepare("SELECT start_utc AS s FROM booking_hosts").get() as any).s, 5000);
 });
+
+// An empty start on a joined row would hide the booking and let the same person be booked again.
+test("someone who joined a booking can't be booked again then, after a move, or when the row was written as before this step", async () => {
+  const s = await setup();
+  const team = await s.make({ mode: "collective" });
+  await s.call(s.cy, "create_event_type", { slug: "own", title: "Own", minutes: 60 });
+  const own = async (start: number) => { const r = await s.web("/api/book", { handle: "cy", slug: "own", start, name: "Other", email: `other${start}@example.com` }); return r.status === 201 ? "booked" : r.json.error; };
+  const taken = "That time is no longer open";
+  // A week apart: a row left at its old time is only missed once the new one is more than a day away.
+  const at = day(3) + 10 * HOUR, to = day(10) + 10 * HOUR, before = day(17) + 10 * HOUR;
+  const made = await s.reserve(at);
+  assert.equal(made.status, 201, made.text);
+  assert.equal(await own(at), taken);
+  assert.equal((await s.web(`/api/manage/${made.json.manage_url.split("/").pop()}/reschedule`, { start: to })).status, 200);
+  assert.equal(await own(to), taken);
+  assert.equal(await own(at), "booked");
+  // The two statements older code writes, with no start on the joined row.
+  s.raw.prepare("INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, status, created_at, manage_hash, guest_tz) VALUES ('old', ?, 'ava', ?, ?, 'G', 'g@example.com', 'confirmed', 1, 'old', 'UTC')").run(team.id, before, before + HOUR);
+  s.raw.prepare("INSERT INTO booking_hosts (booking_id, user_id) SELECT id, ? FROM bookings WHERE id = ?").run("cy", "old");
+  assert.equal(await own(before), taken);
+});
