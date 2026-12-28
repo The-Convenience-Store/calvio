@@ -7,7 +7,7 @@
 
 use crate::server::{Session, VERSION, agent, end_session, remember, server_from, token_ok};
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as B64};
 use security_framework::item::{ItemClass, ItemSearchOptions, Reference, SearchResult};
 use security_framework::os::macos::keychain::{KeychainUserInteractionLock, SecKeychain};
 use security_framework::os::macos::passwords::find_generic_password;
@@ -343,7 +343,16 @@ fn end_page(name: &str, done: &Result<String, Failed>) -> String {
         Err(Failed::TooOld) => ("failed", "Sign-in didn’t finish", "This version of the app is too old to sign in. Update it, then try again."),
         Err(Failed::Cancelled | Failed::Other(_)) => ("failed", "Sign-in didn’t finish", "Try again."),
     };
-    include_str!("../../desktop/page/signed-in.html").replace("{state}", state).replace("{head}", head).replace("{text}", text).replace("{name}", name)
+    // The page and what goes in it are the desktop app's. Filling a slot the page doesn't have does nothing, so this
+    // suits the page with {state} and the one that carries its own colours and fonts.
+    include_str!("../../desktop/page/signed-in.html")
+        .replace("{state}", state)
+        .replace("{head}", head)
+        .replace("{text}", text)
+        .replace("{name}", name)
+        .replace("{tokens}", include_str!("../../desktop/page/tokens.css"))
+        .replace("{body-font}", &STANDARD.encode(include_bytes!("../../desktop/page/fonts/inter-tight-latin.woff2")))
+        .replace("{heading-font}", &STANDARD.encode(include_bytes!("../../desktop/page/fonts/newsreader-display.woff2")))
 }
 
 /// The code from a request line like "GET /?code=abc HTTP/1.1".
@@ -422,13 +431,28 @@ mod tests {
         const TOKEN: &str = r#"{"token":"abc-DEF_123-abc-DEF_123"}"#;
         let saves = |_: &str| Ok(());
         let page = |status, body, save: fn(&str) -> Result<(), String>| end_page("Calvio", &redeem(&one_answer(status, body), "code", "proof", save));
-        assert!(page("200 OK", TOKEN, saves).contains("You’re signed in."));
+        assert!(page("200 OK", TOKEN, saves).contains("You’re signed in"));
         let refused = page("400 Bad Request", "{}", saves);
         let too_old = page("426 Upgrade Required", "{}", saves);
         for failed in [&refused, &too_old, &page("200 OK", "{}", saves), &page("200 OK", TOKEN, |_| Err("the keychain said no".into()))] {
-            assert!(failed.contains("Sign-in didn’t finish.") && !failed.contains("signed in"), "{failed}");
+            assert!(failed.contains("Sign-in didn’t finish") && !failed.contains("signed in"), "{failed}");
         }
         assert!(too_old.contains("too old") && !refused.contains("too old"));
+    }
+
+    #[test]
+    fn no_slot_is_left_in_the_page_that_goes_out() {
+        for done in [Ok(String::new()), Err(Failed::TooOld), Err(Failed::Cancelled), Err(Failed::Other("made up".into()))] {
+            let page = end_page("Calvio", &done);
+            // A word in braces and nothing else. A style rule has spaces and colons between its braces.
+            let left: Vec<&str> = page
+                .split('{')
+                .skip(1)
+                .filter_map(|after| after.split_once('}').map(|(inside, _)| inside))
+                .filter(|inside| !inside.is_empty() && inside.chars().all(|c| c.is_ascii_lowercase() || c == '-' || c == '_'))
+                .collect();
+            assert!(left.is_empty(), "{done:?} goes out with {left:?}");
+        }
     }
 
     #[test]
