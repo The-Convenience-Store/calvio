@@ -381,7 +381,7 @@ if ($("form")) $("form").onsubmit = async (e) => {
   // A Turnstile token works once, so a failed try needs a fresh one.
   if (!r.ok) { if (window.turnstile) turnstile.reset(); $("err").hidden = false; $("err").textContent = body.error || say("Your answers did not go through. Try again."); return; }
   $("ask").hidden = true; $("done").hidden = false; $("done").focus();
-  if ($("mine")) $("mine").value = location.origin + "/poll/" + cfg.token + "/" + body.edit;
+  if ($("mine")) $("mine").value = location.origin + keep("/poll/" + cfg.token + "/" + body.edit);
 };
 if ($("copy")) $("copy").onclick = async () => {
   $("mine").select();

@@ -333,3 +333,12 @@ test("a poll with its time picked still says whose time it shows", async () => {
   await tool("confirm_poll", { id: p.id, option_id: p.options[0].id, confirm: true });
   assert.equal((await run(p, "?lang=de")).zone(), zoneLine("de"));
 });
+
+test("a guest's own link to their answers keeps the language they picked", async () => {
+  const p = await make();
+  for (const [query, want] of [["?lang=de", "?lang=de"], ["", ""]]) {
+    const { $ } = await run(p, query);
+    await $("form").onsubmit({ preventDefault() {}, target: { querySelectorAll: () => [] } });
+    assert.equal($("mine").value, "https://book.test/poll/" + tokenOf(p) + "/mine" + want);
+  }
+});
