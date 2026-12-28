@@ -20,9 +20,9 @@ const servers = [];
 export const logs = [];
 export const check = (name, ok, got) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "  got " + JSON.stringify(got)?.slice(0, 600)}`); if (!ok) failed++; };
 
-/** Starts wrangler dev and waits until `url` answers. */
+/** Starts wrangler dev and waits until `url` answers. Another Worker keeps its own files: two servers on the same ones lock each other out. */
 export async function serve(args, cwd, url) {
-  const server = spawn(wrangler, ["dev", "--ip", "127.0.0.1", "--inspector-port", "0", "--persist-to", dir, ...args], { cwd, env, detached: true });
+  const server = spawn(wrangler, ["dev", "--ip", "127.0.0.1", "--inspector-port", "0", "--persist-to", cwd === app ? dir : cwd, ...args], { cwd, env, detached: true });
   servers.push(server);
   for (const out of [server.stdout, server.stderr]) out.on("data", (d) => logs.push(String(d)));
   for (let i = 0; ; i++) {
