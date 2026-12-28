@@ -1,0 +1,3 @@
+# Where the shared screen parts read this app's colours.
+[env]
+UI_TOKENS = { value = "../../server/pages/tokens.css", relative = true }

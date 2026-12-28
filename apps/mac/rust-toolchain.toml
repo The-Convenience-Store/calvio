@@ -1,0 +1,4 @@
+# The toolchain the pinned GPUI needs. Run cargo from this folder.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
