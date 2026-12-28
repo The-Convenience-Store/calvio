@@ -67,3 +67,14 @@ test("a host whose times can't be read is named in the log, and the others' stil
   assert.ok((await slots(1)).length > 0);
   assert.ok(logged.mock.calls.some((l) => l.arguments.includes("bo")), "bo is named");
 });
+
+test("moving a booking checks that one booking, not the host's whole history", async () => {
+  const { env, make, slots, raw } = await setup();
+  await make({ host_ids: ["ava"] });
+  const asked: string[] = [], prepare = env.DB.prepare;
+  env.DB.prepare = (sql: string) => (asked.push(sql), prepare(sql));
+  await slots(7);
+  const one = asked.find((s) => /FROM bookings b WHERE b\.id = \?/.test(s))!;
+  const plan = raw.prepare("EXPLAIN QUERY PLAN " + one).all(...Array(one.split("?").length - 1).fill("[]")).map((r: any) => r.detail).join("\n");
+  assert.doesNotMatch(plan, /bookings_user_time/, plan);
+});

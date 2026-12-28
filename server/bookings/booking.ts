@@ -595,7 +595,9 @@ export async function openSlotsOf(db: D1Database, cal: Calendar, people: [User, 
         WHERE ${TAKES("b")} AND +b.status IN ('confirmed', 'pending') AND b.id <> ? AND b.start_utc < ? AND b.end_utc > ?`)
         .bind(...takes(idsOf([user]), lo, hi), excludeId, hi, lo),
       // The booking being moved still sits on the outside calendar; its time shouldn't count against itself.
-      db.prepare(`SELECT b.start_utc AS start, b.end_utc AS "end" FROM bookings b WHERE b.id = ? AND ${TAKES("b")}`).bind(excludeId, ...takes(idsOf([user]))),
+      // Asked of that one booking: TAKES would list this person's whole history to find it.
+      db.prepare(`SELECT b.start_utc AS start, b.end_utc AS "end" FROM bookings b WHERE b.id = ? AND (b.user_id = ? OR EXISTS (SELECT 1 FROM booking_hosts h WHERE h.booking_id = b.id AND h.user_id = ?))`)
+        .bind(excludeId, user.id, user.id),
       db.prepare("SELECT date, start_min AS startMin, end_min AS endMin FROM date_overrides WHERE user_id = ? AND set_id IS ? AND date >= ? AND date <= ?")
         .bind(user.id, setId, isoDay(localDay(lo, user.timezone)), isoDay(localDay(hi, user.timezone))),
     ];
