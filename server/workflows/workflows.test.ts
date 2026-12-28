@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import worker from "../index.ts";
 import { exportData } from "../account/account.ts";
-import { flush, manageToken, type Mail } from "../mail/email.ts";
+import { flush, Held, manageToken, type Mail } from "../mail/email.ts";
 import { runTool } from "../assistant/mcp.ts";
 import { DAILY, queueWorkflows } from "./workflows.ts";
 
@@ -269,4 +269,17 @@ test("500 due at once all go, once each, a bounded number per run, using the ind
   await queueWorkflows(s.env);
   assert.equal(new Set(s.mails().map((m) => m.booking_id)).size, 500);
   await queueWorkflows(s.env, now - 1);
+});
+
+test("a reminder the daily cap held past its meeting is not sent, a follow-up still is", async (t) => {
+  const s = setup(), ava = s.owner("ava"), now = Date.now();
+  await s.add(ava, { trigger: "before_start", offset_min: 60, subject: "Before" });
+  await s.add(ava, { trigger: "after_end", offset_min: 0, subject: "After" });
+  s.book("ava", now + 30 * MIN); s.book("ava", now - HOUR);
+  await queueWorkflows(s.env);
+  await flush(s.env, async () => { throw new Held("Daily email cap", now + HOUR); });
+  t.mock.method(Date, "now", () => now + 2 * HOUR);
+  const sent: string[] = [];
+  await flush(s.env, async (m) => { sent.push(m.subject); });
+  assert.deepEqual(sent, ["After"]);
 });
