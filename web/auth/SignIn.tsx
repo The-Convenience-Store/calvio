@@ -7,13 +7,15 @@ import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { config, inDesktop } from "../api";
 import { HeroArt } from "../ui/HeroArt";
+import { FirstPage } from "./FirstPage";
 
 export function SignIn() {
+  if (config.hosted) return <FirstPage />;
   return (
     <div className="grid min-h-svh grid-cols-1 lg:grid-cols-2">
       <div className="hidden lg:block"><HeroArt /></div>
       <main className="flex flex-col items-center justify-center gap-10 p-6 md:p-10">
-        {config.hosted || inDesktop ? <Account /> : config.signin?.setup ? <SetUp /> : <SelfHosted />}
+        {inDesktop ? <Account /> : config.signin?.setup ? <SetUp /> : <SelfHosted />}
         <nav aria-label="Legal" className="flex gap-4 text-sm text-muted-foreground">
           <a href="/privacy" className="hover:text-foreground">Privacy</a>
           <a href="/terms" className="hover:text-foreground">Terms</a>
@@ -24,13 +26,13 @@ export function SignIn() {
 }
 
 
-/** Hosted, or the desktop app: signing in happens on the store's account page or in the browser. Shown after signing out, or when sign-in didn't finish. */
+/** The desktop app: signing in happens in the browser. Shown after signing out, or when sign-in didn't finish. */
 function Account() {
   return (
     <div className="grid w-full max-w-sm gap-6">
       <div className="grid gap-2">
         <h1 className="text-3xl font-semibold tracking-tight">Sign in to {config.appName}</h1>
-        <p className="text-muted-foreground">{config.hosted ? "Use your email, Google or GitHub. New here? Signing in creates your account." : "Your browser opens to sign in, then brings you back here."}</p>
+        <p className="text-muted-foreground">Your browser opens to sign in, then brings you back here.</p>
       </div>
       {config.error && <p role="alert" className="text-sm text-destructive">{config.error}</p>}
       <Button asChild size="lg" className="h-auto min-h-11 whitespace-normal"><a href="/login">Sign in or sign up</a></Button>

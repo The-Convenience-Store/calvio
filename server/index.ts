@@ -102,7 +102,7 @@ async function appPage(req: Request, env: B.Env) {
 }
 
 // The owner app, built from web/ into web/dist. The Worker fills in the page's settings, so the app name is never hard-coded.
-async function ownerApp(req: Request, env: B.Env, config: { page: "signin" | "dashboard"; error?: string; hosted?: boolean; local?: boolean; signin?: SignInConfig }, status = 200): Promise<Response> {
+async function ownerApp(req: Request, env: B.Env, config: { page: "signin" | "dashboard"; error?: string; hosted?: boolean; local?: boolean; desktop?: string | null; signin?: SignInConfig }, status = 200): Promise<Response> {
   const page = await appPage(req, env);
   if (!page) return new Response("The owner app isn't built. Run npm run build.", { status: 503 });
   const title = config.page === "signin" ? "Sign in" : env.APP_NAME;
@@ -116,7 +116,7 @@ async function ownerApp(req: Request, env: B.Env, config: { page: "signin" | "da
 type SignInConfig = { setup: boolean; desktop: string | null; methods: ReturnType<typeof S.methods>; local: boolean; updates: boolean };
 /** The sign-in page. On a self-hosted server it carries which methods are on, whether the server still needs its setup, and the desktop app's request. */
 async function signInPage(req: Request, env: B.Env, desktop: string | null, error?: string, status = 200) {
-  if (A.hosted(env)) return ownerApp(req, env, { page: "signin", hosted: true, error }, status);
+  if (A.hosted(env)) return ownerApp(req, env, { page: "signin", hosted: true, error, desktop }, status);
   return ownerApp(req, env, { page: "signin", hosted: false, error, signin: { setup: await S.needsSetup(env), desktop, methods: S.methods(env), local: S.setupOpen(env), updates: T.telemetryOn(env) } }, status);
 }
 
@@ -297,9 +297,10 @@ async function route(req: Request, env: B.Env): Promise<Response> {
         return redirect("/auth/cloudflare" + (desktop ? "?desktop=" + desktop : ""));
       return signInPage(req, env, desktop);
     }
-    // Signed out on purpose: show the sign-in screen, so the account service doesn't sign them straight back in.
-    if (url.searchParams.has("out")) return signInPage(req, env, null);
-    const { to, cookie } = await A.startLogin(req, env, desktop);
+    // Our own page comes first, and also after signing out, so the account service doesn't sign them straight back in.
+    const way = url.searchParams.get("provider");
+    if (way !== "google" && way !== "email") return signInPage(req, env, desktop);
+    const { to, cookie } = await A.startLogin(req, env, desktop, way);
     return redirect(to, cookie);
   }
   // Self-hosted sign-in. The page's own calls are JSON from this site only, so another site can't sign a visitor in to its account.

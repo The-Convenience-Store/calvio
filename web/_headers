@@ -8,3 +8,5 @@
   Cache-Control: public, max-age=86400
 /app/hero.svg
   Cache-Control: public, max-age=86400
+/app/google-g.svg
+  Cache-Control: public, max-age=86400

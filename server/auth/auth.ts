@@ -181,7 +181,7 @@ export function checkDesktop(desktop: unknown): string | null {
 }
 
 /** Where /login sends the browser, with the state cookie that must come back with it. */
-export async function startLogin(req: Request, env: Env, desktop: string | null) {
+export async function startLogin(req: Request, env: Env, desktop: string | null, provider: "google" | "email") {
   checkDesktop(desktop);
   const origin = new URL(req.url).origin;
   const state = randomToken(), verifier = randomToken();
@@ -189,7 +189,7 @@ export async function startLogin(req: Request, env: Env, desktop: string | null)
   to.search = new URLSearchParams({
     client_id: env.ACCOUNT_CLIENT_ID ?? "", redirect_uri: origin + "/auth/callback", state, response_type: "code",
     code_challenge: await challengeOf(verifier), code_challenge_method: "S256",
-    resource: env.APP_AUDIENCE ?? "", scope: `${env.APP_ID}:read ${env.APP_ID}:write offline_access`,
+    resource: env.APP_AUDIENCE ?? "", scope: `${env.APP_ID}:read ${env.APP_ID}:write offline_access`, provider,
   }).toString();
   return { to: to.toString(), cookie: `${STATE}=${state}~${verifier}${desktop ? "~" + desktop : ""}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=600${secure(req)}` };
 }

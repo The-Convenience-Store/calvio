@@ -90,7 +90,7 @@ function browser() {
 
 /** Signs in through the account service, as the browser would. */
 async function signIn(b = browser(), desktop = "") {
-  const start = await b.call("GET", "/login" + (desktop ? "?desktop=" + desktop : ""));
+  const start = await b.call("GET", "/login?provider=google" + (desktop ? "&desktop=" + desktop : ""));
   assert.equal(start.status, 303);
   const to = new URL(start.headers.get("location")!);
   assert.equal(to.origin + to.pathname, ACCOUNT + "/authorize");
@@ -124,9 +124,43 @@ test("signing in through the account service makes an owner with a handle from t
   assert.ok(!stored.some((s) => s.id_hash === b.jar.owner_session), "only the hash is stored");
 });
 
+const pageConfig = async (res: Response) => JSON.parse((await res.text()).match(/<script[^>]*id="config"[^>]*>(.*?)<\/script>/s)![1]);
+
+test("hosted: /login is our own page, and only a chosen way goes to the account service", async () => {
+  const b = browser();
+  for (const path of ["/login", "/login?out", "/login?provider=github", "/login?provider=", "/login?provider=google%20x"]) {
+    const res = await b.call("GET", path);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get("location"), null, path);
+    assert.deepEqual([(await pageConfig(res)).page, res.headers.getSetCookie().length], ["signin", 0], path);
+  }
+  for (const way of ["google", "email"]) {
+    const res = await b.call("GET", `/login?provider=${way}`);
+    assert.equal(res.status, 303);
+    const to = new URL(res.headers.get("location")!);
+    assert.equal(to.origin + to.pathname, ACCOUNT + "/authorize");
+    assert.equal(to.searchParams.get("provider"), way);
+  }
+});
+
+test("hosted: the page keeps the desktop app's request for its buttons", async () => {
+  const desktop = "45678." + "a".repeat(43);
+  assert.equal((await pageConfig(await browser().call("GET", "/login?desktop=" + desktop))).desktop, desktop);
+});
+
+test("hosted: a no at Google comes back to the same page with its reason", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const b = browser();
+  const to = new URL((await b.call("GET", "/login?provider=google")).headers.get("location")!);
+  const back = await b.call("GET", `/auth/callback?error=access_denied&state=${to.searchParams.get("state")}`);
+  assert.equal(back.status, 400);
+  const page = await pageConfig(back);
+  assert.deepEqual([page.page, page.hosted, page.error], ["signin", true, "Sign-in didn't finish. Try again."]);
+});
+
 test("the callback needs the state from the same browser and a good code", async () => {
   const b = browser();
-  const to = new URL((await b.call("GET", "/login")).headers.get("location")!);
+  const to = new URL((await b.call("GET", "/login?provider=google")).headers.get("location")!);
   assert.equal((await b.call("GET", "/auth/callback?code=good&state=wrong")).status, 400);
   assert.equal((await browser().call("GET", `/auth/callback?code=good&state=${to.searchParams.get("state")}`)).status, 400);
   assert.equal((await b.call("GET", `/auth/callback?code=bad&state=${to.searchParams.get("state")}`)).status, 400);
@@ -137,7 +171,7 @@ test("a failed sign-in logs its step and status, and never the code, a token or 
   const log = t.mock.method(console, "error", () => {});
   const last = () => log.mock.calls.at(-1)!.arguments.join(" ");
   const b = browser();
-  const to = new URL((await b.call("GET", "/login")).headers.get("location")!);
+  const to = new URL((await b.call("GET", "/login?provider=google")).headers.get("location")!);
   await b.call("GET", `/auth/callback?code=secret-code&state=${to.searchParams.get("state")}`);
   assert.equal(last(), "sign-in failed at the code exchange step, status 400");
   claims = { aud: "https://other.test" };

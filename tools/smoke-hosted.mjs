@@ -81,7 +81,7 @@ const assistant = (method, params, scope) => fetch(`http://127.0.0.1:${platformP
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).then((r) => r.json());
 /** Goes to Platform's sign-in and comes back with a code. */
 async function signIn(desktop = "") {
-  const q = new URL((await go("/login" + desktop)).to).searchParams, code = randomBytes(8).toString("hex");
+  const q = new URL((await go("/login?provider=google" + desktop.replace("?", "&"))).to).searchParams, code = randomBytes(8).toString("hex");
   asked.set(code, q);
   return go(`/auth/callback?code=${code}&state=${q.get("state")}`);
 }
