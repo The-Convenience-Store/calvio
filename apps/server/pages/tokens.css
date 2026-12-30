@@ -1,0 +1,71 @@
+/* The store's kit 1.0 colours and type, the one place they live. The dashboard imports this file, the guest pages
+   read it as text (apps/server/pages/theme.ts), and the desktop start page links a copy (apps/desktop/page/tokens.css, kept identical by a test).
+   Cream paper, ink text, grey nights, and teal as Calvio's one accent. Red is only for what can't be undone.
+   An owner's own colours replace the accent on their guest pages (apps/server/pages/brand.ts). */
+:root {
+  --radius: 0.5rem;
+  --font: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader", Georgia, serif;
+  --background: #f4eee3;
+  /* Behind cards on the guest pages, the dashboard and the desktop start page. */
+  --canvas: #f4eee3;
+  --foreground: #17130f;
+  --card: #fbf8f2;
+  --card-foreground: var(--foreground);
+  --popover: #fffdf8;
+  --popover-foreground: var(--foreground);
+  --primary: #036e74;
+  /* The chosen teal, for the mark and large areas. No words on it. */
+  --mark: #06949c;
+  --primary-foreground: #ffffff;
+  --secondary: #efe7d8;
+  --secondary-foreground: var(--foreground);
+  --muted: #efe7d8;
+  --muted-foreground: #6b6259;
+  --accent: color-mix(in srgb, var(--primary) 13%, var(--card));
+  --accent-foreground: var(--foreground);
+  --destructive: #b91c1c;
+  --border: #e3d9c8; /* dividers only; anything that marks a control uses --input (3:1, WCAG 1.4.11) */
+  --input: #8a8277;
+  --ring: var(--primary);
+  /* The quiet panel: the sign-in art, the guest page's host panel and the next meeting. */
+  --brand: #efe7d8;
+  --brand-foreground: var(--foreground);
+  --brand-muted: #6b6259;
+  /* Small nudges only. */
+  --sun: var(--primary);
+  --sun-foreground: var(--primary-foreground);
+  --sun-soft: var(--accent);
+  --sun-soft-foreground: var(--foreground);
+  /* Open time, and connections that work. */
+  --open: var(--accent);
+  --open-foreground: var(--foreground);
+  --sidebar: var(--brand);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: transparent;
+  --sidebar-ring: var(--ring);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e;
+    --canvas: #1c1c1e;
+    --foreground: #ededed;
+    --card: #26262a;
+    --popover: #2d2d32;
+    --primary: #3fb8bf;
+    --primary-foreground: #1c1c1e;
+    --secondary: #2d2d32;
+    --muted: #2d2d32;
+    --muted-foreground: #a1a1a1;
+    --destructive: #f87171;
+    --border: #3a3a3f;
+    --input: #808080;
+    --brand: #18181a;
+    --brand-muted: #a1a1a1;
+  }
+}

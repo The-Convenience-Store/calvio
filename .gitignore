@@ -13,12 +13,9 @@
 !/AGENTS.md
 !/THIRD_PARTY_NOTICES.md
 !/.githooks/
-!/server/
-!/web/
 !/apps/
 !/crates/
 !/docs/
-!/migrations/
 !/package.json
 !/package-lock.json
 !/tsconfig.json
@@ -49,4 +46,4 @@ wrangler.deploy.toml
 .DS_Store
 node_modules
 target/
-/web/dist/
+/apps/web/dist/

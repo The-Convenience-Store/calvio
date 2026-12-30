@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 export const app = resolve(process.argv[2] ?? join(import.meta.dirname, ".."));
 export const wrangler = join(app, "node_modules/.bin/wrangler");
 if (!existsSync(wrangler)) throw new Error(`No wrangler in ${app}/node_modules`);
-mkdirSync(join(app, "web/dist"), { recursive: true }); // the config names it; a build isn't needed to book
+mkdirSync(join(app, "apps/web/dist"), { recursive: true }); // the config names it; a build isn't needed to book
 
 export const dir = mkdtempSync(join(tmpdir(), "calvio-run-"));
 export const env = { ...process.env, HOME: dir, WRANGLER_SEND_METRICS: "false", CI: "true" };

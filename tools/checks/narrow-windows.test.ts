@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const read = (file: string) => readFileSync(new URL(`../../web/${file}`, import.meta.url), "utf8");
+const read = (file: string) => readFileSync(new URL(`../../apps/web/${file}`, import.meta.url), "utf8");
 
 // At double text on a phone the two footer buttons don't fit side by side, and a row that can't wrap pushes Cancel off the left edge.
 test("the editors' Save and Cancel can wrap", () => {

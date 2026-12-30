@@ -22,11 +22,11 @@ const tool = (name, args) => must("/api/action", { tool: name, args });
 
 await run("SMOKE", async () => {
   // Every migration in one call: applying them one by one takes most of a minute.
-  const sql = join(dir, "all.sql"), from = join(app, "migrations");
+  const sql = join(dir, "all.sql"), from = join(app, "apps/server/migrations");
   writeFileSync(sql, readdirSync(from).filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(join(from, f), "utf8")).join("\n;\n"));
   execFileSync(wrangler, ["d1", "execute", "DB", "--local", "--persist-to", dir, "--file", sql, "-y"], { cwd: app, env, stdio: "ignore" });
   // The files a build puts there by copying, so this runs without one.
-  cpSync(join(app, "web/public"), join(app, "web/dist/app"), { recursive: true }); copyFileSync(join(app, "web/_headers"), join(app, "web/dist/_headers"));
+  cpSync(join(app, "apps/web/public"), join(app, "apps/web/dist/app"), { recursive: true }); copyFileSync(join(app, "apps/web/_headers"), join(app, "apps/web/dist/_headers"));
   await serve(["--port", String(port), "--var", "OWNER_TOKEN:smoke-setup-code", "--var", "LINK_KEY:smoke-link-key", "--var", "TOKEN_KEY:" + "11".repeat(32)], app, base + "/login");
 
   const file = async (path) => { const r = await fetch(base + "/app/" + path, { redirect: "manual" }); await r.arrayBuffer(); return { status: r.status, kept: r.headers.get("cache-control") }; };

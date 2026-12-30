@@ -1,7 +1,7 @@
 /* The store's kit 1.0 colours and type, the one place they live. The dashboard imports this file, the guest pages
-   read it as text (server/pages/theme.ts), and the desktop start page links a copy (apps/desktop/page/tokens.css, kept identical by a test).
+   read it as text (apps/server/pages/theme.ts), and the desktop start page links a copy (apps/desktop/page/tokens.css, kept identical by a test).
    Cream paper, ink text, grey nights, and teal as Calvio's one accent. Red is only for what can't be undone.
-   An owner's own colours replace the accent on their guest pages (server/pages/brand.ts). */
+   An owner's own colours replace the accent on their guest pages (apps/server/pages/brand.ts). */
 :root {
   --radius: 0.5rem;
   --font: "Inter Tight", ui-sans-serif, system-ui, sans-serif;

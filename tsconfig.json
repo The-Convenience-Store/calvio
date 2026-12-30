@@ -11,6 +11,6 @@
     "resolveJsonModule": true,
     "skipLibCheck": true
   },
-  "include": ["server"],
-  "exclude": ["server/**/*.test.ts", "server/test"]
+  "include": ["apps/server"],
+  "exclude": ["apps/server/**/*.test.ts", "apps/server/test"]
 }

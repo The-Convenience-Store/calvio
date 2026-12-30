@@ -48,7 +48,7 @@ jobs:
       - run: cd crates/slots && cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
       - run: cd crates/slots && cargo test --locked
       - run: sh tools/build-slots.sh
-      - run: git diff --exit-code -- server/slots/slots.wasm
+      - run: git diff --exit-code -- apps/server/slots/slots.wasm
 
   desktop:
     if: github.event_name == 'workflow_dispatch'

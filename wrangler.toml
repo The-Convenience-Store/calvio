@@ -1,10 +1,10 @@
 name = "calvio"
-main = "server/index.ts"
+main = "apps/server/index.ts"
 compatibility_date = "2026-11-01"
 # So a logged error points at our own files and lines, not the bundle's.
 upload_source_maps = true
 
-# The guest pages read the shared colours (server/pages/tokens.css) as text.
+# The guest pages read the shared colours (apps/server/pages/tokens.css) as text.
 [[rules]]
 type = "Text"
 globs = ["**/*.css"]
@@ -22,17 +22,17 @@ APP_NAME = "Calvio"
 binding = "DB"
 database_name = "calvio"
 database_id = "local"
-migrations_dir = "migrations"
+migrations_dir = "apps/server/migrations"
 
 # Owner photos. Optional: without this binding the app runs with photos off.
 [[r2_buckets]]
 binding = "PHOTOS"
 bucket_name = "calvio-photos"
 
-# The owner app, built from web/ by npm run build. A file that exists goes straight out from near the visitor, cached as web/_headers says.
+# The owner app, built from apps/web/ by npm run build. A file that exists goes straight out from near the visitor, cached as apps/web/_headers says.
 # Everything else asks the Worker, and so does the app's page, which the Worker fills in.
 [assets]
-directory = "./web/dist"
+directory = "./apps/web/dist"
 binding = "ASSETS"
 run_worker_first = ["/app", "/app/", "/app/index*"]
 
@@ -40,10 +40,10 @@ run_worker_first = ["/app", "/app/", "/app/index*"]
 # Database ids and staging's two addresses are filled in by the deploy workflow from GitHub settings, so no account detail is committed.
 # APP_ID, props.app and APP_AUDIENCE must match Platform's entry, or nobody can sign in.
 # Staging has no photo storage, so photos are off there.
-# Their entry (server/hosted.ts) adds what Platform calls. Secrets for each are set with: npx wrangler secret put NAME --env staging (or production)
+# Their entry (apps/server/hosted.ts) adds what Platform calls. Secrets for each are set with: npx wrangler secret put NAME --env staging (or production)
 
 [env.staging]
-main = "server/hosted.ts"
+main = "apps/server/hosted.ts"
 name = "booking-api-staging"
 # No second address beside its own.
 workers_dev = false
@@ -76,10 +76,10 @@ props = { app = "booking" }
 binding = "DB"
 database_name = "booking-staging"
 database_id = "SET_BY_DEPLOY"
-migrations_dir = "migrations"
+migrations_dir = "apps/server/migrations"
 
 [env.production]
-main = "server/hosted.ts"
+main = "apps/server/hosted.ts"
 name = "booking-api"
 workers_dev = false
 routes = [{ pattern = "calvio.theconveniencestore.ai", custom_domain = true }]
@@ -111,7 +111,7 @@ props = { app = "booking" }
 binding = "DB"
 database_name = "booking"
 database_id = "SET_BY_DEPLOY"
-migrations_dir = "migrations"
+migrations_dir = "apps/server/migrations"
 
 [[env.production.r2_buckets]]
 binding = "PHOTOS"

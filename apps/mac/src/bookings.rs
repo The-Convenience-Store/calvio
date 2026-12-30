@@ -1,4 +1,4 @@
-// What the Bookings screen shows, with the tool and the choices of web/bookings/Bookings.tsx. `view` draws it.
+// What the Bookings screen shows, with the tool and the choices of apps/web/bookings/Bookings.tsx. `view` draws it.
 // The reads block, so the screen calls them off the main thread. Names, answers and reasons are guests' own words.
 
 use crate::model::{self, Booking, Profile, Status, clean, clean_lines};

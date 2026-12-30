@@ -1,4 +1,4 @@
-// The Event types screen, with the tools and words of web/events/EventTypes.tsx.
+// The Event types screen, with the tools and words of apps/web/events/EventTypes.tsx.
 // New and edit open the web. Titles, team names and needs are other people's words.
 
 use std::sync::PoisonError;

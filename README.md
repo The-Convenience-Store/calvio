@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/public/favicon.svg" width="96" height="96" alt="Calvio mark, an open ring and a dot">
+  <img src="apps/web/public/favicon.svg" width="96" height="96" alt="Calvio mark, an open ring and a dot">
   <br>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-AGPL--3.0--only-blue.svg" alt="AGPL-3.0-only licence"></a>
 </p>

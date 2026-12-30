@@ -1,5 +1,5 @@
 // What Today shows, read from the server's replies. No window, network or clock here. The choices are those of
-// web/bookings/Home.tsx; the words are the screen's. Names and titles are other people's text.
+// apps/web/bookings/Home.tsx; the words are the screen's. Names and titles are other people's text.
 
 use crate::version::web_link;
 use chrono::{DateTime, Local, TimeZone, Utc};

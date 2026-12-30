@@ -1,4 +1,4 @@
-// What the Mac app's Hours screen reads, checks and saves, with the tools and words of web/events/Availability.tsx.
+// What the Mac app's Hours screen reads, checks and saves, with the tools and words of apps/web/events/Availability.tsx.
 // Nothing is drawn here. Minutes count from midnight in the owner's timezone.
 
 use crate::model::clean;

@@ -9,7 +9,7 @@ const seed = readFileSync(join(root, "tools/seed/dev.sql"), "utf8");
 
 function migrated() {
   const db = new DatabaseSync(":memory:");
-  const dir = join(root, "migrations");
+  const dir = join(root, "apps/server/migrations");
   for (const f of readdirSync(dir).sort()) db.exec(readFileSync(join(dir, f), "utf8"));
   return db;
 }

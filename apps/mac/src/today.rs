@@ -136,7 +136,7 @@ pub type OnAct = Rc<dyn Fn(Act, &mut Window, &mut App)>;
 /// How many requests Today lists, as the web does.
 const ASKS: usize = 3;
 
-/// The words for what's coming, those of `web/bookings/Home.tsx`. `busy` holds the ids of pressed buttons.
+/// The words for what's coming, those of `apps/web/bookings/Home.tsx`. `busy` holds the ids of pressed buttons.
 pub fn state(bookings: &[Booking], me: &Profile, link: Option<&str>, old: Option<SharedString>, busy: &HashSet<String>, now: i64) -> State {
     let link: Option<SharedString> = link.map(|link| link.to_string().into());
     let today = model::today(bookings, now);

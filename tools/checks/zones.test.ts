@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cityOf, sameZone, search, zoneName } from "../../web/ui/zones.ts";
+import { cityOf, sameZone, search, zoneName } from "../../apps/web/ui/zones.ts";
 
 test("an old id reads as the city's name today", () => {
   assert.equal(cityOf("Asia/Calcutta"), "Kolkata");
@@ -46,13 +46,13 @@ test("UTC can be chosen again", () => {
 });
 
 test("the Hours page picks a timezone the same way", () => {
-  const page = readFileSync(new URL("../../web/events/Availability.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../../apps/web/events/Availability.tsx", import.meta.url), "utf8");
   assert.ok(page.includes("<TimezonePicker") && !page.includes('list="zones"'));
 });
 
 test("the calendar logos stay readable and are named in the notices", () => {
   const read = (p: string) => readFileSync(new URL("../../" + p, import.meta.url), "utf8");
-  assert.ok(read("web/ui/calendar-logos.tsx").includes("light-dark(#0f6cbd, #4ba0e8)"));
+  assert.ok(read("apps/web/ui/calendar-logos.tsx").includes("light-dark(#0f6cbd, #4ba0e8)"));
   assert.match(read("THIRD_PARTY_NOTICES.md"), /logos \|.*web\/ui\/calendar-logos\.tsx/);
-  assert.ok(!/Logo \/>\}Reconnect/.test(read("web/calendar/Calendars.tsx")));
+  assert.ok(!/Logo \/>\}Reconnect/.test(read("apps/web/calendar/Calendars.tsx")));
 });

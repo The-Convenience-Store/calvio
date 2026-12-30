@@ -34,7 +34,7 @@ CI runs these. Run them before you open a pull request, from the repo root.
 npm run typecheck && npm run check:unused && npm test && npm run build
 ```
 
-- **Changed `crates/slots`?** In that folder run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic` and `cargo test --locked`. Then, from the repo root, run `sh tools/build-slots.sh` and commit `server/slots/slots.wasm`. CI rebuilds it and fails if the bytes differ.
+- **Changed `crates/slots`?** In that folder run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic` and `cargo test --locked`. Then, from the repo root, run `sh tools/build-slots.sh` and commit `apps/server/slots/slots.wasm`. CI rebuilds it and fails if the bytes differ.
 - **Changed `apps/desktop/src-tauri` or `apps/desktop/page`?** In `apps/desktop/src-tauri` run the same `cargo clippy` and `cargo test` commands.
 - **Changed `apps/mac`?** Run what [docs/desktop.md](docs/desktop.md#the-new-mac-app) lists. CI doesn't check it yet.
 - **Changed a `Cargo.lock`?** From the repo root run `cargo audit --file` with its path.
@@ -42,16 +42,16 @@ npm run typecheck && npm run check:unused && npm test && npm run build
 
 ## Where things live
 
-- `server`: the Worker, with its tests. `server/index.ts` has the routes, `server/bookings/booking.ts` the booking rules, `server/assistant/mcp.ts` the tools.
-- `web`: the dashboard. `crates/slots`: the slot engine. `apps/desktop/src-tauri` and `apps/desktop/page`: the desktop app. `apps/mac`: the Mac app being rewritten in Rust with its own screens, not released yet, built as "Calvio Next" so it never replaces today's app. `apps/zapier`: the Zapier app.
-- `migrations`: the database, in numbered files. `docs`: the guides people read.
+- `apps/server`: the Worker, with its tests. `apps/server/index.ts` has the routes, `apps/server/bookings/booking.ts` the booking rules, `apps/server/assistant/mcp.ts` the tools.
+- `apps/web`: the dashboard. `crates/slots`: the slot engine. `apps/desktop/src-tauri` and `apps/desktop/page`: the desktop app. `apps/mac`: the Mac app being rewritten in Rust with its own screens, not released yet, built as "Calvio Next" so it never replaces today's app. `apps/zapier`: the Zapier app.
+- `apps/server/migrations`: the database, in numbered files. `docs`: the guides people read.
 
 ## House rules
 
-- **One place for each action.** The dashboard, the API and MCP call the same function. A new dashboard action is a tool in `server/assistant/mcp.ts`. If it affects someone else or can't be undone, it asks first with `confirm`, and `docs/mcp.md` says so.
-- **No database triggers**, because D1 counts a trigger's writes as part of yours, and the code reads that count to know whether a booking landed. **Every new table** is listed in `TABLES` in `server/account/erase.ts`, or a test fails. If it holds an owner's data, `server/account/account.ts` exports and deletes it too.
-- **Words guests see** go through `say` in `server/pages/words.ts`, with the English in `server/pages/words/en.ts` and a translation in every other file there.
-- **Tests sit beside the code**, as `server/name.test.ts`. They run on Node's own test runner.
+- **One place for each action.** The dashboard, the API and MCP call the same function. A new dashboard action is a tool in `apps/server/assistant/mcp.ts`. If it affects someone else or can't be undone, it asks first with `confirm`, and `docs/mcp.md` says so.
+- **No database triggers**, because D1 counts a trigger's writes as part of yours, and the code reads that count to know whether a booking landed. **Every new table** is listed in `TABLES` in `apps/server/account/erase.ts`, or a test fails. If it holds an owner's data, `apps/server/account/account.ts` exports and deletes it too.
+- **Words guests see** go through `say` in `apps/server/pages/words.ts`, with the English in `apps/server/pages/words/en.ts` and a translation in every other file there.
+- **Tests sit beside the code**, as `apps/server/name.test.ts`. They run on Node's own test runner.
 - **Never commit secrets or real people's data**, in code, tests, fixtures, screenshots or logs. Use made-up names, `example.com` addresses and phone numbers kept for fiction, such as `+1 415 555 0123`. Where a test needs a real mail provider's domain, keep the part before the @ too short to be anyone's.
 
 ## Pull requests

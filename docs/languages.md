@@ -30,7 +30,7 @@ To give every guest the same language, open **Settings** and choose it under **B
 
 ## Reading a draft
 
-If you speak one of the languages, read its file in `server/pages/words` from top to bottom. The English sentence is above each translation. Then turn it on with `GUEST_LANGS`, and book, move and cancel a meeting to see the sentences where they belong.
+If you speak one of the languages, read its file in `apps/server/pages/words` from top to bottom. The English sentence is above each translation. Then turn it on with `GUEST_LANGS`, and book, move and cancel a meeting to see the sentences where they belong.
 
 Look for these.
 
@@ -39,19 +39,19 @@ Look for these.
 - Nothing assumes whether the owner or the guest is a man or a woman.
 - Buttons are short enough for a phone.
 
-Once every line is read and fixed, take away the draft note at the top of the file, add the code to `READ` in `server/pages/words.ts`, and change its row in the table above.
+Once every line is read and fixed, take away the draft note at the top of the file, add the code to `READ` in `apps/server/pages/words.ts`, and change its row in the table above.
 
 ## Adding a language
 
-1. Copy `server/pages/words/es.ts` to a file named after the language's code, and translate each sentence. Keep the English above it as it is, and keep every gap such as `{name}`. Gaps can go in any order.
-2. Add the code and the language's own name to `LANGS`, and its list to `LISTS`, both in `server/pages/words.ts`.
+1. Copy `apps/server/pages/words/es.ts` to a file named after the language's code, and translate each sentence. Keep the English above it as it is, and keep every gap such as `{name}`. Gaps can go in any order.
+2. Add the code and the language's own name to `LANGS`, and its list to `LISTS`, both in `apps/server/pages/words.ts`.
 3. Run `npm run typecheck` and `npm test`. They fail when a sentence is missing, or when a gap isn't the same as in English. On a server, a missing sentence shows in English.
 
 Sentences with a number come in two forms, one for 1 and one for the rest. A language that needs more forms, like Polish or Arabic, needs that built first. So does one read from right to left.
 
 ## Changing an English sentence
 
-The English sentence is what the code looks up, so change it in `server/pages/words/en.ts`, in each language's file and where the code says it. The type check points to the ones you missed.
+The English sentence is what the code looks up, so change it in `apps/server/pages/words/en.ts`, in each language's file and where the code says it. The type check points to the ones you missed.
 
 ## With your AI
 
