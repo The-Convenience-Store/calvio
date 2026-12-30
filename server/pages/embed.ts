@@ -3,7 +3,7 @@ import { brandTokens } from "./brand.ts";
 // Booking pages inside other websites. Only the public profile, booking and form pages can be framed, and only with ?embed=1.
 
 /** Turns a profile or booking page into its framed version: no full-height layout, links that leave open in a new tab,
- * event links that stay framed, and the page's height told to the site around it. */
+ * event links that stay framed, and the page's height and its card's width told to the site around it. */
 export function embedPage(html: string): string {
   const head = `<base target="_blank"><style>
   body { background: transparent; }
@@ -17,8 +17,12 @@ export function embedPage(html: string): string {
 </style>`;
   const script = `<script>
 for (const a of document.querySelectorAll('.events a')) { a.target = "_self"; const q = new URLSearchParams(a.search); q.set("embed", "1"); a.search = q.toString(); }
-const tell = () => parent.postMessage({ type: "booking-embed:height", height: Math.ceil(document.documentElement.getBoundingClientRect().height) }, "*");
-new ResizeObserver(tell).observe(document.documentElement);
+// The widest its card gets, with .shell's 8px on each side. The time picker has no limit, so it sends NaN and gets all the room there is.
+const bookingCard = document.querySelector("main");
+const tell = () => parent.postMessage({ type: "booking-embed:height", height: Math.ceil(document.documentElement.getBoundingClientRect().height), width: parseFloat(getComputedStyle(bookingCard).maxWidth) + 16 }, "*");
+const sizes = new ResizeObserver(tell);
+sizes.observe(document.documentElement);
+sizes.observe(bookingCard);
 tell();
 addEventListener("keydown", (e) => { if (e.key === "Escape") parent.postMessage({ type: "booking-embed:close" }, "*"); });
 </script>`;
@@ -56,8 +60,13 @@ function start(origin) {
     if (e.origin !== origin || !e.data) return;
     if (e.data.type === "booking-embed:close" && dialog && dialog.open && dialog.querySelector("iframe")?.contentWindow === e.source) dialog.close();
     if (e.data.type !== "booking-embed:height") return;
-    for (const f of frames) if (f.contentWindow === e.source) f.style.height = e.data.height + "px";
+    for (const f of frames) if (f.contentWindow === e.source) {
+      f.style.height = e.data.height + "px";
+      if (f.parentNode === dialog) fit(e.data.width);
+    }
   });
+  // The popup is as wide as the card in it, so the close button is on its corner and a click beside it closes.
+  const fit = (width) => { dialog.style.width = "min(" + (width >= 200 && width <= 1040 ? width : 1040) + "px,calc(100vw - 24px))"; };
   const frame = (path) => {
     const f = document.createElement("iframe");
     const u = new URL(path, origin);
@@ -76,7 +85,7 @@ function start(origin) {
     if (!dialog) {
       dialog = document.createElement("dialog");
       dialog.setAttribute("aria-label", "Book a time");
-      dialog.style.cssText = "width:min(1040px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:0;border:0;border-radius:12px;overflow:auto;background:transparent";
+      dialog.style.cssText = "max-height:calc(100vh - 24px);padding:0;border:0;border-radius:12px;overflow:auto;background:transparent";
       const close = document.createElement("button");
       close.type = "button";
       close.textContent = "\\u00d7";
@@ -91,6 +100,7 @@ function start(origin) {
       dialog.append(style, close);
       document.body.append(dialog);
     }
+    fit();
     dialog.append(frame(path));
     dialog.showModal();
   };
