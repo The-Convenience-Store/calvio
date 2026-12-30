@@ -24,6 +24,7 @@ import { bookRun, cancelRun, finishRun, listRuns, planRun, restOf, rulesFor } fr
 import { zapierStatus } from "../hooks/zapier.ts";
 import { listTokens, revokeToken, signOutEverywhere } from "../auth/auth.ts";
 import { deleteAccount, exportData, HOLD_DAYS } from "../account/account.ts";
+import { gettingStarted } from "../account/getting-started.ts";
 import { finishSetup, markShared, quickStart } from "../account/setup.ts";
 import * as N from "./notes.ts";
 import { insights } from "../insights/insights.ts";
@@ -948,6 +949,12 @@ export const tools: Tool[] = [
     name: "mark_link_shared", description: "Note that the owner copied their page or an event type link to send it. Search engines may list their pages from then on.",
     inputSchema: { type: "object", properties: {} },
     run: (env, o) => markShared(env, o),
+  },
+  {
+    name: "getting_started",
+    description: "The getting started list on Today: whether a calendar is connected, a link was copied, and the visits to the page since. Null when there's no list. hide removes it for good.",
+    inputSchema: { type: "object", properties: { hide: { type: "boolean" }, seen_visits: { type: "boolean", description: "The visit numbers were shown to the owner" } } },
+    run: (env, o, a) => gettingStarted(env, o, a),
   },
   {
     name: "add_meeting_note",

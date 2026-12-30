@@ -11,4 +11,4 @@ export async function copy(text: string, done: string) {
 }
 
 /** Tells the server a link to the owner's page was copied. The copy has worked either way, so a failure stays quiet. */
-export const linkShared = () => void act("mark_link_shared").catch(() => {});
+export const linkShared = () => act("mark_link_shared").catch(() => {});

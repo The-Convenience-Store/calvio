@@ -14,9 +14,9 @@ import { Textarea } from "@/ui/textarea";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/ui/alert-dialog";
-import { act } from "../api";
-import { NotReady, SETTINGS } from "../ui/self-host";
 import { GoogleCalendarLogo, OutlookLogo } from "../ui/calendar-logos";
+import { act, config } from "../api";
+import { CloudSteps, GoogleGuide, NotReady, SETTINGS } from "../ui/self-host";
 import { calendarName, calendarsOf, type Account, type Calendars as All } from "./use-setup";
 
 const KIND = {
@@ -113,7 +113,9 @@ export function Calendars() {
           })}
         </ul>
       )}
-      {KINDS.filter((k) => !all.can_connect[k]).map((k) => <NotReady key={k} line={k === "caldav" ? "iCloud and other calendars aren't ready yet." : KIND[k].name + " isn't ready yet."}>{SETTINGS[k]}</NotReady>)}
+      {KINDS.filter((k) => !all.can_connect[k] && (config.hosted || k !== "google")).map((k) => <NotReady key={k} line={k === "caldav" ? "iCloud and other calendars aren't ready yet." : KIND[k].name + " isn't ready yet."}>{SETTINGS[k]}</NotReady>)}
+      {!config.hosted && !all.can_connect.google && <GoogleSteps />}
+      {config.local && <div className="grid gap-2"><h3 className="font-medium">Your links only work on this computer</h3><CloudSteps /></div>}
 
       <Dialog open={!!login} onOpenChange={(v) => { if (!v) setLogin(null); }}>
         <DialogContent>{login && <Login start={login} onDone={() => { setLogin(null); load(); }} />}</DialogContent>
@@ -134,6 +136,20 @@ export function Calendars() {
         </AlertDialogContent>
       </AlertDialog>
     </section>
+  );
+}
+
+/** On your own copy, the steps that set Google Calendar up. */
+function GoogleSteps() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="grid justify-items-start gap-2 text-sm text-muted-foreground">
+      <p>Google Calendar isn't ready yet.</p>
+      <Button variant="outline" onClick={() => setOpen(true)}>Set up Google Calendar</Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg"><GoogleGuide /></DialogContent>
+      </Dialog>
+    </div>
   );
 }
 

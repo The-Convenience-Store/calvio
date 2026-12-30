@@ -33,6 +33,7 @@ export async function exportData(env: Env, owner: User) {
     exported_at: new Date().toISOString(),
     profile: profileOf(owner),
     link_copied_at: owner.shared_at ?? null,
+    getting_started: { started_at: owner.started_at ?? null, visits_seen_at: owner.visits_seen_at ?? null },
     old_handles: (await all(env, "SELECT handle FROM old_handles WHERE user_id = ?", owner.id)).map((r: any) => r.handle),
     event_types: json((await all(env, "SELECT * FROM event_types WHERE user_id = ? ORDER BY rowid", owner.id)).map((e: any) => e.team_id ? { ...e, slug: e.slug.split("~")[0] } : e), "questions", "location", "after_booking", "write_calendar", "repeats", "lengths"),
     hour_sets: await listHours(env.DB, owner),

@@ -216,7 +216,7 @@ test("every tool is sorted into team work or someone's own", () => {
   const own = ["add_hours", "rename_hours", "remove_hours", "block_guest", "unblock_guest", "remove_from_waitlist", "cancel_series", "update_profile", "set_availability", "set_date_override", "remove_date_override", "create_single_use_link", "revoke_single_use_link", "create_poll", "update_poll", "close_poll", "confirm_poll", "create_form", "update_form", "delete_form",
     "test_form", "add_webhook", "update_webhook", "roll_webhook_secret", "remove_webhook", "add_workflow", "update_workflow", "remove_workflow", "test_workflow",
     "set_custom_domain", "remove_custom_domain", "connect_twilio", "set_text_setup", "disconnect_twilio", "set_default_calendar", "set_calendars", "disconnect_calendar", "set_outlook_calendars", "disconnect_outlook", "connect_caldav", "set_caldav_calendars", "disconnect_caldav",
-    "disconnect_zoom", "revoke_agent_token", "sign_out_all_devices", "quick_start", "finish_setup", "mark_link_shared", "add_meeting_note", "delete_meeting_note", "prepare_meeting",
+    "disconnect_zoom", "revoke_agent_token", "sign_out_all_devices", "quick_start", "finish_setup", "mark_link_shared", "getting_started", "add_meeting_note", "delete_meeting_note", "prepare_meeting",
     "delete_guest_data", "delete_account", "delete_team"];
   const changes = tools.map((t) => t.name).filter((n) => !/^(get|list|find|export)_|_status$/.test(n));
   assert.deepEqual(changes.filter((n) => !Object.hasOwn(LOGGED, n) && !own.includes(n)), []);

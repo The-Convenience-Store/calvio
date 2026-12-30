@@ -13,7 +13,7 @@ import { act, config, inDesktop } from "./api";
 import { LoadFailed } from "./ui/ErrorBoundary";
 import { loadOwner, waitsForYou, type Profile } from "./format";
 import { Skeleton } from "@/ui/skeleton";
-import { SetupButton } from "./auth/Setup";
+import { GettingStarted, useStarted } from "./bookings/GettingStarted";
 import { dueReminders, groupKey, keepSent, sentKey, type Upcoming } from "./ui/reminders";
 
 // Each screen is its own file, fetched when first shown; the rest are fetched once the first is up, so switching stays instant.
@@ -58,6 +58,7 @@ export function Dashboard() {
   const [failed, setFailed] = useState(false);
   const [waiting, setWaiting] = useState(0); // requests the owner hasn't answered
   const heading = useRef<HTMLHeadingElement>(null);
+  const started = useStarted(section === "home" && !!me && (me.setup_step ?? 2) >= 2);
 
   const loadMe = () => { setFailed(false); loadOwner<Profile>(act).then(setMe, () => setFailed(true)); };
   useEffect(() => {
@@ -96,14 +97,14 @@ export function Dashboard() {
         <header className="relative mx-auto flex w-full max-w-7xl shrink-0 flex-wrap items-center gap-2 px-4 pt-4 md:px-12 md:pt-8">
           <SidebarTrigger className="md:absolute md:left-3" />
           <h1 ref={heading} tabIndex={-1} className={section === "home" ? "text-sm font-normal text-muted-foreground outline-none" : "font-serif text-3xl tracking-tight outline-none"}>{section === "home" && me ? new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", timeZone: me.timezone || undefined }).format(new Date()) : title}</h1>
-          <div className="ml-auto flex items-center gap-2">{me && <SetupButton me={me} />}<UpdateReady />{me && section === "home" && <Suspense><CopyPage me={me} /></Suspense>}</div>
+          <div className="ml-auto flex items-center gap-2"><UpdateReady />{me && section === "home" && started.list !== undefined && !(started.list && !started.list.copied) && <Suspense><CopyPage me={me} /></Suspense>}</div>
         </header>
         <div className="mx-auto w-full max-w-7xl flex-1 p-4 pt-6 md:px-12 md:pb-12">
           <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
             {failed && section !== "about" && <LoadFailed onRetry={loadMe} label="Try again" />}
             {!me && !failed && section !== "about" && <Skeleton className="h-96 rounded-xl" />}
             {me && (section === "home" || section === "bookings") && <LimitNotice key={section} />}
-            {me && section === "home" && <Home me={me} onWaiting={setWaiting} />}
+            {me && section === "home" && <Home me={me} onWaiting={setWaiting} started={started.list && <GettingStarted me={me} list={started.list} load={started.load} />} />}
             {me && section === "events" && <EventTypes me={me} />}
             {me && section === "hours" && <Availability me={me} />}
             {me && section === "bookings" && <Bookings me={me} onWaiting={setWaiting} />}

@@ -15,7 +15,7 @@ export async function quickStart(env: Env, owner: User & { setup_step?: number }
   const et = (await listEventTypes(env.DB, me))[0] ?? await createEventType(env.DB, me, { slug: p.handle === "30min" ? "meeting" : "30min", title: "30 minute meeting", minutes: 30 }, await meetReady(env, me))
     // Asked twice at once, such as from two tabs: the other one made it.
     .catch(async (e) => (await listEventTypes(env.DB, me))[0] ?? Promise.reject(e));
-  await env.DB.prepare("UPDATE users SET setup_step = 1 WHERE id = ?").bind(owner.id).run();
+  await env.DB.prepare("UPDATE users SET setup_step = 1, started_at = ?1 WHERE id = ?2").bind(Date.now(), owner.id).run();
   return { link: `${siteOf(env)}/${p.handle}/${et.slug}`, handle: p.handle, timezone: p.timezone, event_type: et.title, hours: "Monday to Friday, 9 to 5" };
 }
 
@@ -27,6 +27,7 @@ export async function markShared(env: Env, owner: User) {
 
 /** Ends first-run setup, with or without the calendar step. */
 export async function finishSetup(env: Env, owner: User) {
-  await env.DB.prepare("UPDATE users SET setup_step = 2 WHERE id = ?").bind(owner.id).run();
+  // Someone who made their link before the getting started list existed, and finishes now, gets the list too.
+  await env.DB.prepare("UPDATE users SET started_at = CASE WHEN setup_step < 2 THEN COALESCE(started_at, ?1) ELSE started_at END, setup_step = 2 WHERE id = ?2").bind(Date.now(), owner.id).run();
   return { setup: "done" };
 }
