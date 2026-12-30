@@ -5,7 +5,6 @@ name: CodeQL
 on:
   push:
     branches: [staging, main]
-  pull_request:
 
 permissions:
   contents: read

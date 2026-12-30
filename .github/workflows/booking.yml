@@ -2,7 +2,8 @@
 name: Booking
 
 on:
-  # By hand before a Mac build is handed out: nothing to compare with, so both desktop jobs run whatever changed.
+  # By hand, before a Mac build is handed out or the app goes live: every job runs. While Calvio is being built,
+  # pull requests and pushes run only the two quick jobs, server-and-web and slot-engine.
   workflow_dispatch:
   pull_request:
   push:
@@ -50,6 +51,7 @@ jobs:
       - run: git diff --exit-code -- server/slots/slots.wasm
 
   desktop:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -90,7 +92,7 @@ jobs:
     needs: desktop
     # Skipped only when the Linux job's comparison said nothing changed, so a Mac isn't waited for to learn that. If that job
     # failed, or never got as far as comparing, this one still runs.
-    if: ${{ !cancelled() && github.repository == 'The-Convenience-Store/calvio' && needs.desktop.outputs.changed != 'false' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.repository == 'The-Convenience-Store/calvio' && needs.desktop.outputs.changed != 'false' }}
     runs-on: macos-26
     timeout-minutes: 30
     concurrency:
@@ -114,6 +116,7 @@ jobs:
 
   # Known security advisories in any Rust dependency, for the slot engine and the desktop app.
   rust-advisories:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
