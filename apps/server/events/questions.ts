@@ -1,5 +1,6 @@
 // Questions an owner asks guests on the booking form, and the guests' answers.
 import { EMAIL, need } from "../bookings/booking.ts";
+import { checkAnswer } from "../slots/slots.ts";
 import type { Kind, Question } from "./routing.ts";
 
 export type { Kind, Question };
@@ -10,7 +11,7 @@ export const MAX_ANSWER: Record<Kind, number> = { short: 200, long: 2000, phone:
 const BOOKING_KINDS: Kind[] = ["short", "long", "phone", "choice", "many"];
 export const FORM_KINDS: Kind[] = ["short", "long", "phone", "choice", "email", "number"];
 const ID = /^q_[a-z0-9]{1,16}$/;
-const PHONE = /^\+?[\d\s().-]{5,30}$/;
+const ANSWER_KIND = { short: "text", long: "text", phone: "phone", choice: "choice", many: "many", email: "text", number: "number" } as const;
 
 
 /** Cleans the owner's question list. Keeps ids so answers stay matched when questions are reordered. */
@@ -42,30 +43,34 @@ export function checkAnswers(questions: Question[], input: unknown): Answer[] {
   const given = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const out: Answer[] = [];
   for (const q of questions) {
+    const why = {
+      missing: q.kind === "many" ? "Pick at least one." : `Please answer "${q.label}"`,
+      long: `The answer to "${q.label}" is too long. Keep it to ${MAX_ANSWER[q.kind]} characters or fewer.`,
+      characters: `The answer to "${q.label}" has characters we can't use. Type it again.`,
+      phone: `Enter a valid phone number for "${q.label}"`,
+      choice: q.kind === "many" ? `Pick from the choices for "${q.label}"` : `Pick one of the choices for "${q.label}"`,
+      number: `Enter a number for "${q.label}"`,
+      range: q.min === undefined ? `Enter a number up to ${q.max} for "${q.label}"` : q.max === undefined ? `Enter a number of at least ${q.min} for "${q.label}"` : `Enter a number from ${q.min} to ${q.max} for "${q.label}"`,
+    };
+    let picked: string[];
     if (q.kind === "many") {
       // An assistant may send one choice as text.
-      const picked = [given[q.id] || []].flat();
-      need(picked.every((p) => q.options!.includes(p as string)), `Pick from the choices for "${q.label}"`);
-      need(!q.required || picked.length, "Pick at least one.");
-      if (picked.length) out.push({ question: q.label, answer: q.options!.filter((o) => picked.includes(o)).join(", ") });
-      continue;
+      picked = [given[q.id] || []].flat() as string[];
+      need(picked.every((p) => typeof p === "string"), why.choice);
+    } else {
+      picked = [String(given[q.id] ?? "")];
     }
-    const v = String(given[q.id] ?? "").replace(/\r\n?/g, "\n").trim();
-    if (!v) {
-      need(!q.required, `Please answer "${q.label}"`);
-      continue;
+    // A stored question whose kind isn't known still asks for an answer, and takes none.
+    const checked = checkAnswer({
+      kind: ANSWER_KIND[q.kind] ?? "text", required: q.required, longest: MAX_ANSWER[q.kind] ?? 0, min: q.min ?? NaN, max: q.max ?? NaN,
+      given: picked, options: q.options ?? [],
+    });
+    if ("bad" in checked) {
+      need(false, why[checked.bad]);
+    } else if (checked.answer) {
+      if (q.kind === "email") need(EMAIL.test(checked.answer), `Enter a valid email address for "${q.label}"`);
+      out.push({ question: q.label, answer: checked.answer });
     }
-    need(v.length <= MAX_ANSWER[q.kind], `The answer to "${q.label}" is too long. Keep it to ${MAX_ANSWER[q.kind]} characters or fewer.`);
-    need(!/[\x00-\x08\x0b-\x1f\x7f]/.test(v), `The answer to "${q.label}" has characters we can't use. Type it again.`);
-    if (q.kind === "phone") need(PHONE.test(v) && (v.match(/\d/g) ?? []).length >= 5, `Enter a valid phone number for "${q.label}"`);
-    if (q.kind === "choice") need(q.options?.includes(v), `Pick one of the choices for "${q.label}"`);
-    if (q.kind === "email") need(EMAIL.test(v), `Enter a valid email address for "${q.label}"`);
-    if (q.kind === "number") {
-      need(/^-?\d+(\.\d+)?$/.test(v), `Enter a number for "${q.label}"`);
-      need(Number(v) >= (q.min ?? -Infinity) && Number(v) <= (q.max ?? Infinity),
-        q.min === undefined ? `Enter a number up to ${q.max} for "${q.label}"` : q.max === undefined ? `Enter a number of at least ${q.min} for "${q.label}"` : `Enter a number from ${q.min} to ${q.max} for "${q.label}"`);
-    }
-    out.push({ question: q.label, answer: v });
   }
   return out;
 }

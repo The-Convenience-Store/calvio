@@ -1,8 +1,11 @@
 // The wasm boundary. Numbers cross as f64 (exact for millisecond times), lists through one shared buffer.
 // Every request starts with the layout version and its own length, and is checked whole before any work:
 // a request that doesn't match gets a negative error code, never a guess.
+// Text crosses in the text buffer: all the texts go one after another as UTF-8, and the numbers give each one's
+// length in bytes, in the same order.
 #![allow(unsafe_code)]
 
+use crate::answers::{Ask as AnswerAsk, Kind};
 use crate::{Ask, Booked, Limits, Override, RoomAsk, Window, Zone, ics, local_day, open_times, series, zoned_to_utc};
 use std::cell::RefCell;
 
@@ -47,6 +50,12 @@ impl<'a> Reader<'a> {
         }
         #[allow(clippy::cast_possible_truncation)]
         Ok(x as i64)
+    }
+    /// A finite number that may have a fraction, or NaN for "none"; infinities are refused.
+    pub fn real(&mut self) -> Result<f64, Refused> {
+        let (&x, rest) = self.rest.split_first().ok_or(Refused::Length)?;
+        self.rest = rest;
+        if x.is_nan() || x.is_finite() { Ok(x) } else { Err(Refused::Range) }
     }
     pub fn within(&mut self, lo: i64, hi: i64) -> Result<i64, Refused> {
         let v = self.num()?;
@@ -173,6 +182,42 @@ pub fn read_pick(buf: &[f64]) -> Result<(Option<i64>, Vec<i64>), Refused> {
     let offered = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
     r.done()?;
     Ok((asked.then_some(minutes), offered))
+}
+
+/// version, length, kind, required, longest, min, max, then the byte lengths of the given texts and the options.
+pub fn read_answer<'a>(buf: &[f64], text: &'a [u8]) -> Result<AnswerAsk<'a>, Refused> {
+    let mut r = Reader::open(buf)?;
+    let kind = match r.within(0, 4)? {
+        0 => Kind::Text,
+        1 => Kind::Phone,
+        2 => Kind::Choice,
+        3 => Kind::Many,
+        _ => Kind::Number,
+    };
+    let required = r.within(0, 1)? == 1;
+    let longest = usize::try_from(r.num()?).map_err(|_| Refused::Range)?;
+    let (min, max) = (r.real()?, r.real()?);
+    let mut lengths = || (0..r.count(1)?).map(|_| usize::try_from(r.num()?).map_err(|_| Refused::Range)).collect::<Result<Vec<_>, _>>();
+    let (given, options) = (lengths()?, lengths()?);
+    r.done()?;
+    if kind != Kind::Many && given.len() != 1 {
+        return Err(Refused::Range);
+    }
+    let mut rest = std::str::from_utf8(text).map_err(|_| Refused::Range)?;
+    let mut cut = |lengths: Vec<usize>| {
+        let one = |n| {
+            let (text, after) = rest.split_at_checked(n).ok_or(Refused::Length)?;
+            rest = after;
+            Ok(text)
+        };
+        lengths.into_iter().map(one).collect::<Result<Vec<_>, Refused>>()
+    };
+    let (given, options) = (cut(given)?, cut(options)?);
+    if !rest.is_empty() {
+        return Err(Refused::Length);
+    }
+    let set = |v: f64| (!v.is_nan()).then_some(v);
+    Ok(AnswerAsk { kind, required, longest, min: set(min), max: set(max), given, options })
 }
 
 pub struct Shared {
@@ -430,6 +475,21 @@ pub extern "C" fn pick_length() -> i32 {
         },
         Err(e) => -(e as i32),
     })
+}
+
+/// Reads an answer and writes the cleaned answer back into the text buffer. Returns its byte length, -(100 + Bad), or minus a `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn check_answer() -> i32 {
+    let checked = BUF.with_borrow(|b| TEXT.with_borrow(|t| read_answer(b, t).map(|ask| crate::answers::check(&ask))));
+    match checked {
+        Ok(Ok(answer)) => TEXT.with_borrow_mut(|t| {
+            t.clear();
+            t.extend_from_slice(answer.as_bytes());
+            i32::try_from(answer.len()).unwrap_or(i32::MAX)
+        }),
+        Ok(Err(bad)) => -(100 + bad as i32),
+        Err(e) => -(e as i32),
+    }
 }
 
 /// Reads all hosts' open times from the buffer and writes back (start, 0) for each all of them share. Returns how many, or minus a
