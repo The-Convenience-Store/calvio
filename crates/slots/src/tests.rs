@@ -840,3 +840,29 @@ fn a_team_meeting_needs_every_piece_free_for_every_host() {
     assert_eq!(shared_starts(&mine, vec![quarters(0, 120), quarters(45, 120)], 30, 15), [at(60), at(90)]);
     assert_eq!(shared_starts(&mine, vec![vec![]], 30, 15), [0; 0]);
 }
+
+fn hours_window(weekday: i64, start_min: i64, end_min: i64) -> Window {
+    Window { weekday, start_min, end_min }
+}
+
+#[test]
+fn hours_can_touch_and_come_in_any_order_but_not_overlap() {
+    assert_eq!(check_hours(&[]), Ok(()));
+    assert_eq!(check_hours(&[hours_window(0, 0, 1440)]), Ok(()));
+    assert_eq!(check_hours(&[hours_window(1, 540, 720), hours_window(1, 720, 780)]), Ok(()));
+    assert_eq!(check_hours(&[hours_window(1, 720, 780), hours_window(1, 540, 720)]), Ok(()));
+    assert_eq!(check_hours(&[hours_window(1, 540, 720), hours_window(2, 540, 720)]), Ok(()));
+    assert_eq!(check_hours(&[hours_window(1, 540, 721), hours_window(1, 720, 780)]), Err(BadHours::Overlap));
+    assert_eq!(check_hours(&[hours_window(1, 720, 780), hours_window(1, 540, 721)]), Err(BadHours::Overlap));
+}
+
+#[test]
+fn bad_hours_name_the_first_bad_window_or_overlap() {
+    assert_eq!(check_hours(&[hours_window(7, 540, 720)]), Err(BadHours::Weekday));
+    assert_eq!(check_hours(&[hours_window(-1, 540, 720)]), Err(BadHours::Weekday));
+    assert_eq!(check_hours(&[hours_window(1, 540, 540)]), Err(BadHours::Window));
+    assert_eq!(check_hours(&[hours_window(1, 540, 1441)]), Err(BadHours::Window));
+    assert_eq!(check_hours(&[hours_window(7, 0, -1), hours_window(1, 0, 1)]), Err(BadHours::Weekday));
+    // A bad window after an overlap still answers Window, because every window is read before overlaps are checked.
+    assert_eq!(check_hours(&[hours_window(1, 540, 720), hours_window(1, 600, 780), hours_window(1, 540, 540)]), Err(BadHours::Window));
+}

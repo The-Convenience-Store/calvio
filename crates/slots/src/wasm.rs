@@ -144,6 +144,19 @@ pub fn read_marks(buf: &[f64]) -> Result<(i64, Vec<i64>), Refused> {
     Ok((minutes, marks))
 }
 
+/// version, length, then the counted list of windows (weekday, start, end).
+pub fn read_hours(buf: &[f64]) -> Result<Vec<Window>, Refused> {
+    let mut r = Reader::open(buf)?;
+    let windows = (0..r.count(3)?)
+        .map(|_| {
+            let (weekday, start_min, end_min) = (r.num()?, r.num()?, r.num()?);
+            Ok(Window { weekday, start_min, end_min })
+        })
+        .collect::<Result<_, Refused>>()?;
+    r.done()?;
+    Ok(windows)
+}
+
 pub struct Shared {
     pub minutes: i64,
     pub piece: i64,
@@ -361,6 +374,18 @@ pub extern "C" fn run_length() -> i32 {
 pub extern "C" fn shared_piece() -> i32 {
     BUF.with_borrow(|b| match read_marks(b) {
         Ok((minutes, marks)) => i32::try_from(crate::shared_piece(minutes, &marks)).unwrap_or(i32::MAX),
+        Err(e) => -(e as i32),
+    })
+}
+
+/// Reads hours from the buffer. Returns 0 when they can be saved, -101 to -103 for bad hours, or minus a `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn check_hours() -> i32 {
+    BUF.with_borrow(|b| match read_hours(b) {
+        Ok(hours) => match crate::check_hours(&hours) {
+            Ok(()) => 0,
+            Err(e) => -(100 + e as i32),
+        },
         Err(e) => -(e as i32),
     })
 }
