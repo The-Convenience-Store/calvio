@@ -211,7 +211,7 @@ async function onOwnAddress(req: Request, env: B.Env, url: URL): Promise<Respons
   if (!OWN_PATHS.test(path)) {
     if (req.method !== "GET") return nothingHere(req, env);
     // The handle is left out here, so a link that still has it moves to the short one.
-    // shortcut: an event type whose link ending is the owner's handle, privacy or terms can't be opened here, only on this server's address.
+    // shortcut: an event type that ended in the owner's handle, privacy or terms before needOpens refused those can't be opened here, only on this server's address.
     if (parts[0] === owner.handle) return redirect("/" + parts.slice(1).join("/") + url.search);
     if (parts.length > 1 && !(parts[0] === "form" && parts.length === 2)) return nothingHere(req, env);
     path = "/" + owner.handle + (parts.length ? path : "");

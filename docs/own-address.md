@@ -37,7 +37,7 @@ If your provider has a CAA record that names who may issue certificates, it has 
 
 ## What your guests see
 
-- Your page is at `book.yourname.com`, and an event type at `book.yourname.com/intro`. Your handle is left out.
+- Your page is at `book.yourname.com`, and an event type at `book.yourname.com/intro`. Your handle is left out. A link can't end in `privacy`, `terms` or your handle, because those open other pages there.
 - Booking, moving, cancelling, single-use links, the waitlist and your forms all stay on your address.
 - Links you sent before keep working on the app's own address, for good.
 - Emails still come from the app's sender. Your address is only where the links go.

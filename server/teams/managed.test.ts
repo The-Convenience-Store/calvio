@@ -38,6 +38,21 @@ test("everyone gets their own copy once, and a taken link gets a number", async 
   await refused(s.call(s.ava, "create_single_use_link", { event_type_id: et.id }), /./, 404);
 });
 
+test("a copy whose ending is its member's own handle gets a number, and privacy and terms are refused for everyone", async () => {
+  const s = await shared();
+  for (const slug of ["privacy", "terms"]) await refused(s.give({ slug }), /^Pick another ending for this link/, 400);
+  assert.equal(s.n("SELECT COUNT(*) AS n FROM managed_types"), 0);
+  const et = await s.give({ slug: "bo" });
+  assert.deepEqual(et.hosts.map((h: any) => h.path), ["/bo/bo-2", "/cy/bo"]);
+  await refused(s.change(et.id, { slug: "terms" }), /^Pick another ending for this link/, 400);
+  // One shared before these were refused still saves, and people added later get a link that opens.
+  s.raw.prepare("UPDATE managed_types SET fields = json_set(fields, '$.slug', 'terms')").run();
+  await s.change(et.id, { slug: "terms", title: "Demo", host_ids: ["bo", "cy", "ava"] });
+  assert.equal((await s.mine(s.ava))[0].slug, "terms-2");
+  // A team's own link opens on this server's address only, so its ending is free.
+  assert.equal((await s.call(s.ava, "create_event_type", { team_id: s.t.id, slug: "terms", title: "Terms talk", minutes: 30, host_ids: ["bo"] })).slug, "terms");
+});
+
 test("what's locked follows the admin at once, and the rest is the member's to change", async () => {
   const s = await shared(), et = await s.give({ locked: ["title", "minutes", "questions", "limits"], questions: [{ kind: "short", label: "Company" }], description: "Ours" });
   const [bo] = await s.mine(s.bo);
