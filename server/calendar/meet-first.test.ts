@@ -32,7 +32,8 @@ const place = (id: string) => (s.raw.prepare("SELECT location FROM event_types W
 const MEET = '{"kind":"google_meet"}';
 let n = 0;
 const book = async (slug: string) => {
-  const at = Math.ceil(Date.now() / DAY + 2) * DAY + (9 + n++) * HOUR;
+  // The first Monday at least two days away: hosts start with weekday hours, and day 0 was a Thursday.
+  const day = Math.ceil(Date.now() / DAY + 2), at = (day + (11 - day % 7) % 7) * DAY + (9 + n++) * HOUR;
   await s.call(me(), "book", { slug, start: new Date(at).toISOString(), name: "Guest", email: "guest@example.org", confirm: true });
   return (s.raw.prepare("SELECT meet_url FROM bookings ORDER BY rowid DESC").get() as any).meet_url;
 };
