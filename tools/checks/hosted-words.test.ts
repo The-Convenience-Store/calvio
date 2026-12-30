@@ -10,7 +10,7 @@ const OWN_ONLY = ["ui/self-host.tsx", "auth/SignIn.tsx", "account/SignInMethods.
 const web = new URL("../../web/", import.meta.url);
 
 test("no screen the hosted copy shows talks about setting up a server", () => {
-  const found = (readdirSync(web, { recursive: true }) as string[])
+  const found = (readdirSync(web, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/"))
     .filter((f) => /\.tsx?$/.test(f) && !f.startsWith("dist") && !OWN_ONLY.includes(f))
     .flatMap((f) => readFileSync(new URL(f, web), "utf8").split("\n")
       .flatMap((line, i) => (WORDS.test(line.replace(/ \/\/ .*/, "")) && !/^\s*(\/\/|\/?\*|\{\/\*)/.test(line) ? [`${f}:${i + 1}`] : [])));

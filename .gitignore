@@ -1,6 +1,7 @@
 # Track only what belongs in the repository; everything else in this folder stays local.
 /*
 !/.gitignore
+!/.gitattributes
 !/README.md
 !/LICENSE
 !/CONTRIBUTING.md
