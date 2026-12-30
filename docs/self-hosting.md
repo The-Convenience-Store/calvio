@@ -82,11 +82,12 @@ The first line is for `OWNER_TOKEN`, the second for `TOKEN_KEY`.
 ```sh
 git clone https://github.com/The-Convenience-Store/calvio.git
 cd calvio
-npm install
+npm ci
 cp .dev.vars.example .dev.vars
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-Fill in `OWNER_TOKEN` in `.dev.vars`. A local server doesn't ask for it, but makes guests' reschedule and cancel links from it. Then set up the database and start the server:
+The last line prints a random value. Paste it after `OWNER_TOKEN=` in `.dev.vars`. A local server doesn't ask for it, but makes guests' reschedule and cancel links from it. Then set up the database and start the server:
 
 ```sh
 npm run db:migrate
@@ -94,7 +95,7 @@ npm run db:seed
 npm run dev
 ```
 
-`npm run dev` builds the owner app and rebuilds it when you change files under `web/`.
+`npm run dev` builds the owner app and rebuilds it when you change files under `web/`. On Windows, `npm run dev` doesn't work yet. Run `npm run build`, then `npx wrangler dev --test-scheduled`.
 
 `npm run db:seed` is optional. It adds a demo owner with the handle `demo`, weekday hours and one event type. Leave `OWNER_HANDLE=demo` to set up the server as that owner. If you set up before seeding, the hours and event type go on your owner.
 

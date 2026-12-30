@@ -38,15 +38,29 @@ Let people book time with you. Share a link, and guests pick a time that suits y
 
 Running Calvio on your own computer is for trying it with made-up data. For real guests, put it online, as [the self-hosting guide](self-hosting.md#deploy-to-your-own-cloudflare-account) shows.
 
+You need Git and Node.js 22.18 or later. Get the code, copy the settings file and make a random value:
+
 ```sh
-npm install
+git clone https://github.com/The-Convenience-Store/calvio.git
+cd calvio
+npm ci
 cp .dev.vars.example .dev.vars
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+Open `.dev.vars` and paste the value after `OWNER_TOKEN=`. Guests' links to move or cancel are made from it. Without it, repeating bookings and the waitlist stay off too.
+
+Then set up the database, add a demo owner and start Calvio:
+
+```sh
 npm run db:migrate
 npm run db:seed
 npm run dev
 ```
 
-Then open `http://localhost:8787`. The first visit asks for your email and a password, and makes your account. Fill in `OWNER_TOKEN` in `.dev.vars` too, since guests' reschedule and cancel links are made from it.
+On Windows, `npm run dev` doesn't work yet. Run `npm run build`, then `npx wrangler dev --test-scheduled`.
+
+Open `http://localhost:8787`. The first visit asks for your email and a password, and makes your account. To make a test booking, open `http://localhost:8787/demo/30min` and pick a time.
 
 ## Licence
 
