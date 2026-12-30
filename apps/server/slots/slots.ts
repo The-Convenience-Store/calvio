@@ -74,6 +74,8 @@ const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) 
   shared_piece(): number;
   shared_starts(): number;
   check_hours(): number;
+  check_lengths(): number;
+  pick_length(): number;
 };
 const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
 
@@ -160,10 +162,11 @@ export function sharedPiece(minutes: number, marks: number[]): number {
   return n;
 }
 
+// Anything that isn't a safe whole number is sent as -1 so the engine turns it down as before.
+const whole = (x: number) => Number.isSafeInteger(x) ? x : -1;
+
 /** Why these hours can't be saved, or null when they can (crates/slots/src/lib.rs). */
 export function checkHours(windows: Window[]): "weekday" | "window" | "overlap" | null {
-  // Anything that isn't a safe whole number is sent as -1 so the engine refuses it with today's sentence.
-  const whole = (x: number) => Number.isSafeInteger(x) ? x : -1;
   const ask = [windows.length, ...windows.flatMap((w) => [whole(w.weekday), whole(w.startMin), whole(w.endMin)])];
   const n = send(ask, wasm.check_hours);
   if (n === -101) return "weekday";
@@ -171,6 +174,25 @@ export function checkHours(windows: Window[]): "weekday" | "window" | "overlap" 
   if (n === -103) return "overlap";
   if (n < 0) throw new Error(`the slot engine refused the request: ${REFUSED[-n] ?? "code " + n}`);
   return null;
+}
+
+/** Why these lengths can't be saved, or null when they can (crates/slots/src/lib.rs). */
+export function checkLengths(minutes: number[]): "many" | "minutes" | "twice" | null {
+  const n = send([minutes.length, ...minutes.map(whole)], wasm.check_lengths);
+  if (n === -101) return "many";
+  if (n === -102) return "minutes";
+  if (n === -103) return "twice";
+  if (n < 0) throw new Error(`the slot engine refused the request: ${REFUSED[-n] ?? "code " + n}`);
+  return null;
+}
+
+/** The first offered length, or the one asked for if offered (crates/slots/src/lib.rs). */
+export function pickLength(offered: number[], asked: number | null): number | null {
+  const ask = [asked === null ? 0 : 1, whole(asked ?? -1), offered.length, ...offered.map(whole)];
+  const n = send(ask, wasm.pick_length);
+  if (n === -101) return null;
+  if (n < 0) throw new Error(`the slot engine refused the request: ${REFUSED[-n] ?? "code " + n}`);
+  return n;
 }
 
 /** The first host's starts at which all the others are free for the whole meeting, given each one's open pieces. */

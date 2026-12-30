@@ -866,3 +866,36 @@ fn bad_hours_name_the_first_bad_window_or_overlap() {
     // A bad window after an overlap still answers Window, because every window is read before overlaps are checked.
     assert_eq!(check_hours(&[hours_window(1, 540, 720), hours_window(1, 600, 780), hours_window(1, 540, 540)]), Err(BadHours::Window));
 }
+
+#[test]
+fn lengths_are_at_most_eight() {
+    assert_eq!(check_lengths(&[5, 6, 7, 8, 9, 10, 11, 12]), Ok(()));
+    assert_eq!(check_lengths(&[5, 6, 7, 8, 9, 10, 11, 12, 13]), Err(BadLengths::TooMany));
+    assert_eq!(check_lengths(&[5, 6, 7, 8, 9, 10, 11, 12, 481]), Err(BadLengths::TooMany));
+    assert_eq!(check_lengths(&[5, 5, 7, 8, 9, 10, 11, 12, 13]), Err(BadLengths::TooMany));
+}
+
+#[test]
+fn lengths_stay_from_5_to_480() {
+    assert_eq!(check_lengths(&[4]), Err(BadLengths::Minutes));
+    assert_eq!(check_lengths(&[5]), Ok(()));
+    assert_eq!(check_lengths(&[480]), Ok(()));
+    assert_eq!(check_lengths(&[481]), Err(BadLengths::Minutes));
+    assert_eq!(check_lengths(&[]), Ok(()));
+    assert_eq!(check_lengths(&[30, 30, 481]), Err(BadLengths::Minutes), "a bad length is named before a repeated one");
+}
+
+#[test]
+fn lengths_cannot_repeat() {
+    assert_eq!(check_lengths(&[30, 60, 30]), Err(BadLengths::Twice));
+}
+
+#[test]
+fn a_picked_length_is_the_first_offered_or_the_one_asked_for() {
+    assert_eq!(pick_length(&[30, 60], None), Some(30));
+    assert_eq!(pick_length(&[], None), None);
+    assert_eq!(pick_length(&[30], Some(30)), Some(30));
+    assert_eq!(pick_length(&[30, 60], Some(60)), Some(60));
+    assert_eq!(pick_length(&[30, 60], Some(45)), None);
+    assert_eq!(pick_length(&[], Some(45)), None);
+}
