@@ -4,6 +4,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 test("the poll's Answer by box stays inside its window on a phone", () => {
-  const box = readFileSync("web/polls/Polls.tsx", "utf8").split("\n").find((l) => l.includes('type="datetime-local"'));
+  const box = readFileSync("apps/web/polls/Polls.tsx", "utf8").split("\n").find((l) => l.includes('type="datetime-local"'));
   assert.match(box ?? "", /pointer-coarse:appearance-none/);
 });

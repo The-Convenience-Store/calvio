@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds server/slots/slots.wasm from crates/slots/ (the Rust slot engine). Needs rustup; it fetches the pinned toolchain itself.
+# Rebuilds apps/server/slots/slots.wasm from crates/slots/ (the Rust slot engine). Needs rustup; it fetches the pinned toolchain itself.
 # Only needed after changing crates/slots/. The built file is committed, so running the app needs no Rust.
 set -eu
 cd "$(dirname "$0")/../crates/slots"

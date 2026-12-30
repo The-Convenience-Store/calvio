@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
-const web = new URL("../../web/", import.meta.url);
+const web = new URL("../../apps/web/", import.meta.url);
 const sources = (readdirSync(web, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => /\.tsx?$/.test(f));
 const read = (file: string) => readFileSync(new URL(file, web), "utf8");
 

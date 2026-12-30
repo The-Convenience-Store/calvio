@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MAC_APP, tooOld } from "../../server/pages/desktop.ts";
+import { MAC_APP, tooOld } from "../../apps/server/pages/desktop.ts";
 
 test("the desktop app takes plain http only for a server on this computer", () => {
   const page = readFileSync(new URL("../../apps/desktop/page/index.html", import.meta.url), "utf8");
@@ -31,7 +31,7 @@ test("a new app opens the server its build was given, and asks for one without i
 
 test("the app's fonts are the dashboard's own", () => {
   const read = (f: string) => readFileSync(new URL("../../" + f, import.meta.url));
-  for (const f of ["inter-tight-latin.woff2", "newsreader-display.woff2", "OFL.txt"]) assert.ok(read("web/public/fonts/" + f).equals(read("apps/desktop/page/fonts/" + f)), "copy web/public/fonts/" + f + " to apps/desktop/page/fonts");
+  for (const f of ["inter-tight-latin.woff2", "newsreader-display.woff2", "OFL.txt"]) assert.ok(read("apps/web/public/fonts/" + f).equals(read("apps/desktop/page/fonts/" + f)), "copy apps/web/public/fonts/" + f + " to apps/desktop/page/fonts");
 });
 
 test("the menu bar's panel says what's next, and only offers Join when there's a link", () => {

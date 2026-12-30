@@ -1,4 +1,4 @@
-// What the buttons on Today and Bookings do, with the tools and success words of web/bookings/Bookings.tsx. It all blocks, so the
+// What the buttons on Today and Bookings do, with the tools and success words of apps/web/bookings/Bookings.tsx. It all blocks, so the
 // screen calls it off the main thread. Each function sends its request once and never again by itself.
 
 use crate::meetings::OWN_MOVES;

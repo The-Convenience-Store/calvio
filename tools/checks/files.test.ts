@@ -4,8 +4,8 @@ import { readFileSync, readdirSync } from "node:fs";
 
 const read = (path: string) => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
 const hit = (pattern: string, path: string) => new RegExp("^" + pattern.split("*").map((s) => s.replace(/[.]/g, "\\.")).join(".*") + "$").test(path);
-const files = ["/app/assets/index-abc123.js", ...readdirSync(new URL("../../web/public/fonts", import.meta.url)).map((f) => "/app/fonts/" + f),
-  ...readdirSync(new URL("../../web/public", import.meta.url)).filter((f) => f.endsWith(".svg")).map((f) => "/app/" + f)];
+const files = ["/app/assets/index-abc123.js", ...readdirSync(new URL("../../apps/web/public/fonts", import.meta.url)).map((f) => "/app/fonts/" + f),
+  ...readdirSync(new URL("../../apps/web/public", import.meta.url)).filter((f) => f.endsWith(".svg")).map((f) => "/app/" + f)];
 
 test("files come from near the visitor, and everything else asks the server first", () => {
   const first: string[] = JSON.parse(read("wrangler.toml").match(/^run_worker_first = (.*)$/m)![1]);
@@ -18,6 +18,6 @@ test("files come from near the visitor, and everything else asks the server firs
 });
 
 test("files are kept as long as when the server hands them out", () => {
-  const rules = read("web/_headers").trim().split(/\n(?=\/)/).map((r) => { const [path, line] = r.split("\n"); return { path, value: line.trim().replace("Cache-Control: ", "") }; });
+  const rules = read("apps/web/_headers").trim().split(/\n(?=\/)/).map((r) => { const [path, line] = r.split("\n"); return { path, value: line.trim().replace("Cache-Control: ", "") }; });
   for (const path of files) assert.deepEqual(rules.filter((r) => hit(r.path, path)).map((r) => r.value), [path.startsWith("/app/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=86400"], path);
 });

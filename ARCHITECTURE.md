@@ -4,18 +4,18 @@ How Calvio fits together, and why. To run it, see `docs/README.md`. To change it
 
 ## What runs where
 
-- **One Cloudflare Worker** (`server`) serves the guest pages, the dashboard, the API and MCP. One program means one place for every rule.
+- **One Cloudflare Worker** (`apps/server`) serves the guest pages, the dashboard, the API and MCP. One program means one place for every rule.
 - **One D1 database**, bound as `DB`, holds everything, queues included. A booking and its emails live side by side, so there is no second store to keep in step.
 - **An optional R2 bucket**, bound as `PHOTOS`, holds owners' photos. Without it the app runs with photos off.
-- **The dashboard** (`web`) is a React app built to static files. The Worker checks sign-in before it opens the dashboard.
-- **The slot engine** (`crates/slots`) is Rust compiled to `server/slots/slots.wasm`. The built file is committed, so running Calvio needs no Rust.
+- **The dashboard** (`apps/web`) is a React app built to static files. The Worker checks sign-in before it opens the dashboard.
+- **The slot engine** (`crates/slots`) is Rust compiled to `apps/server/slots/slots.wasm`. The built file is committed, so running Calvio needs no Rust.
 - **The new Mac app** (`apps/mac`) is today's Mac app being rewritten in Rust, with its own screens. It isn't released yet, and builds beside today's app as "Calvio Next", so it never replaces it.
 - **The desktop app** (`apps/desktop/src-tauri`) is a small Tauri window onto a server's dashboard. `apps/desktop/page` is its start screen. The menu bar panel (`panel.html`) shows the next meeting from its own look at the server every five minutes, with the window open or closed. Sign-in happens in the system browser, and the session is kept in the system keychain.
 - **Two timers**, set in `wrangler.toml`. Every minute, one queues and sends reminders. Every 5 minutes, the other does all background work: email, webhooks, retries, texts, expiries, tidying up and the install report described in `docs/self-hosting.md`. Reminders have their own timer so a busy hour doesn't hold them up.
 
 ## A request's path
 
-`fetch` in `server/index.ts` handles every request.
+`fetch` in `apps/server/index.ts` handles every request.
 
 1. It works out the server's public address, from `APP_URL` or the request.
 2. If owners' own web addresses are on and the request came to one, `onOwnAddress` allows only guest routes, and only for that owner.
@@ -29,24 +29,24 @@ Dashboard actions go to `/api/action`, which runs the same tools as MCP, so a pe
 
 | File | What it owns |
 | --- | --- |
-| `server/index.ts` | Routes and the two timers |
-| `server/hosted.ts` | The entry for the store's hosted copy |
-| `server/bookings/booking.ts` | Event types, hours, open times, booking, moving and cancelling |
-| `server/slots/slots.ts` | Passes numbers to the slot engine and back |
-| `server/calendar/calendar.ts` | All of an owner's calendars as one, over `google.ts`, `outlook.ts` and `caldav.ts` |
-| `server/assistant/mcp.ts` | Every tool, for assistants and the dashboard |
-| `server/auth/auth.ts`, `server/auth/signin.ts` | Sessions and tokens, and self-hosted sign-in |
-| `server/mail/email.ts` | Booking emails, the outbox and reminders |
-| `server/hooks/webhooks.ts`, `server/texts/texts.ts` | Signed webhooks, and text reminders |
-| `server/pages/page.ts`, `server/pages/words.ts` | Guest pages, and the language they are in |
-| `server/account/account.ts`, `server/account/erase.ts` | Export and delete an account, and delete one guest's details |
-| `server/shared/seal.ts` | Encryption of stored secrets |
+| `apps/server/index.ts` | Routes and the two timers |
+| `apps/server/hosted.ts` | The entry for the store's hosted copy |
+| `apps/server/bookings/booking.ts` | Event types, hours, open times, booking, moving and cancelling |
+| `apps/server/slots/slots.ts` | Passes numbers to the slot engine and back |
+| `apps/server/calendar/calendar.ts` | All of an owner's calendars as one, over `google.ts`, `outlook.ts` and `caldav.ts` |
+| `apps/server/assistant/mcp.ts` | Every tool, for assistants and the dashboard |
+| `apps/server/auth/auth.ts`, `apps/server/auth/signin.ts` | Sessions and tokens, and self-hosted sign-in |
+| `apps/server/mail/email.ts` | Booking emails, the outbox and reminders |
+| `apps/server/hooks/webhooks.ts`, `apps/server/texts/texts.ts` | Signed webhooks, and text reminders |
+| `apps/server/pages/page.ts`, `apps/server/pages/words.ts` | Guest pages, and the language they are in |
+| `apps/server/account/account.ts`, `apps/server/account/erase.ts` | Export and delete an account, and delete one guest's details |
+| `apps/server/shared/seal.ts` | Encryption of stored secrets |
 
 ## How free times are worked out
 
-1. `openSlots` in `server/bookings/booking.ts` reads the owner's weekly hours, special dates and bookings from D1, and asks every connected calendar for its busy times, all at once.
+1. `openSlots` in `apps/server/bookings/booking.ts` reads the owner's weekly hours, special dates and bookings from D1, and asks every connected calendar for its busy times, all at once.
 2. If any calendar can't be read, no times are shown. Leaving one out could double-book the owner.
-3. `server/slots/slots.ts` hands it all to the Rust engine as plain numbers. The engine weighs hours, buffers, notice, daily limits, group places and busy times, and returns open starts in UTC.
+3. `apps/server/slots/slots.ts` hands it all to the Rust engine as plain numbers. The engine weighs hours, buffers, notice, daily limits, group places and busy times, and returns open starts in UTC.
 4. The engine has no timezone data. It asks the Worker for a zone's offset at an instant, so its answers always match the platform's own timezone data.
 
 The engine also reads CalDAV calendar text. An event it can't read exactly holds all the time it may cover.
@@ -66,8 +66,8 @@ The engine also reads CalDAV calendar text. An event it can't read exactly holds
 
 ## Sign-in
 
-- **Self-hosted** (`server/index.ts`): the server keeps its own accounts. Email and password and passkeys always work. Google, GitHub, emailed links, a company login and Cloudflare Access appear once set up. A public server's first account needs the setup code, `OWNER_TOKEN`.
-- **Hosted** (`server/hosted.ts`): the same Worker with `ACCOUNT_URL` set, so people sign in through the store's sign-in service with OAuth and PKCE. This entry also adds the calls that service makes to the app, over private service bindings with no public route.
+- **Self-hosted** (`apps/server/index.ts`): the server keeps its own accounts. Email and password and passkeys always work. Google, GitHub, emailed links, a company login and Cloudflare Access appear once set up. A public server's first account needs the setup code, `OWNER_TOKEN`.
+- **Hosted** (`apps/server/hosted.ts`): the same Worker with `ACCOUNT_URL` set, so people sign in through the store's sign-in service with OAuth and PKCE. This entry also adds the calls that service makes to the app, over private service bindings with no public route.
 
 Either way each device gets its own session in D1.
 

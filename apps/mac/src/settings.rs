@@ -1,4 +1,4 @@
-// What the Mac app's Settings screen reads and saves, with the tools and words of web/account/Settings.tsx.
+// What the Mac app's Settings screen reads and saves, with the tools and words of apps/web/account/Settings.tsx.
 // `settings/view.rs` draws it.
 
 use crate::model::{clean, clean_lines};

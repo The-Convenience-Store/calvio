@@ -6,7 +6,7 @@
 use crate::{Ask, Booked, Limits, Override, RoomAsk, Window, Zone, ics, local_day, open_times, series, zoned_to_utc};
 use std::cell::RefCell;
 
-/// Bump with any change to the layouts below, in step with server/slots/slots.ts.
+/// Bump with any change to the layouts below, in step with apps/server/slots/slots.ts.
 pub const VERSION: i64 = 4;
 /// The widest search the Worker makes is 62 days; this leaves room and keeps any one call bounded.
 const MAX_SPAN: i64 = 800 * crate::DAY;

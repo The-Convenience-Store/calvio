@@ -95,7 +95,7 @@ npm run db:seed
 npm run dev
 ```
 
-`npm run dev` builds the owner app and rebuilds it when you change files under `web/`. Press Ctrl+C to stop it.
+`npm run dev` builds the owner app and rebuilds it when you change files under `apps/web/`. Press Ctrl+C to stop it.
 
 On Windows, use `copy` instead of `cp`. If PowerShell says that running scripts is disabled, use the Command Prompt.
 
@@ -123,7 +123,7 @@ Once a day a self-hosted server can send a short report, so the project knows ho
 
 ## The slot engine
 
-Open booking times are worked out in Rust, in `crates/slots/`, compiled to WebAssembly at `server/slots/slots.wasm`. The built file is in the repo, so running and deploying need no Rust.
+Open booking times are worked out in Rust, in `crates/slots/`, compiled to WebAssembly at `apps/server/slots/slots.wasm`. The built file is in the repo, so running and deploying need no Rust.
 
 If you change `crates/slots/`, rebuild it with [rustup](https://rustup.rs) installed. The pinned toolchain installs itself.
 
@@ -135,7 +135,7 @@ Run its own tests with `cargo test` in `crates/slots/`. The checks on pull reque
 
 ## Database migrations
 
-Migrations live in `migrations/` and run in order. Apply new ones after every update.
+Migrations live in `apps/server/migrations/` and run in order. Apply new ones after every update.
 
 ```sh
 npm run db:migrate                                # your local database

@@ -5,9 +5,9 @@ import { register } from "node:module";
 
 register("data:text/javascript," + encodeURIComponent(`export const resolve = (s, c, next) => s === "cloudflare:workers"
   ? { url: "data:text/javascript,export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }", shortCircuit: true } : next(s, c);`));
-const hosted = await import("../../server/hosted.ts");
-const { default: app } = await import("../../server/index.ts");
-const { setup, DAY } = await import("../../server/test/owner.fake.ts");
+const hosted = await import("../../apps/server/hosted.ts");
+const { default: app } = await import("../../apps/server/index.ts");
+const { setup, DAY } = await import("../../apps/server/test/owner.fake.ts");
 
 const NAME = "Zed Quillfeather", EMAIL = "zed.quill@example.com";
 const boom = (): never => { throw new Error(`D1_ERROR near ${NAME} <${EMAIL}>`); };

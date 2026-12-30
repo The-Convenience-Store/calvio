@@ -4,11 +4,11 @@
   "scripts": {
     "dev": "node tools/dev.mjs",
     "build": "vite build",
-    "test": "node --import ./tools/wasm-hooks.mjs --test \"server/**/*.test.ts\" \"tools/checks/*.test.ts\"",
+    "test": "node --import ./tools/wasm-hooks.mjs --test \"apps/server/**/*.test.ts\" \"tools/checks/*.test.ts\"",
     "build:slots": "sh tools/build-slots.sh",
     "setup:cloud": "node tools/setup.mjs cloud",
     "setup:google": "node tools/setup.mjs google",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",
     "smoke": "node tools/smoke.mjs",
     "smoke:hosted": "node tools/smoke-hosted.mjs",
     "check:unused": "node --test tools/repo-guard/unused.test.ts && node tools/repo-guard/unused.ts",
@@ -17,7 +17,7 @@
     "desktop": "cd apps/desktop && tauri dev",
     "desktop:build": "cd apps/desktop && tauri build",
     "desktop:build:mac": "cd apps/desktop && tauri build --target universal-apple-darwin",
-    "watch:web": "mkdir -p web/dist && touch web/dist/.built && while :; do [ -n \"$(find web -path web/dist -prune -o -type f -newer web/dist/.built -print 2>/dev/null | head -1)\" ] && touch web/dist/.built && vite build --emptyOutDir false --logLevel warn; sleep 1; done"
+    "watch:web": "mkdir -p apps/web/dist && touch apps/web/dist/.built && while :; do [ -n \"$(find apps/web -path apps/web/dist -prune -o -type f -newer apps/web/dist/.built -print 2>/dev/null | head -1)\" ] && touch apps/web/dist/.built && vite build --emptyOutDir false --logLevel warn; sleep 1; done"
   },
   "license": "AGPL-3.0-only",
   "engines": {
