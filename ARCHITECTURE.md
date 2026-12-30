@@ -9,6 +9,7 @@ How Calvio fits together, and why. To run it, see `docs/README.md`. To change it
 - **An optional R2 bucket**, bound as `PHOTOS`, holds owners' photos. Without it the app runs with photos off.
 - **The dashboard** (`web`) is a React app built to static files. The Worker checks sign-in before it opens the dashboard.
 - **The slot engine** (`crates/slots`) is Rust compiled to `server/slots/slots.wasm`. The built file is committed, so running Calvio needs no Rust.
+- **The new Mac app** (`apps/mac`) is today's Mac app being rewritten in Rust, with its own screens. It isn't released yet, and builds beside today's app as "Calvio Next", so it never replaces it.
 - **The desktop app** (`apps/desktop/src-tauri`) is a small Tauri window onto a server's dashboard. `apps/desktop/page` is its start screen. The menu bar panel (`panel.html`) shows the next meeting from its own look at the server every five minutes, with the window open or closed. Sign-in happens in the system browser, and the session is kept in the system keychain.
 - **Two timers**, set in `wrangler.toml`. Every minute, one queues and sends reminders. Every 5 minutes, the other does all background work: email, webhooks, retries, texts, expiries, tidying up and the install report described in `docs/self-hosting.md`. Reminders have their own timer so a busy hour doesn't hold them up.
 

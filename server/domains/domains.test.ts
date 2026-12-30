@@ -362,3 +362,54 @@ test("closing an account takes its address away first", async () => {
   assert.equal(t.row(t.ava), undefined);
   assert.equal(await (await t.at("https://book.ava.example", "/")).text(), "Page not found");
 });
+
+const ENDING = /^Pick another ending for this link/, saved = (t: ReturnType<typeof town>, id: string) => t.raw.prepare("SELECT slug, title FROM event_types WHERE id = ?").get(id) as { slug: string; title: string };
+/** One made before these endings were refused. */
+const older = async (t: ReturnType<typeof town>, slug: string) => {
+  const et = await t.call(t.ava, "create_event_type", { slug: "intro", title: "Intro call", minutes: 30 });
+  t.raw.prepare("UPDATE event_types SET slug = ? WHERE id = ?").run(slug, et.id);
+  return et.id as string;
+};
+
+test("a link ending that opens another page on an owner's address is refused, new or changed", async () => {
+  const t = town(), A = "https://book.ava.example", id = await older(t, "privacy");
+  await t.live(t.ava, "book.ava.example");
+  // Why: the guest gets the privacy page, and the owner's front page for the handle.
+  assert.doesNotMatch(await (await t.at(A, "/privacy")).text(), /Intro call/);
+  assert.equal((await t.at(A, "/ava")).headers.get("location"), "/");
+  const other = await t.call(t.ava, "create_event_type", { slug: "chat", title: "Chat", minutes: 30 });
+  for (const slug of ["privacy", "terms", "ava"]) {
+    await refused(t.call(t.ava, "create_event_type", { slug, title: "New", minutes: 30 }), ENDING, 400);
+    await refused(t.call(t.ava, "update_event_type", { id: other.id, slug }), ENDING, 400);
+  }
+  assert.equal(saved(t, other.id).slug, "chat");
+  // Someone else's handle is no page of this owner's.
+  await t.call(t.ava, "create_event_type", { slug: "bo", title: "With Bo", minutes: 30 });
+  assert.match(await (await t.at(A, "/bo")).text(), /With Bo/);
+  assert.equal(saved(t, id).slug, "privacy");
+});
+
+test("an older event type with such an ending still saves its other changes, and can move to a good one", async () => {
+  for (const slug of ["privacy", "terms", "ava"]) {
+    const t = town(), id = await older(t, slug);
+    await t.call(t.ava, "update_event_type", { id, slug, title: "New title" });
+    assert.deepEqual({ ...saved(t, id) }, { slug, title: "New title" });
+    await t.call(t.ava, "update_event_type", { id, slug: "intro" });
+    await refused(t.call(t.ava, "update_event_type", { id, slug }), ENDING, 400);
+  }
+});
+
+test("a handle that's already the ending of one of the owner's links is refused, and nobody else's counts", async () => {
+  const t = town(), et = await t.call(t.ava, "create_event_type", { slug: "coaching", title: "Coaching", minutes: 30 });
+  await refused(t.call(t.ava, "update_profile", { handle: "coaching", name: "Ava B" }), /^One of your booking links ends in that/, 400);
+  assert.deepEqual({ ...t.raw.prepare("SELECT handle, name FROM users WHERE id = 'ava'").get() as object }, { handle: "ava", name: "Ava Lee" });
+  // An owner whose link already ends in their handle can still save the rest.
+  const id = await older(t, "ava");
+  await t.call(t.ava, "update_profile", { handle: "ava", name: "Ava B" });
+  assert.equal(saved(t, id).slug, "ava");
+  // Another owner's link doesn't count, and neither does a deleted one.
+  await t.call(t.bo, "create_event_type", { slug: "mentoring", title: "Mentoring", minutes: 30 });
+  await t.call(t.ava, "update_profile", { handle: "mentoring" });
+  await t.call(t.ava, "delete_event_type", { id: et.id, confirm: true });
+  await t.call(t.ava, "update_profile", { handle: "coaching" });
+});

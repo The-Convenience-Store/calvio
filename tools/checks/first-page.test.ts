@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 const web = new URL("../../web/", import.meta.url);
-const sources = (readdirSync(web, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f));
+const sources = (readdirSync(web, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => /\.tsx?$/.test(f));
 const read = (file: string) => readFileSync(new URL(file, web), "utf8");
 
 // The first page and the trial's card must never name different prices.

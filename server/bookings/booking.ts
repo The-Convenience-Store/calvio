@@ -364,6 +364,7 @@ export function sharedFields(a: Partial<EventInput>, cur: Omit<EventInput, "loca
   if (a.confirm_hours === null && a.release_hours === undefined) a = { ...a, release_hours: null };
   const { hidden: _, mode: __, write_calendar: ___, waitlist: ____, hours_id: _____, ...f } = checkEvent({ ...cur, ...a, mode: null, hours_id: null } as EventInput);
   need(!f.lengths, "Several lengths only work on your own event types");
+  if (f.slug !== cur?.slug) needOpens(f.slug);
   const location = a.location === undefined ? cur?.location ?? null : checkLocation(a.location, true, true, true);
   return { ...f, location };
 }
@@ -376,6 +377,11 @@ export async function uniqueSlug<T>(run: () => Promise<T>): Promise<T> {
     if (String(e).includes("UNIQUE")) throw new SlugTaken("That slug is already used");
     throw e;
   }
+}
+
+/** An ending that opens another page on an owner's own web address (onOwnAddress in index.ts). A SlugTaken, so a member's copy gets a number instead. Leave out handle when it's no one's link yet. */
+function needOpens(slug: string, handle?: string) {
+  if (slug === "privacy" || slug === "terms" || slug === handle) throw new SlugTaken("Pick another ending for this link, because privacy, terms and your own handle open other pages.");
 }
 
 const stored = (et: { slug: string; team_id?: string | null }) => et.team_id ? `${et.slug}~${et.team_id}` : et.slug;
@@ -396,6 +402,8 @@ export async function createEventType(db: D1Database, user: User, a: EventInput,
   // Never chosen is NULL, which the first Google account fills. A chosen "none" is stored as "null". The editor sends [] when nothing was added.
   const unchosen = !meetReady && (a.location === undefined || (Array.isArray(a.location) && !a.location.length));
   const checked = checkEvent({ ...a, hours_id: await hoursId(db, user, a.hours_id) });
+  // A team's own don't open on anyone's address.
+  if (!team) needOpens(checked.slug, user.handle);
   // Guests of one session share one meeting, so they can't each pick where it is.
   need(!Array.isArray(location) || checked.seats <= 1, "Several places only work with one guest per time");
   const et = { id: "et_" + crypto.randomUUID(), user_id: user.id, ...checked, release_since: checked.release_hours === null ? null : Date.now(), location, team_id: team, managed_id: managed };
@@ -419,6 +427,8 @@ export async function updateEventType(db: D1Database, user: User, id: string, a:
   if (a.confirm_hours === null && a.release_hours === undefined) a = { ...a, release_hours: null };
   keptByLengths(cur, a);
   const next = checkEvent({ ...cur, ...a, hours_id: hours });
+  // Only a new ending is checked: one chosen before these were refused must not stop its owner saving anything else.
+  if (!cur.team_id && next.slug !== cur.slug) needOpens(next.slug, user.handle);
   need(Boolean(cur.team_id) === (next.mode !== null), "mode is only for a team's event types");
   const release_since = next.release_hours === null ? null : cur.release_since ?? Date.now();
   // Keeping Google Meet is fine even after the calendar is disconnected; choosing it anew needs the calendar.
