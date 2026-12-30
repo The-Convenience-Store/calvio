@@ -2,7 +2,7 @@
   "name": "calvio",
   "version": "1.0.0",
   "scripts": {
-    "dev": "vite build && (vite build --watch --logLevel warn &) && wrangler dev --test-scheduled",
+    "dev": "node tools/dev.mjs",
     "build": "vite build",
     "test": "node --import ./tools/wasm-hooks.mjs --test \"server/**/*.test.ts\" \"tools/checks/*.test.ts\"",
     "build:slots": "sh tools/build-slots.sh",

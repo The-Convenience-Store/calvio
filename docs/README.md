@@ -58,7 +58,7 @@ npm run db:seed
 npm run dev
 ```
 
-On Windows, `npm run dev` doesn't work yet. Run `npm run build`, then `npx wrangler dev --test-scheduled`.
+On Windows, use `copy` instead of `cp`. If PowerShell says that running scripts is disabled, use the Command Prompt. If Smart App Control blocks the server, [run it in Docker](self-hosting.md#run-it-locally).
 
 Open `http://localhost:8787`. The first visit asks for your email and a password, and makes your account. To make a test booking, open `http://localhost:8787/demo/30min` and pick a time.
 
