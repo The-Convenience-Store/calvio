@@ -301,7 +301,7 @@ export function outlookAccount(env: Env, r: OutlookRow): Account {
       const token = await accessToken(env, r);
       // As Google. A Teams body also holds the join block, so it goes back as it came, less the first guest's own lines.
       // Whatever link is left is broken.
-      let text: object = shared ? { subject: shared.title, body: { contentType: "text", content: shared.notes }, ...(shared.where === undefined ? {} : { location: { displayName: shared.where } }) } : {};
+      let text: object = shared ? { ...(shared.title === undefined ? {} : { subject: shared.title, body: { contentType: "text", content: shared.notes } }), ...(shared.where === undefined ? {} : { location: { displayName: shared.where } }) } : {};
       if (shared?.teams) {
         const res = await graph(env, token, eventPath(ref) + "?$select=body");
         if (!res.ok) throw new Error("Outlook event not read: " + res.status);
@@ -309,8 +309,9 @@ export function outlookAccount(env: Env, r: OutlookRow): Account {
         const content = dropInviteLink(dropGuestParts(had.content, shared.first ?? { answers: [], lang: null }));
         text = { subject: shared.title, ...(content === had.content ? {} : { body: { contentType: had.contentType, content } }) };
       }
-      await graph(env, token, eventPath(ref), { method: "PATCH",
-        body: JSON.stringify({ attendees: guests.map((g) => ({ emailAddress: { address: g.email, name: g.name }, type: "required" })), ...(hide ? { hideAttendees: true } : {}), ...text }) });
+      const res = await graph(env, token, eventPath(ref), { method: "PATCH",
+        body: JSON.stringify({ attendees: guests?.map((g) => ({ emailAddress: { address: g.email, name: g.name }, type: "required" })), ...(hide ? { hideAttendees: true } : {}), ...text }) });
+      if (res.status === 404) return "gone";
     },
     async deleteEvent(_user, ref) {
       await graph(env, await accessToken(env, r), eventPath(ref), { method: "DELETE" });

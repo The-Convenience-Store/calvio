@@ -3193,6 +3193,67 @@ test("a hosted sign-in asks Platform to start the trial, and a Platform that can
   try { assert.equal((await signIn()).back.status, 200); } finally { console.error = real; }
 });
 
+/** Signs in as a new host while Platform refuses the first `fails` asks to start the trial, then reads the plan. */
+async function readAfter(fails: number) {
+  // As Platform answers: a trial is available until one has started.
+  entitlement = () => Response.json({ plan: null, limits: {}, upgrade_url: null, trialAvailable: env.PLATFORM.trials.length === 0 });
+  let asked = 0;
+  const start = env.PLATFORM.startTrial.bind(env.PLATFORM);
+  env.PLATFORM.startTrial = async (sub: string) => { if (++asked <= fails) throw new Error("down"); return start(sub); };
+  const real = console.error;
+  console.error = () => {};
+  try {
+    const { b } = await signIn();
+    const plan = (await (await b.call("POST", "/api/action", { json: { tool: "get_plan" } })).json()) as any;
+    return { asked, plan: plan.result ?? plan };
+  } finally { console.error = real; }
+}
+
+test("a trial that failed to start at sign-in is asked for again when the plan is read", async () => {
+  const { asked, plan } = await readAfter(1);
+  assert.equal(asked, 2);
+  assert.deepEqual(env.PLATFORM.trials, ["u_acc_1"]);
+  assert.equal(plan.trial_available, false, "the answer is the one from after the start");
+});
+
+test("a second ask that fails keeps Platform's answer, and doesn't count it as down", async () => {
+  const { asked, plan } = await readAfter(2);
+  assert.equal(asked, 2);
+  assert.equal(plan.trial_available, true);
+  assert.ok(!JSON.parse(env.DB.raw.prepare("SELECT plan_json FROM users").get().plan_json as string).down);
+});
+
+test("a Platform that goes silent on a trial start holds the plan for 2 seconds, not 5", async () => {
+  entitlement = allowing(true);
+  const start = env.PLATFORM.startTrial.bind(env.PLATFORM), real = console.error;
+  env.PLATFORM.startTrial = async () => { throw new Error("down"); };
+  console.error = () => {};
+  const hold = setInterval(() => {}, 100); // the time limit's own timer doesn't keep the test runner alive
+  try {
+    const { b } = await signIn();
+    env.PLATFORM.startTrial = () => new Promise(() => {});
+    const from = performance.now(); // tests above move Date.now
+    assert.equal((await b.call("POST", "/api/action", { json: { tool: "get_plan" } })).status, 200);
+    assert.ok(performance.now() - from < 3_000, `${performance.now() - from} ms`);
+  } finally { clearInterval(hold); console.error = real; env.PLATFORM.startTrial = start; }
+});
+
+test("a guest never waits on a trial start", async () => {
+  entitlement = allowing(true);
+  const start = env.PLATFORM.startTrial.bind(env.PLATFORM), real = console.error;
+  let asked = 0;
+  env.PLATFORM.startTrial = async () => { asked++; throw new Error("down"); };
+  console.error = () => {};
+  try {
+    await signIn();
+    asked = 0;
+    env.DB.raw.prepare("UPDATE users SET plan_at = 0").run();
+    const { needRoom } = await import("../plan/plan.ts");
+    await needRoom(env, env.DB.raw.prepare("SELECT * FROM users").get() as any, "bookings_per_month", { guest: true }).catch(() => {});
+    assert.equal(asked, 0);
+  } finally { console.error = real; env.PLATFORM.startTrial = start; }
+});
+
 test("no trial is started for someone with a seat or a plan, or when Platform doesn't say one is available", async () => {
   for (const said of [false, undefined, "true", 1]) {
     entitlement = allowing(said);
@@ -3245,3 +3306,57 @@ test("get_plan says a plan is on trial and when it ends, and copes with an answe
   const old = (await o.act("get_plan")).result;
   assert.deepEqual([old.plan, old.status, old.period_end], ["Medium", undefined, undefined]);
 });
+
+/** Signs in a new host whose trial failed to start, so the next read of the plan would ask again. */
+async function noTrialYet(during: (b: Awaited<ReturnType<typeof signIn>>["b"], asks: () => number) => Promise<void>) {
+  const { startTrial, allowance } = env.PLATFORM, real = console.error;
+  let asks = 0;
+  entitlement = () => Response.json({ plan: null, limits: {}, upgrade_url: null, trialAvailable: env.PLATFORM.trials.length === 0 });
+  env.PLATFORM.startTrial = async () => { asks++; throw new Error("down"); };
+  console.error = () => {};
+  const hold = setInterval(() => {}, 100); // the time limits' own timers don't keep the test runner alive
+  try {
+    const { b } = await signIn();
+    asks = 0;
+    await during(b, () => asks);
+  } finally { clearInterval(hold); console.error = real; Object.assign(env.PLATFORM, { startTrial, allowance }); }
+}
+const readPlanAt = async (b: Awaited<ReturnType<typeof signIn>>["b"]) => {
+  const from = performance.now();
+  const plan = (await (await b.call("POST", "/api/action", { json: { tool: "get_plan" } })).json() as any).result;
+  return { plan, ms: performance.now() - from };
+};
+
+test("a silent Platform holds the plan once, with no trial ask on top", () => noTrialYet(async (b, asks) => {
+  await readPlanAt(b); // an answer is kept, with the trial still open
+  const before = asks();
+  env.DB.raw.prepare("UPDATE users SET plan_at = 0").run();
+  env.PLATFORM.allowance = () => new Promise(() => {});
+  const first = await readPlanAt(b), next = await readPlanAt(b);
+  assert.ok(first.ms < 6_000, `${first.ms} ms`);
+  assert.ok(next.ms < 1_000, `${next.ms} ms`);
+  assert.equal(asks(), before);
+}));
+
+test("a trial that starts while the plan can't be read again holds the answer 2 seconds", () => noTrialYet(async (b) => {
+  const allowance = env.PLATFORM.allowance.bind(env.PLATFORM);
+  let reads = 0;
+  env.PLATFORM.startTrial = async () => ({}) as any;
+  env.PLATFORM.allowance = (sub: string) => (++reads > 2 ? new Promise(() => {}) : allowance(sub));
+  env.DB.raw.prepare("UPDATE users SET plan_at = 0").run();
+  const { plan, ms } = await readPlanAt(b);
+  assert.ok(ms < 3_000, `${ms} ms`);
+  assert.equal(plan.trial_available, true, "the last answer stands");
+}));
+
+test("a trial start that landed late is seen at the next read", () => noTrialYet(async (b) => {
+  await readPlanAt(b);
+  env.PLATFORM.trials.push("u_acc_1");
+  assert.equal((await readPlanAt(b)).plan.trial_available, false);
+}));
+
+test("an assistant reading the plan starts no trial", () => noTrialYet(async (_b, asks) => {
+  const { runTool } = await import("../assistant/mcp.ts");
+  await runTool(env, env.DB.raw.prepare("SELECT * FROM users").get() as any, "get_plan", {}, false);
+  assert.equal(asks(), 0);
+}));

@@ -1,5 +1,6 @@
 // The owner's plan and limits. They come from the store's Platform, which keeps every plan detail;
 // this app only names what it counts. Self-hosted copies have no Platform, so they have no limits.
+import { offerTrial } from "../auth/auth.ts";
 import { MONTH_BOOKINGS, monthStart, suspended, TYPES_USED, UserError, type Env, type Room, type User } from "../bookings/booking.ts";
 import { MAX_ACCOUNTS, TABLES, tooMany, type Kind } from "../calendar/connections.ts";
 import { localDay } from "../slots/slots.ts";
@@ -23,7 +24,7 @@ const REFRESH_MS = 30_000;
 const RETRY_MS = 60_000;
 
 /** The last answer as it's kept, marked while Platform isn't answering. */
-type Kept = Plan & { down?: boolean };
+type Kept = Plan & { down?: boolean; /** Platform still has a free trial to give them. */ trial_available?: boolean };
 
 /** A plan writes unlimited as this or more, so screens and messages show no limit rather than the number. */
 export const UNLIMITED = 1_000_000_000;
@@ -65,7 +66,7 @@ async function readPlan(env: Env, user: User, refresh: boolean): Promise<Plan | 
     const id = got.plan === "none" ? null : got.plan;
     const plan: Kept = { name: id && id[0].toUpperCase() + id.slice(1), limits: limitsFrom(got.limits), upgrade_url: `${env.ACCOUNT_URL}/billing/checkout?app=${env.APP_ID}`,
       manage_url: `${env.ACCOUNT_URL}/billing/portal?app=${env.APP_ID}`, team_url: `${env.ACCOUNT_URL}/account/team?app=${env.APP_ID}`,
-      own_address: Number(got.limits.custom_domains) >= 1, texts: Number(got.limits.text_reminders) >= 1, status: got.status, period_end: got.period?.end };
+      own_address: Number(got.limits.custom_domains) >= 1, texts: Number(got.limits.text_reminders) >= 1, status: got.status, period_end: got.period?.end, trial_available: got.trialAvailable === true };
     await keep(plan, Date.now());
     return plan;
   } catch (e) {
@@ -178,13 +179,26 @@ export async function limitWarning(env: Env, user: User) {
   return w && { ...w, key: `limit:${w.level}:${user.id}:${w.month}:${max}`, upgrade_url: plan!.upgrade_url };
 }
 
-/** The owner's plan with what they use, for Settings and the get_plan tool. */
-export async function planReport(env: Env, user: User, refresh = false) {
-  const plan = await planOf(env, user, refresh);
+/** Asks again for a trial that never started, and gives the plan as it then stands. It holds the answer 2 seconds at most,
+ * and not at all while Platform isn't answering. */
+async function askForTrial(env: Env, user: User, plan: Plan | null) {
+  const sub = (user as { account_sub?: string | null }).account_sub, kept = plan as Kept | null;
+  if (!kept?.trial_available || kept.down || !sub) return plan;
+  return inTime((async () => {
+    await offerTrial(env, sub, user.id, 2_000);
+    return planOf(env, user); // asks Platform again only if the trial started
+  })(), 2_000).catch(() => plan);
+}
+
+/** The owner's plan with what they use, for Settings and the get_plan tool. `onScreen`: the owner is reading it on the dashboard,
+ * the one place a missing trial is asked for: never in front of a guest, and not for an assistant's read-only tool. */
+export async function planReport(env: Env, user: User, refresh = false, onScreen = false) {
+  let plan = await planOf(env, user, refresh);
+  if (onScreen) plan = await askForTrial(env, user, plan);
   if (!plan) return { plan: null, note: "This server has no plans or limits." };
   const [used, own] = await Promise.all([usage(env, user), env.DB.prepare("SELECT COUNT(*) AS n FROM event_types WHERE user_id = ? AND active = 1 AND managed_id IS NULL").bind(user.id).first<{ n: number }>()]);
   return {
-    plan: plan.name, status: plan.status, period_end: plan.period_end, upgrade_url: plan.upgrade_url, manage_url: plan.manage_url, team_url: plan.team_url, warning: bookingsWarning(user, plan.limits.bookings_per_month, used.bookings_per_month),
+    plan: plan.name, status: plan.status, period_end: plan.period_end, trial_available: (plan as Kept).trial_available, upgrade_url: plan.upgrade_url, manage_url: plan.manage_url, team_url: plan.team_url, warning: bookingsWarning(user, plan.limits.bookings_per_month, used.bookings_per_month),
     meters: (Object.keys(METERS) as Meter[]).map((m) => ({ meter: m, label: METERS[m][1], used: used[m], limit: plan.limits[m] ?? null,
       ...(m === "event_types" && { paused: Math.max(0, own!.n - (plan.limits[m] ?? Infinity)) }) })),
   };
