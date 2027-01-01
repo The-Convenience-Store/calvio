@@ -192,7 +192,10 @@ fn leave(id: &str) -> bool {
     let Some(folder) = server::folder(id) else { return true };
     let session = server::chosen(&folder).and_then(|server| signin::saved(id, &server));
     let told = session.is_none_or(|session| signin::sign_out(id, &session));
-    server::forget_server(&folder);
+    // Still there means still chosen, which the caller sees.
+    if let Err(e) = server::forget_server(&folder) {
+        eprintln!("the server's address wasn't removed: {e}");
+    }
     told
 }
 

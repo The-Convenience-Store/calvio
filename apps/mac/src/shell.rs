@@ -62,6 +62,8 @@ pub struct Shell {
     pub ask: Sender<Ask>,
     pub events: UnboundedSender<Event>,
     folder: PathBuf,
+    /// The build's own server. A field, so a test can give one.
+    built_in: Option<String>,
     focus: FocusHandle,
     dialog_focus: FocusHandle,
     pub(crate) dialog: Option<Dialog>,
@@ -111,6 +113,7 @@ impl Shell {
             ask,
             events,
             folder,
+            built_in: server::built_in(),
             focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
             dialog: None,
@@ -163,7 +166,15 @@ impl Shell {
     }
 
     pub fn server(&self) -> Option<String> {
-        server::chosen(&self.folder)
+        server::pick(&self.folder, self.built_in.clone())
+    }
+
+    /// The first screen's small link. Without a server of the build's own the address is asked for first anyway.
+    fn link(&self) -> Option<Act> {
+        if server::back(&self.folder, self.built_in.clone()).is_some() {
+            return Some(Act::Hosted);
+        }
+        self.built_in.is_some().then_some(Act::OwnServer)
     }
 
     /// Read from the keychain each time, so no second copy of the session is kept.
@@ -209,7 +220,7 @@ impl Shell {
             } else if self.ended {
                 State::SignedOut { failed }
             } else {
-                State::Welcome { failed }
+                State::Welcome { failed, link: self.link() }
             };
         }
         let (Some(checked), Some(me)) = (shown.checked, shown.profile.as_ref()) else {
@@ -415,6 +426,13 @@ impl Shell {
             Act::Move(id) => self.open_dialog(&id, true, window, cx),
             Act::SignIn => self.sign_in(cx),
             Act::OwnServer => self.change_server(cx),
+            Act::Hosted => {
+                // Now, not after the old server has answered: a sign-in waiting in the browser must not finish.
+                signin::cancel();
+                if let Some(to) = server::back(&self.folder, self.built_in.clone()) {
+                    self.switch_to(to, false, cx);
+                }
+            }
             Act::Go(page) => self.go(page, window, cx),
             Act::TryAgain => {
                 let _ = self.ask.send(Ask::Again);
@@ -484,7 +502,7 @@ impl Shell {
     /// opens at the new one.
     fn connect(&mut self, cx: &mut Context<Self>) {
         let typed = self.address.read(cx).text().to_string();
-        let to = server::address_for(&typed, server::back(&self.folder, server::built_in()));
+        let to = server::address_for(&typed, server::back(&self.folder, self.built_in.clone()));
         self.bad_address = to.is_none();
         cx.notify();
         let Some(to) = to else { return };
@@ -494,6 +512,11 @@ impl Shell {
             self.changing = false;
             return;
         }
+        self.switch_to(to, true, cx);
+    }
+
+    /// Moves to another server, signing out of the one in use first.
+    fn switch_to(&mut self, to: String, then_sign_in: bool, cx: &mut Context<Self>) {
         let entity = cx.entity();
         // After this update: for the same server `done` runs at once, and it updates the window.
         cx.defer(move |cx| {
@@ -502,16 +525,40 @@ impl Shell {
                 &to,
                 move |_, cx| {
                     entity.update(cx, |this, cx| {
-                        if let Err(e) = server::keep(&this.folder, &address, server::built_in().as_deref()) {
+                        if let Err(e) = server::keep(&this.folder, &address, this.built_in.as_deref()) {
                             eprintln!("the server's address wasn't kept: {e}");
                         }
-                        (this.changing, this.ended, this.too_old) = (false, false, None);
-                        this.sign_in(cx);
+                        (this.changing, this.ended, this.too_old, this.sign_in_failed) = (false, false, None, false);
+                        cx.notify();
+                        // Not moved: the server in use stays, and nothing is opened for it unasked.
+                        if then_sign_in && this.server() == Some(address) {
+                            this.sign_in(cx);
+                        }
                     });
                 },
                 cx,
             );
         });
+    }
+
+    /// What came of a sign-in. One that finished for a server no longer in use is dropped.
+    pub fn signed_in(&mut self, done: Result<Session, Failed>, cx: &mut Context<Self>) {
+        match done {
+            Ok(session) if self.server().as_deref() != Some(session.server()) => {}
+            Ok(session) => {
+                self.ended = false;
+                self.sign_in_failed = false;
+                let _ = self.ask.send(Ask::SignedIn(session));
+            }
+            Err(Failed::TooOld) => self.too_old = Some(String::new()),
+            // A newer try or a sign-out took its place.
+            Err(Failed::Cancelled) => {}
+            Err(Failed::Other(why)) => {
+                eprintln!("sign-in didn't finish: {why}");
+                self.sign_in_failed = true;
+            }
+        }
+        cx.notify();
     }
 
     /// Return in a text field does what the screen's main button does.
@@ -804,5 +851,32 @@ mod tests {
                 assert!(!shell.changing);
             });
         });
+    }
+
+    #[gpui::test]
+    fn the_small_link_goes_each_way_and_a_late_sign_in_from_the_old_server_is_dropped(cx: &mut TestAppContext) {
+        let (ask, inbox) = std::sync::mpsc::channel();
+        let (events, _sent) = futures::channel::mpsc::unbounded();
+        let folder = std::env::temp_dir().join(format!("calvio-back-{}", std::process::id()));
+        let kept = folder.clone();
+        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(kept, Arc::default(), ask, events, cx));
+        let hosted = "https://hosted.example";
+        cx.update(|_, cx| {
+            shell.update(cx, |shell, cx| {
+                assert!(shell.link().is_none(), "no link without a hosted address");
+                shell.built_in = Some(hosted.into());
+                assert!(matches!(shell.link(), Some(Act::OwnServer)));
+                server::keep(&shell.folder, "https://own.example", Some(hosted)).unwrap();
+                assert!(matches!(shell.link(), Some(Act::Hosted)));
+                server::keep(&shell.folder, hosted, Some(hosted)).unwrap();
+                assert!(matches!(shell.link(), Some(Act::OwnServer)));
+                let token = "a".repeat(43);
+                shell.signed_in(Ok(Session::new("https://own.example", &token).unwrap()), cx);
+                assert!(inbox.try_recv().is_err(), "the old server's sign-in is not taken");
+                shell.signed_in(Ok(Session::new(hosted, &token).unwrap()), cx);
+                assert!(matches!(inbox.try_recv(), Ok(Ask::SignedIn(_))));
+            });
+        });
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

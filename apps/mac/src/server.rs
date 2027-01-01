@@ -89,7 +89,7 @@ pub fn chosen(folder: &Path) -> Option<String> {
     pick(folder, built_in())
 }
 
-fn pick(folder: &Path, built_in: Option<String>) -> Option<String> {
+pub fn pick(folder: &Path, built_in: Option<String>) -> Option<String> {
     remembered(folder).or(built_in)
 }
 
@@ -111,8 +111,7 @@ pub fn address_for(typed: &str, back: Option<String>) -> Option<String> {
 /// Keeps a typed address. The build's own isn't written down, so a later build's address is the one used.
 pub fn keep(folder: &Path, server: &str, built_in: Option<&str>) -> io::Result<()> {
     if built_in == Some(server) {
-        forget_server(folder);
-        return Ok(());
+        return forget_server(folder);
     }
     remember(folder, server)
 }
@@ -134,9 +133,12 @@ pub fn remember(folder: &Path, server: &str) -> io::Result<()> {
 }
 
 /// Forgets the typed address, so it's asked for again.
-pub fn forget_server(folder: &Path) {
+pub fn forget_server(folder: &Path) -> io::Result<()> {
     // Not there is fine.
-    let _ = fs::remove_file(folder.join("server"));
+    match fs::remove_file(folder.join("server")) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Ends the session on the server, as the web page's Sign out does. False: the server couldn't be told, so the
@@ -267,7 +269,7 @@ mod tests {
         fs::write(folder.join("server"), "http://book.example").unwrap();
         assert_eq!(remembered(&folder), None, "checked when read too");
         remember(&folder, "https://book.example").unwrap();
-        forget_server(&folder);
+        forget_server(&folder).unwrap();
         assert_eq!(remembered(&folder), None);
         fs::remove_dir_all(folder).unwrap();
     }
@@ -289,6 +291,16 @@ mod tests {
         assert_eq!(pick(&folder, built()), built());
         assert_eq!(self::back(&folder, None), None, "a build with no address has nowhere to go back to");
         assert_eq!(address_for("book.example", built()), None, "a bad address is a slip");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_address_that_cannot_be_removed_is_not_taken_for_gone() {
+        let folder = std::env::temp_dir().join(format!("calvio-stuck-{}", std::process::id()));
+        // A folder where the file should be: it can't be removed as a file.
+        fs::create_dir_all(folder.join("server")).unwrap();
+        assert!(forget_server(&folder).is_err());
+        assert!(keep(&folder, "https://hosted.example", Some("https://hosted.example")).is_err());
         fs::remove_dir_all(folder).unwrap();
     }
 

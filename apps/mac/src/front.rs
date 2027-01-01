@@ -24,11 +24,11 @@ pub fn failed(colours: Palette) -> Stateful<Div> {
 pub const WAITING: &str = "Waiting for your browser. Press Sign in to start again.";
 
 /// The small link under the button, for someone who runs their own server.
-pub fn own_server(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, colours: Palette) -> Stateful<Div> {
+pub fn own_server(words: &'static str, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, colours: Palette) -> Stateful<Div> {
     div()
         .id("own-server")
         .role(Role::Link)
-        .aria_label("Use your own server")
+        .aria_label(words)
         .tab_index(0)
         .self_start()
         .border_1()
@@ -40,7 +40,7 @@ pub fn own_server(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'stati
         .text_color(rgb(colours.muted_foreground))
         .hover(move |this| this.text_color(rgb(colours.foreground)))
         .on_click(on_click)
-        .child("Use your own server")
+        .child(words)
 }
 
 /// The first sign in: a month of squares beside one button.
