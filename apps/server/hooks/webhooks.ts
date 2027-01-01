@@ -95,6 +95,9 @@ export async function payloadFor(env: Env, bookingId: string) {
   };
 }
 
+/** Cloudflare stopped the run from making more calls. Nothing was tried, so it counts against nothing. */
+export const outOfCalls = (e: unknown) => /Too many (subrequests|API requests)/.test(String(e));
+
 /** Queues a delivery to each of the owner's webhooks that wants this event, and to those of the host who had it before. Never fails what the guest or owner was doing. */
 export async function queueHooks(env: Env, event: Exclude<HookEvent, "guest_deleted" | "form_submitted">, bookingId: string, more: object = {}, before?: string) {
   try {
@@ -169,6 +172,10 @@ export async function flushHooks(env: Env, limit = 20, ids?: string[]) {
       if (code === 410 && hook.token_id) { await removeWebhook(env.DB, { id: hook.user_id } as User, r.webhook_id).catch(() => {}); return false; }
       if (!res.ok) error = `The address answered ${res.status}`;
     } catch (e) {
+      if (outOfCalls(e)) {
+        await env.DB.prepare("UPDATE webhook_deliveries SET status = 'pending', next_at = ? WHERE id = ?").bind(now, r.id).run();
+        return false;
+      }
       error = (e as Error)?.name === "TimeoutError" ? "No answer within 10 seconds" : "Couldn't reach the address";
     }
     if (!error) {

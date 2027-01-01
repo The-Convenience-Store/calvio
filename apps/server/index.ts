@@ -940,18 +940,16 @@ export default {
       };
       // Keep sending while full batches go out, for a few minutes, so a busy hour doesn't wait for later runs.
       const drain = (batch: () => Promise<number>) => async () => { while (await batch() === 50 && Date.now() < until); };
-      const send = () => each([
-        ["email", drain(() => flush(env, undefined, 50, offerStands))],
-        ["webhooks", drain(() => flushHooks(env, 50))],
-      ]);
-      await each([["visitor addresses", () => B.forgetAddresses(env.DB)], ["old visits", () => pruneVisits(env.DB)]]);
-      // First, so a run that stops early in the work below has already sent what was waiting.
-      await send();
+      const email = () => flush(env, undefined, 50, offerStands), webhooks = () => flushHooks(env, 50);
+      // Calendar retries go before any sending: a run only gets so many calls out, and waiting mail would use them all.
+      await each([["visitor addresses", () => B.forgetAddresses(env.DB)], ["old visits", () => pruneVisits(env.DB)],
+        ["calendar retries", () => B.retryCalendar(env.DB, ownerCalendar(env))]]);
+      // One batch first, so a run that stops early in the work below has already sent what was waiting longest.
+      await each([["email", email], ["webhooks", webhooks]]);
       await each([
         ["expired requests", async () => { for (const id of await B.expireRequests(env.DB)) await notify(env, "declined", id, { by: "owner", reason: B.EXPIRED }); }],
         ["domains", () => D.checkDue(env)],
         ["repeating bookings", () => finishRuns(env)],
-        ["calendar retries", () => B.retryCalendar(env.DB, ownerCalendar(env))],
         ["missed emails", () => queueMissed(env)],
         ["reminders", () => queueReminders(env)],
         ["workflows", () => queueWorkflows(env, until)],
@@ -959,7 +957,8 @@ export default {
         ["unconfirmed", () => releaseUnconfirmed(env)],
         ["waitlist", () => offerTimes(env, until)],
       ]);
-      await send();
+      // The rest of what's waiting, now that the work above has had its share.
+      await each([["email", drain(email)], ["webhooks", drain(webhooks)]]);
       await each([
         ["old webhooks", () => pruneHooks(env.DB)],
         ["polls", () => tidyPolls(env.DB)],
