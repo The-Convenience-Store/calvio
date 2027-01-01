@@ -84,7 +84,7 @@ test("the page that moves an in-person meeting has the address, as the booked pa
 });
 
 test("the calendar buttons show only a logo, and keep their name for a screen reader and a pointer", () => {
-  const page = readFileSync(new URL("./page.ts", import.meta.url), "utf8");
+  const page = readFileSync(new URL("./book.ts", import.meta.url), "utf8");
   for (const [id, name] of [["addGoogle", "Google"], ["addOutlook", "Outlook"], ["addFile", '${say("Calendar file")}']]) {
     const [, attrs, inside] = page.match(new RegExp(`<a class="btn" id="${id}"([^>]*)>(.*?)</a>`, "s"))!;
     assert.ok(attrs.includes(`aria-label="${name}"`) && attrs.includes(`title="${name}"`), id);
