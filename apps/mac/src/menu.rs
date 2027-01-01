@@ -1,7 +1,8 @@
 //! The app's own menu, at the top of the screen. `main.rs` calls `install`, then `refresh` and `server_confirmed`.
 
 use std::{
-    path::PathBuf,
+    io,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::Sender},
 };
@@ -11,7 +12,8 @@ use gpui::{App, ClipboardItem, Global, KeyBinding, Menu, MenuItem, OsAction, act
 use crate::{
     login_item,
     menu_bar::{Ask, Shown},
-    server, shell, signin,
+    server::{self, Session},
+    shell, signin,
     ui::input::{Copy as CopyText, Cut, Paste, SelectAll},
 };
 
@@ -164,39 +166,41 @@ fn is_another(address: &str, current: Option<&str>) -> bool {
     server::server_from(address).is_some_and(|new| Some(new.as_str()) != current)
 }
 
-/// The address screen's button. A different address signs out of the old server first, then `done` runs: start the
-/// sign-in there. The same one runs it at once. `done` is given false when the old server couldn't be told, so nothing
-/// says it was.
-pub fn server_confirmed(address: &str, done: impl FnOnce(bool, &mut App) + 'static, cx: &mut App) {
+/// The address screen's button. For a different address everything on this Mac changes first, in one go, then `done`
+/// runs: start the sign-in there. The old server is told afterwards. The same address runs `done` at once. When the old
+/// address can't be removed, nothing changes and `done` doesn't run.
+pub fn server_confirmed(address: &str, done: impl FnOnce(&mut App) + 'static, cx: &mut App) {
     let Some(own) = cx.try_global::<Installed>().map(|installed| installed.own.clone()) else { return };
     let id = own.id;
-    let current = server::folder(id).and_then(|folder| server::chosen(&folder));
-    if !is_another(address, current.as_deref()) {
-        return done(true, cx);
+    let Some(folder) = server::folder(id) else { return done(cx) };
+    if !is_another(address, server::chosen(&folder).as_deref()) {
+        return done(cx);
     }
-    // Off the main thread: the server is asked to end the session.
-    let leaving = cx.background_executor().spawn(async move { leave(id) });
-    cx.spawn(async move |cx| {
-        let told = leaving.await;
-        // The watch is gone only when the app is closing.
-        let _ = own.ask.send(Ask::SignedOut);
-        cx.update(|cx| done(told, cx));
-    })
-    .detach();
-}
-
-/// Signs out of the remembered server and forgets its address. False when it couldn't be told.
-fn leave(id: &str) -> bool {
     // A sign-in still waiting in the browser must not save after this.
     signin::cancel();
-    let Some(folder) = server::folder(id) else { return true };
-    let session = server::chosen(&folder).and_then(|server| signin::saved(id, &server));
-    let told = session.is_none_or(|session| signin::sign_out(id, &session));
-    // Still there means still chosen, which the caller sees.
-    if let Err(e) = server::forget_server(&folder) {
-        eprintln!("the server's address wasn't removed: {e}");
+    match leave(&folder, |server| signin::saved(id, server), |session| signin::remove(id, session)) {
+        Ok(session) => {
+            // Before `done`, so this arrives before any later sign-in. The watch is gone only when the app is closing.
+            let _ = own.ask.send(Ask::SignedOut);
+            if let Some(session) = session {
+                // Not `signin::sign_out`: that would stop the sign-in `done` starts.
+                cx.background_executor().spawn(async move { server::end_session(&session) }).detach();
+            }
+            done(cx);
+        }
+        Err(e) => eprintln!("the server's address wasn't removed: {e}"),
     }
-    told
+}
+
+/// Forgets the address in `folder` and then its saved session, which is given back to end at its server. The address
+/// goes first: if it can't, the person stays signed in where they are. Waits for no server.
+fn leave(folder: &Path, saved: impl FnOnce(&str) -> Option<Session>, remove: impl FnOnce(&Session)) -> io::Result<Option<Session>> {
+    let session = server::chosen(folder).and_then(|server| saved(&server));
+    server::forget_server(folder)?;
+    if let Some(session) = &session {
+        remove(session);
+    }
+    Ok(session)
 }
 
 fn set(name: &str, now: Now, cx: &mut App) {
@@ -252,5 +256,40 @@ mod tests {
         assert!(!is_another("not an address", current), "a slip costs nothing");
         assert!(is_another("https://other.example", current));
         assert!(is_another("https://book.example", None));
+    }
+
+    /// A made-up server that takes a connection and never answers, and a folder that remembers it.
+    fn silent_server(name: &str) -> (std::net::TcpListener, PathBuf, Session) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let folder = std::env::temp_dir().join(format!("calvio-{name}-{}", std::process::id()));
+        server::remember(&folder, &address).unwrap();
+        let session = Session::new(&address, &"a".repeat(43)).unwrap();
+        (listener, folder, session)
+    }
+
+    #[test]
+    fn leaving_waits_for_no_server() {
+        let (_listener, folder, session) = silent_server("silent");
+        let mut removed = false;
+        let started = std::time::Instant::now();
+        let left = leave(&folder, |_| Some(session.clone()), |_| removed = true).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2), "it asked the old server first");
+        assert!(left == Some(session) && removed && !folder.join("server").exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_address_that_stays_keeps_its_session() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_listener, folder, session) = silent_server("kept");
+        let lock = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        let mut removed = false;
+        lock(0o500);
+        let left = leave(&folder, |_| Some(session.clone()), |_| removed = true);
+        lock(0o700);
+        assert!(left.is_err() && !removed, "the session went although the address stayed");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

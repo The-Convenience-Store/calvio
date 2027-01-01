@@ -105,10 +105,15 @@ pub fn left(session: &Session) -> bool {
 pub fn sign_out(id: &str, session: &Session) -> bool {
     // First, so a sign-in still waiting can't save after this.
     cancel();
-    *LEFT.lock().unwrap_or_else(PoisonError::into_inner) = Some(session.clone());
     // Before asking the server, which can take a while: a sign-in saved meanwhile must not be removed.
-    forget(id, session.server());
+    remove(id, session);
     end_session(session)
+}
+
+/// Removes a session the person is leaving, without telling its server.
+pub fn remove(id: &str, session: &Session) {
+    *LEFT.lock().unwrap_or_else(PoisonError::into_inner) = Some(session.clone());
+    forget(id, session.server());
 }
 
 /// Removes the saved session.

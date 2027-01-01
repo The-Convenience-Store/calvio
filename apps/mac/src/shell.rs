@@ -427,8 +427,6 @@ impl Shell {
             Act::SignIn => self.sign_in(cx),
             Act::OwnServer => self.change_server(cx),
             Act::Hosted => {
-                // Now, not after the old server has answered: a sign-in waiting in the browser must not finish.
-                signin::cancel();
                 if let Some(to) = server::back(&self.folder, self.built_in.clone()) {
                     Self::switch_to(to, false, cx);
                 }
@@ -515,7 +513,7 @@ impl Shell {
         Self::switch_to(to, true, cx);
     }
 
-    /// Moves to another server, signing out of the one in use first.
+    /// Moves to another server, leaving the one in use.
     fn switch_to(to: String, then_sign_in: bool, cx: &mut Context<Self>) {
         let entity = cx.entity();
         // After this update: for the same server `done` runs at once, and it updates the window.
@@ -523,7 +521,7 @@ impl Shell {
             let address = to.clone();
             menu::server_confirmed(
                 &to,
-                move |_, cx| {
+                move |cx| {
                     entity.update(cx, |this, cx| {
                         if this.left(&address, then_sign_in, cx) {
                             this.sign_in(cx);
