@@ -22,7 +22,7 @@ async function desk() {
   s.insert("forms", { id: "f", user_id: "ava", slug: "f", title: "F", fields: "[]", fallback: "{}", created_at: 0, updated_at: 0 });
   s.insert("form_responses", { id: "r", form_id: "f", user_id: "ava", answers: JSON.stringify([{ id: "q", label: "Why?", answer: MARK }]), outcome: "message", created_at: Date.now() });
   s.insert("waitlist_entries", { id: "w", user_id: "ava", event_type_id: "et", name: MARK, email: mail, timezone: "UTC", from_utc: start, to_utc: start + DAY, seen: "[]", origin: "https://book.test", created_at: 0 });
-  const args = { id: "b1", booking_id: "b1", event_type_id: "et", form_id: "f", cancelled: true, text: "n", confirm: true };
+  const args = { id: "b1", booking_id: "b1", event_type_id: "et", form_id: "f", date: new Date(start).toISOString().slice(0, 10), cancelled: true, text: "n", confirm: true };
   const call = async (name: string, more: object = {}) => {
     const res = await handleMcp(new Request("https://book.test/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { ...args, ...more } } }) }), s.env, ava);
     const { result } = await res.json() as { result: { content: { text: string }[]; isError?: boolean } };
