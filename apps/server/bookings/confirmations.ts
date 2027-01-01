@@ -1,5 +1,5 @@
 // Asking a guest whether they're coming, and freeing the time if not.
-import { type User, type EventType, type Booking, type Calendar, need, NOTICE_MAIL, MAY_RELEASE, RELEASABLE } from "./base.ts";
+import { type User, type EventType, type Booking, type Calendar, need, NOTICE_MAIL, MAY_RELEASE, RELEASABLE, OWED } from "./base.ts";
 import { clearMeeting } from "./booking.ts";
 
 /** Gives a guest who is about to be asked a deadline, when their booking may be freed. At least two hours away, and at least one before the start. */
@@ -24,7 +24,7 @@ export async function keepBooking(db: D1Database, user: User, id: string) {
 /** Cancels an unconfirmed booking at its deadline. False if anything speaks against it. Every check is in the one statement, so a guest confirming at the same moment wins. */
 export async function releaseBooking(db: D1Database, cal: Calendar, user: User, id: string, deadline: number) {
   const now = Date.now();
-  const b = await db.prepare(`UPDATE bookings AS b SET status = 'cancelled', cancelled_by = 'unconfirmed', ics_seq = ics_seq + 1
+  const b = await db.prepare(`UPDATE bookings AS b SET status = 'cancelled', cancelled_by = 'unconfirmed', ics_seq = ics_seq + 1, ${OWED}
       WHERE b.id = ? AND b.user_id = ? AND b.release_at = ? AND b.release_at <= ? AND b.start_utc > ? AND ${RELEASABLE}
         AND EXISTS (SELECT 1 FROM emails m WHERE m.id = ${NOTICE_MAIL} AND m.delivery = 'delivered' AND m.delivery_at <= ?) RETURNING calendar_event_id, location`)
     .bind(id, user.id, deadline, now, now, now - 3_600_000).first<{ calendar_event_id: string | null; location: string | null }>();

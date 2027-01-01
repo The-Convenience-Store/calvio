@@ -167,8 +167,8 @@ export async function bookPoll(db: D1Database, cal: Calendar, user: User, eventT
   // One statement for every guest, with the same checks as a single booking: overlap with buffers, places, the daily cap, a live event type and the plan's month.
   // The poll is marked booked only if these rows went in, in the same transaction.
   const [res] = await db.batch([
-    db.prepare(`INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, manage_hash, guest_tz, scheduled_at, status, created_at, poll_id, guest_lang, change_hours, moves_left, guests_hidden)
-      SELECT json_extract(j.value, '$.id'), ?, ?, ?, ?, json_extract(j.value, '$.name'), json_extract(j.value, '$.email'), '[]', ?, json_extract(j.value, '$.hash'), json_extract(j.value, '$.tz'), ?, 'confirmed', ?, ?, json_extract(j.value, '$.lang'), ?, ?, (SELECT hide_guests FROM polls WHERE id = ?) OR ${timeHidden()}
+    db.prepare(`INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, manage_hash, guest_tz, scheduled_at, status, created_at, poll_id, guest_lang, change_hours, moves_left, guests_hidden, calendar_tries, calendar_retry_at)
+      SELECT json_extract(j.value, '$.id'), ?, ?, ?, ?, json_extract(j.value, '$.name'), json_extract(j.value, '$.email'), '[]', ?, json_extract(j.value, '$.hash'), json_extract(j.value, '$.tz'), ?, 'confirmed', ?, ?, json_extract(j.value, '$.lang'), ?, ?, (SELECT hide_guests FROM polls WHERE id = ?) OR ${timeHidden()}, -1, ${OWED_AT}
       FROM json_each(?) j
       WHERE EXISTS (SELECT 1 FROM polls WHERE id = ? AND user_id = ? AND status = 'open')
         AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.${live}

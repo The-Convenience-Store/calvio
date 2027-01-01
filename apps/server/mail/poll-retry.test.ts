@@ -76,3 +76,18 @@ test("a group time with the owner's link: one who joins after a failed add joins
   await retryCalendar(db, cal, Date.now() + 24 * HOUR);
   assert.deepEqual([state.made, ids()], [1, ["ev1", "ev1", "ev1"]], "the first one's retry joins too");
 });
+
+test("a poll booking cut off at the calendar is finished by the timer, with one event for everyone", async () => {
+  const t = await booked(), told: string[] = [];
+  // The first run was fine up to the calendar, which never answers.
+  t.s.raw.exec("DELETE FROM bookings; UPDATE polls SET status = 'open', option_id = NULL, closed_at = NULL");
+  t.state.down = false;
+  const et = { ...t.s.raw.prepare("SELECT * FROM event_types WHERE slug = 'team'").get() as any, location: null, questions: [] };
+  void bookPoll(t.db, { ...t.cal, createEvent: () => new Promise<never>(() => {}) }, t.ava, et, { id: "opt_1", poll_id: "poll_1", start_utc: t.start },
+    ["cyrus", "dana"].map((n) => ({ name: n, email: n + "@example.com", timezone: null })));
+  await new Promise((r) => setTimeout(r, 100));
+  for (const h of [1, 2]) await retryCalendar(t.db, t.cal, Date.now() + h * HOUR, async (kind, id) => { told.push(kind); t.s.raw.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = NULL WHERE id = ? AND calendar_tries < 0").run(id); });
+  assert.deepEqual(t.state.events, [BOTH]);
+  assert.deepEqual(t.ids(), ["ev1", "ev1"]);
+  assert.deepEqual(told, ["booked", "booked"], "each guest's mail and webhooks are still sent");
+});
