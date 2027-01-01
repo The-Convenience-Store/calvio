@@ -34,7 +34,7 @@ Dashboard actions go to `/api/action`, which runs the same tools as MCP, so a pe
 | `apps/server/bookings/booking.ts` | Event types, hours, open times, booking, moving and cancelling |
 | `apps/server/slots/slots.ts` | Passes numbers to the slot engine and back |
 | `apps/server/calendar/calendar.ts` | All of an owner's calendars as one, over `google.ts`, `outlook.ts` and `caldav.ts` |
-| `apps/server/assistant/mcp.ts` | Every tool, for assistants and the dashboard |
+| `apps/server/assistant/mcp.ts` and the `tools-*.ts` files beside it | Every tool, for assistants and the dashboard |
 | `apps/server/auth/auth.ts`, `apps/server/auth/signin.ts` | Sessions and tokens, and self-hosted sign-in |
 | `apps/server/mail/email.ts` | Booking emails, the outbox and reminders |
 | `apps/server/hooks/webhooks.ts`, `apps/server/texts/texts.ts` | Signed webhooks, and text reminders |
