@@ -46,7 +46,10 @@ impl Own {
     }
 
     fn now(&self) -> Now {
-        Now { signed_in: self.shown().signed_in, link: self.link().is_some(), at_login: login_item::is_on(&self.home, self.id) }
+        let at_login = login_item::is_on(&self.home, self.id);
+        // One lock for both: `self.link()` here would wait forever for the one `self.shown()` still holds.
+        let shown = self.shown();
+        Now { signed_in: shown.signed_in, link: shown.link.is_some(), at_login }
     }
 
     fn toggle_login(&self, on: bool) {
@@ -224,7 +227,23 @@ fn set(name: &str, now: Now, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use std::{sync::mpsc::channel, thread, time::Duration};
+
     use super::*;
+
+    #[test]
+    fn reading_the_menu_never_waits_for_itself() {
+        let mut shown = Shown::default();
+        shown.signed_in = true;
+        shown.link = Some("https://book.example/mira".into());
+        let (ask, _inbox) = channel();
+        let own = Own { id: "calvio.test", name: "Calvio", home: PathBuf::from("/nowhere"), shown: Arc::new(Mutex::new(shown)), ask };
+        let (done, answer) = channel();
+        // On its own thread, so a stuck read fails this test instead of hanging it.
+        thread::spawn(move || done.send(own.now()));
+        let now = answer.recv_timeout(Duration::from_secs(5)).expect("no answer: it waits for its own lock");
+        assert!(now.signed_in && now.link && !now.at_login);
+    }
 
     #[test]
     fn only_a_different_server_signs_out() {
