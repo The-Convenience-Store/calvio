@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DAY, HOUR, setup } from "../test/owner.fake.ts";
 import * as B from "./booking.ts";
+import { CONFIRM_MAIL, NOTICE_MAIL } from "./base.ts";
+import { releaseBooking } from "./confirmations.ts";
 import { cancelRun } from "./series.ts";
 import { notify } from "../mail/email.ts";
 
@@ -195,4 +197,21 @@ test("a request declined while the timer is sending it keeps its note", async ()
   await B.retryCalendar(w.env.DB, w.cal, Date.now() + 60_000, async (...a) => { await B.declineBooking(w.env.DB, w.user(), id); await notify(w.env, ...a); });
   await settle();
   assert.equal(w.row(id).tries, -1);
+});
+
+test("a release cut off at the calendar is finished by the timer, once", async () => {
+  const w = await world(), { id } = await w.book();
+  w.onCalendar(id);
+  // A guest's booking that was asked twice and said nothing, its deadline just passed.
+  w.raw.exec("UPDATE users SET email = 'ava@example.com'; UPDATE event_types SET confirm_hours = 48, release_hours = 24, release_since = 0");
+  w.raw.exec("UPDATE bookings SET made_by = 'guest', release_at = 1");
+  w.raw.prepare(`INSERT OR REPLACE INTO emails (id, to_addr, mail, next_at, created_at, status, delivery, delivery_at)
+    SELECT m, 'gia@example.com', '{}', 0, 0, 'sent', 'delivered', 0 FROM (SELECT ${CONFIRM_MAIL} AS m FROM bookings b UNION ALL SELECT ${NOTICE_MAIL} FROM bookings b)`).run();
+  w.stop.add("delete");
+  void releaseBooking(w.env.DB, w.cal, w.user(), id, 1);
+  await settle();
+  w.stop.clear();
+  await w.later();
+  await w.later(40);
+  assert.deepEqual([w.asked, w.mails("cancelled"), w.hooks("cancelled"), w.row(id).at], [["delete"], 1, 1, null]);
 });
