@@ -13,6 +13,7 @@ const OWED = "status = 'confirmed' AND json_extract(location, '$.kind') = 'zoom'
 /** Makes the meetings still owed, writes the link into each calendar entry and tells the guests the calendar doesn't.
  * shortcut: when Zoom makes a meeting and its answer is lost, the next try makes another, left in the host's Zoom.
  * shortcut: when adding the calendar entry failed too, its retry makes the meeting, and a guest no calendar invites isn't mailed.
+ * shortcut: a run cut off between saving a link and writing its mark leaves that guest untold.
  * A repeating booking's one mail waits while any of its meetings is still owed. */
 export async function linkZoomMeetings(db: D1Database, cal: Calendar, now = Date.now()) {
   if (!cal.zoom) return;
@@ -35,12 +36,12 @@ export async function linkZoomMeetings(db: D1Database, cal: Calendar, now = Date
     }
   }
   // A mark is a guest no calendar told of a saved link. It stays until their mail is queued.
-  for (const { key } of (await db.prepare("SELECT key FROM meeting_locks WHERE key LIKE 'tell:%'").all<{ key: string }>()).results) {
+  for (const { key, at } of (await db.prepare("SELECT key, at FROM meeting_locks WHERE key LIKE 'tell:%'").all<{ key: string; at: number }>()).results) {
     const { results } = await db.prepare(`SELECT id, (${OWED}) AS owed FROM bookings WHERE (series_id = ?1 OR id = ?1) AND status = 'confirmed' AND end_utc > ?2 ORDER BY start_utc`)
       .bind(key.slice("tell:".length), now).all<{ id: string; owed: number }>();
     if (results.some((r) => r.owed)) continue;
     try {
-      if (results.length) await cal.tellLink?.(results.map((r) => r.id));
+      if (results.length) await cal.tellLink?.(results.map((r) => r.id), at);
       await db.prepare("DELETE FROM meeting_locks WHERE key = ?").bind(key).run();
     } catch (e) {
       console.error("zoom link mail not queued", key, e);

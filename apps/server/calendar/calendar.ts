@@ -105,7 +105,7 @@ export function ownerCalendar(env: Env): Calendar {
       const account = await holder(user, id);
       return account ? account.setGuests?.(user, id, guests, quiet, hide, shared) : "gone";
     },
-    tellLink: (ids) => mailLink(env, ids),
+    tellLink: (ids, mark) => mailLink(env, ids, mark),
   };
 }
 

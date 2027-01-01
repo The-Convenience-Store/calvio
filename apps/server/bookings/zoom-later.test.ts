@@ -344,3 +344,26 @@ test("writes that fail in the first pass only still end in one run mail", async 
   assert.equal(w.linkMails().length, 1);
   for (let n = 1; n <= 5; n++) assert.ok(w.linkMails()[0].includes("zoom.test/j/" + n), "link " + n);
 });
+
+// What a handover to a host whose Zoom is down leaves on the booking.
+const HANDED = `UPDATE bookings SET location = '{"kind":"zoom"}', meet_url = NULL, ics_seq = ics_seq + 1 WHERE `;
+
+test("handed over after its link mail: the new link is mailed too", async (t) => {
+  const w = await shop(t);
+  await w.book();
+  w.zoom.down = false;
+  await w.timer();
+  w.s.raw.exec(HANDED + "1");
+  await w.timer();
+  assert.deepEqual([w.zoom.meetings, w.linkMails()], [2, 2]);
+});
+
+test("a later meeting of a run handed over after the run mail: its new link is mailed too", async (t) => {
+  const w = await run5(t);
+  await w.timer();
+  await w.timer();
+  w.s.raw.exec(HANDED + `start_utc = ${w.start + 14 * DAY}`);
+  await w.timer();
+  assert.equal(w.linkMails().length, 2);
+  assert.ok(w.linkMails().some((m) => m.includes("zoom.test/j/6")));
+});

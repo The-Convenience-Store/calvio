@@ -439,9 +439,9 @@ const tellHooks = (env: Env, kind: Kind, bookingId: string, extra: Parameters<ty
   timed(kind) || kind === "kept" ? null : queueHooks(env, kind === "moved" ? "rescheduled" : kind as "booked", bookingId, {}, extra.from?.user.id);
 
 /** The "booked" mail once more, to the guest only and under its own key: for a join link made after they were told. */
-export const mailLink = (env: Env, ids: string[]) => queueMails(env, "booked", ids[0], ids.length > 1 ? { run: ids } : {}, true);
+export const mailLink = (env: Env, ids: string[], mark: number) => queueMails(env, "booked", ids[0], ids.length > 1 ? { run: ids } : {}, mark);
 
-async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parameters<typeof notify>[3] = {}, linkOnly = false) {
+async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parameters<typeof notify>[3] = {}, linkOnly = 0) {
   try {
     // Kept even while emails are off, so reminders sent after they're turned on have full links.
     const keep = extra.origin ? [env.DB.prepare("UPDATE bookings SET origin = ? WHERE id = ? AND origin IS NULL").bind(extra.origin, bookingId)] : [];
@@ -468,7 +468,7 @@ async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parame
     if (!user || !et) return;
     const booking = { ...b, answers: JSON.parse(String(b.answers ?? "[]")), location: JSON.parse(String(b.location ?? "null")) };
     // Each move bumps ics_seq and sets scheduled_at, so moving back to an earlier time still mails and reminds again.
-    const key = kind === "moved" || kind === "email_failed" || kind === "kept" ? `${kind}:${b.id}:${b.ics_seq}` : timed(kind) ? `${kind}:${b.id}:${b.start_utc}:${b.scheduled_at}${kind === "release" ? ":" + b.release_at : ""}` : linkOnly ? `${kind}:${b.id}:link` : `${kind}:${b.id}`;
+    const key = kind === "moved" || kind === "email_failed" || kind === "kept" ? `${kind}:${b.id}:${b.ics_seq}` : timed(kind) ? `${kind}:${b.id}:${b.start_utc}:${b.scheduled_at}${kind === "release" ? ":" + b.release_at : ""}` : linkOnly ? `${kind}:${b.id}:${linkOnly}:link` : `${kind}:${b.id}`;
     const now = Date.now();
     const mates = et.mode === "collective" ? await matesOf(env.DB, b.id) : [];
     const { from, actor, run: ids, ...rest } = extra, did = actor ?? user, doer = (u: User) => did.id === u.id ? undefined : did.name;
