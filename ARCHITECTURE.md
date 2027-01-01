@@ -38,7 +38,7 @@ Dashboard actions go to `/api/action`, which runs the same tools as MCP, so a pe
 | `apps/server/auth/auth.ts`, `apps/server/auth/signin.ts` | Sessions and tokens, and self-hosted sign-in |
 | `apps/server/mail/email.ts` | Booking emails, the outbox and reminders |
 | `apps/server/hooks/webhooks.ts`, `apps/server/texts/texts.ts` | Signed webhooks, and text reminders |
-| `apps/server/pages/page.ts`, `apps/server/pages/words.ts` | Guest pages, and the language they are in |
+| `apps/server/pages/page.ts` and a file a page beside it, `apps/server/pages/words.ts` | Guest pages, and the language they are in |
 | `apps/server/account/account.ts`, `apps/server/account/erase.ts` | Export and delete an account, and delete one guest's details |
 | `apps/server/shared/seal.ts` | Encryption of stored secrets |
 
