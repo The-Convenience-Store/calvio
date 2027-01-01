@@ -6,8 +6,8 @@ import { readFileSync, readdirSync } from "node:fs";
 test("every call to an outside service has a time limit", () => {
   const open: string[] = [];
   let read = 0;
-  // page.ts is left out: its calls run in the guest's browser.
-  for (const f of readdirSync(new URL("../../apps/server/", import.meta.url), { recursive: true, encoding: "utf8" }).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".ts") && !/\.(test|fake)\.ts$/.test(f) && f !== "pages/page.ts")) {
+  // The guest pages are left out: their calls run in the guest's browser.
+  for (const f of readdirSync(new URL("../../apps/server/", import.meta.url), { recursive: true, encoding: "utf8" }).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".ts") && !/\.(test|fake)\.ts$/.test(f) && !/^pages\/(book|form|join|manage|poll)\.ts$/.test(f))) {
     const src = readFileSync(new URL(`../../apps/server/${f}`, import.meta.url), "utf8");
     read++;
     // Not a method such as env.ASSETS.fetch, and not the Worker's own handler.
