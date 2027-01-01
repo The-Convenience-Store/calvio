@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Copy } from "lucide-react";
 import { Button } from "@/ui/button";
-import { DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
 import { config } from "../api";
 import { copy } from "./copy";
 
@@ -22,7 +22,7 @@ export const UNREADABLE = pick("Can't be read any more.", "Can't be read: the se
 export const INVITE_NOTE = "This only reminds you who the link is for. This server doesn't send email.";
 
 export const SETTINGS = {
-  google: <>To connect Google Calendar, add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and TOKEN_KEY to the server's settings. See the self-hosting guide.</>,
+  google: <>To connect Google Calendar, add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and TOKEN_KEY to the server's settings. <SetUpGoogle><button type="button" className="cursor-pointer underline">Show the steps</button></SetUpGoogle></>,
   outlook: <>To connect Outlook, add MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET and TOKEN_KEY to the server's settings. See the self-hosting guide.</>,
   caldav: <>To connect iCloud or another calendar, add TOKEN_KEY to the server's settings. See the self-hosting guide.</>,
   zoom: <>Add ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET and TOKEN_KEY to the server's settings to connect Zoom. See the self-hosting guide.</>,
@@ -47,21 +47,33 @@ function Code({ text }: { text: string }) {
   );
 }
 
-/** Moving a copy that runs on your own computer online. */
-export function CloudSteps() {
+/** Moving a copy that runs on your own computer online. One line, with the steps behind it. */
+export function PutOnline({ className }: { className: string }) {
   return (
-    <>
-      <p className="text-sm text-muted-foreground">
-        This server runs at {location.host}, so nobody else can book, and it stops when this computer sleeps. To put it on your own free Cloudflare account, run this from the project folder.
-      </p>
-      <Code text="npm run setup:cloud" />
-      <p className="text-sm text-muted-foreground">It signs you in to Cloudflare in the browser, sets everything up and prints your new address and setup code. Then connect the app to that address.</p>
-    </>
+    <p className="text-sm">
+      Only this computer can open it for now.{" "}
+      <Dialog>
+        <DialogTrigger className={className}>Put it online</DialogTrigger>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Put it online</DialogTitle>
+            <DialogDescription>This server runs at {location.host}, and it stops when this computer sleeps. To put it on your own free Cloudflare account, run this from the project folder.</DialogDescription>
+          </DialogHeader>
+          <Code text="npm run setup:cloud" />
+          <p className="text-sm text-muted-foreground">It signs you in to Cloudflare in the browser, sets everything up and prints your new address and setup code. Then connect the app to that address.</p>
+        </DialogContent>
+      </Dialog>
+    </p>
   );
 }
 
+/** Opens the guide below. The child is the button. */
+export function SetUpGoogle({ children }: { children: ReactNode }) {
+  return <Dialog><DialogTrigger asChild>{children}</DialogTrigger><DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg"><GoogleGuide /></DialogContent></Dialog>;
+}
+
 /** The five minutes with Google that whoever runs a copy spends once. */
-export function GoogleGuide() {
+function GoogleGuide() {
   const origin = location.origin;
   return (
     <>
