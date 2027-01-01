@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { notify } from "../mail/email.ts";
 import assert from "node:assert/strict";
 import { cancelBooking, makeMeeting, rescheduleBooking, retryCalendar, type Calendar } from "../bookings/booking.ts";
 import { HOUR, setup } from "../test/owner.fake.ts";
@@ -21,7 +22,10 @@ test("a calendar change that fails is tried again until it takes", async () => {
   assert.deepEqual(await later(), ["create"], "still down once, then added, and only once");
   assert.equal(row().calendar_event_id, "ev1");
   await rescheduleBooking(db, cal, ava, "bk_1", start + HOUR, "owner").catch((e) => assert.fail(e));
+  // As every caller does: telling closes what the change noted.
+  await notify(s.env, "moved", "bk_1");
   assert.deepEqual(await later(), [`move ev1 ${HOUR}`]);
   await cancelBooking(db, cal, ava, "bk_1");
+  await notify(s.env, "cancelled", "bk_1");
   assert.deepEqual(await later(), ["delete ev1"]);
 });

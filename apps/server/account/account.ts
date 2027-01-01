@@ -5,7 +5,7 @@ import { disconnect } from "../calendar/google.ts";
 import { listCalendars, ownerCalendar } from "../calendar/calendar.ts";
 import { rows } from "../calendar/connections.ts";
 import { disconnectZoom, zoomStatus } from "../calendar/zoom.ts";
-import { notify } from "../mail/email.ts";
+import { notify, told } from "../mail/email.ts";
 import { profileOf, removePhoto } from "./profile.ts";
 import { hosted, listTokens } from "../auth/auth.ts";
 import { signInMethods } from "../auth/signin.ts";
@@ -99,6 +99,7 @@ export async function deleteAccount(env: Env, owner: User, patient = false) {
   const open = async () => (await env.DB.prepare("SELECT id FROM bookings WHERE user_id = ? AND status IN ('confirmed', 'pending') AND end_utc > ?")
     .bind(owner.id, Date.now()).all<{ id: string }>()).results;
   let cancelled = 0;
+  const ended: string[] = [];
   let list = await open();
   for (let i = 0; i < ROUND && list.length; i++, list = await open()) {
     const { id } = list[0];
@@ -111,11 +112,14 @@ export async function deleteAccount(env: Env, owner: User, patient = false) {
     }
     cancelled++;
     await notify(env, "cancelled", id, { by: "owner", closed: true });
+    ended.push(id);
   }
-  if (list.length) return { deleted: false as const, cancelled_bookings: cancelled, remaining: list.length };
-  const left = await env.DB.prepare("SELECT COUNT(*) AS n, COUNT(calendar_retry_at) AS due FROM bookings WHERE user_id = ? AND status IN ('cancelled', 'declined') AND calendar_tries > 0 AND end_utc > ?")
+  // Marked only when the account stays: the last round has no query to spare, and takes its rows with it.
+  const mark = () => ended.length ? told(env, ended, "cancelled") : null;
+  if (list.length) return await mark(), { deleted: false as const, cancelled_bookings: cancelled, remaining: list.length };
+  const left = await env.DB.prepare("SELECT COUNT(*) AS n, COUNT(calendar_retry_at) AS due FROM bookings WHERE user_id = ? AND status IN ('cancelled', 'declined') AND calendar_tries NOT IN (0, -1) AND end_utc > ?")
     .bind(owner.id, Date.now()).first<{ n: number; due: number }>();
-  if (patient && left?.due) return { deleted: false as const, cancelled_bookings: cancelled, remaining: 0 };
+  if (patient && left?.due) return await mark(), { deleted: false as const, cancelled_bookings: cancelled, remaining: 0 };
   for (const c of await rows<{ id: string }>(env, "google", owner.id)) await disconnect(env, owner, c.id);
   await disconnectZoom(env, owner);
   await removePhoto(env.DB, env.PHOTOS, owner);

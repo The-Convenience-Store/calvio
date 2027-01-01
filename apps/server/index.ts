@@ -954,7 +954,7 @@ export default {
       const email = () => flush(env, undefined, 50, offerStands), webhooks = () => flushHooks(env, 50);
       // Calendar retries go before any sending: a run only gets so many calls out, and waiting mail would use them all.
       await each([["visitor addresses", () => B.forgetAddresses(env.DB)], ["old visits", () => pruneVisits(env.DB)],
-        ["calendar retries", () => B.retryCalendar(env.DB, ownerCalendar(env))],
+        ["calendar retries", () => B.retryCalendar(env.DB, ownerCalendar(env), Date.now(), (...a) => notify(env, ...a))],
         ["zoom links", () => linkZoomMeetings(env.DB, ownerCalendar(env))]]);
       // Counted from here, so slow calendars don't take the time the rest of the run has.
       const until = Date.now() + 4 * 60_000;

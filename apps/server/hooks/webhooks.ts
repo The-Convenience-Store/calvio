@@ -81,6 +81,7 @@ export async function payloadFor(env: Env, bookingId: string) {
   if (!b || b.erased_at) return null;
   return {
     user_id: b.user_id as string,
+    seq: b.ics_seq as number,
     booking: {
       id: b.id, status: b.status, start: new Date(b.start_utc).toISOString(), end: new Date(b.end_utc).toISOString(),
       event_type: { id: b.event_type_id, slug: b.et_slug, title: b.et_title },
@@ -102,7 +103,10 @@ export const outOfCalls = (e: unknown) => /Too many (subrequests|API requests)/.
 export async function queueHooks(env: Env, event: Exclude<HookEvent, "guest_deleted" | "form_submitted">, bookingId: string, more: object = {}, before?: string) {
   try {
     const p = await payloadFor(env, bookingId);
-    if (p) { const { user_id, ...body } = p; for (const id of [user_id, ...(before ? [before] : [])]) await queue(env, event, id, { ...body, ...more }, bookingId); }
+    if (p) { const { user_id, seq, ...body } = p;
+      // A change is told once however often it's queued. A no-show or a failed email can rightly happen again.
+      const once = event === "no_show" || event === "email_failed" ? undefined : `${bookingId}:${event}:${seq}`;
+      for (const id of [user_id, ...(before ? [before] : [])]) await queue(env, event, id, { ...body, ...more }, bookingId, once); }
   } catch (e) {
     console.error("webhooks not queued", event, bookingId, e);
   }
@@ -118,15 +122,15 @@ export const queueGuestDeleted = (env: Env, userId: string, bookings: string[]) 
   .catch((e) => console.error("webhooks not queued", "guest_deleted", e));
 
 /** bookingId: the booking or form response it's about, so deleting a guest can find it. */
-async function queue(env: Env, event: HookEvent, userId: string, body: object, bookingId: string | null) {
+async function queue(env: Env, event: HookEvent, userId: string, body: object, bookingId: string | null, once?: string) {
   const hooks = (await env.DB.prepare("SELECT id, events FROM webhooks WHERE user_id = ?").bind(userId).all<{ id: string; events: string }>()).results
     .filter((h) => (JSON.parse(h.events) as string[]).includes(event));
   if (!hooks.length) return;
   const now = Date.now();
-  const ids = hooks.map(() => "whd_" + crypto.randomUUID());
+  const ids = hooks.map((h) => "whd_" + (once ? `${once}:${h.id}` : crypto.randomUUID()));
   await env.DB.batch(hooks.map((h, i) => {
     const id = ids[i];
-    return env.DB.prepare("INSERT INTO webhook_deliveries (id, webhook_id, user_id, event, payload, booking_id, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    return env.DB.prepare("INSERT OR IGNORE INTO webhook_deliveries (id, webhook_id, user_id, event, payload, booking_id, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(id, h.id, userId, event, JSON.stringify({ id, event, created_at: new Date(now).toISOString(), ...body }), bookingId, now, now);
   }));
   // Only these rows: anything else due is the cron's, so a short request never strands claimed rows.
