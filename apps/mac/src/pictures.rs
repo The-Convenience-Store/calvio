@@ -180,6 +180,10 @@ pub fn take() {
             screen(&mut cx, &folder, &path(name), new, |_, _, _| {});
         }
         screen(&mut cx, &folder, &path("sign-in"), signed_out(), |_, _, _| {});
+        // With a typed server in use, the small link is the way back (in a build that has its own server).
+        server::remember(&folder, "https://own.example").expect("an address");
+        screen(&mut cx, &folder, &path("sign-in-own-server"), signed_out(), |_, _, _| {});
+        server::remember(&folder, SERVER).expect("an address");
         screen(&mut cx, &folder, &path("signed-out"), signed_out(), |shell, _, _| {
             shell.ended = true;
         });

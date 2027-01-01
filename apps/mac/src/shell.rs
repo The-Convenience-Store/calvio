@@ -525,13 +525,7 @@ impl Shell {
                 &to,
                 move |_, cx| {
                     entity.update(cx, |this, cx| {
-                        if let Err(e) = server::keep(&this.folder, &address, this.built_in.as_deref()) {
-                            eprintln!("the server's address wasn't kept: {e}");
-                        }
-                        (this.changing, this.ended, this.too_old, this.sign_in_failed) = (false, false, None, false);
-                        cx.notify();
-                        // Not moved: the server in use stays, and nothing is opened for it unasked.
-                        if then_sign_in && this.server() == Some(address) {
+                        if this.left(&address, then_sign_in, cx) {
                             this.sign_in(cx);
                         }
                     });
@@ -539,6 +533,17 @@ impl Shell {
                 cx,
             );
         });
+    }
+
+    /// Once the old server is left: keeps the new address. True when a sign-in should start there.
+    fn left(&mut self, address: &str, then_sign_in: bool, cx: &mut Context<Self>) -> bool {
+        if let Err(e) = server::keep(&self.folder, address, self.built_in.as_deref()) {
+            eprintln!("the server's address wasn't kept: {e}");
+        }
+        (self.changing, self.ended, self.too_old, self.sign_in_failed) = (false, false, None, false);
+        cx.notify();
+        // Not moved: the server in use stays, and nothing is opened for it unasked.
+        then_sign_in && self.server().as_deref() == Some(address)
     }
 
     /// What came of a sign-in. One that finished for a server no longer in use is dropped.
@@ -875,6 +880,31 @@ mod tests {
                 assert!(inbox.try_recv().is_err(), "the old server's sign-in is not taken");
                 shell.signed_in(Ok(Session::new(hosted, &token).unwrap()), cx);
                 assert!(matches!(inbox.try_recv(), Ok(Ask::SignedIn(_))));
+            });
+        });
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[gpui::test]
+    fn leaving_your_own_server_goes_back_and_starts_no_sign_in(cx: &mut TestAppContext) {
+        let (ask, _inbox) = std::sync::mpsc::channel();
+        let (events, _sent) = futures::channel::mpsc::unbounded();
+        let folder = std::env::temp_dir().join(format!("calvio-left-{}", std::process::id()));
+        let kept = folder.clone();
+        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(kept, Arc::default(), ask, events, cx));
+        let hosted = "https://hosted.example";
+        cx.update(|_, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.built_in = Some(hosted.into());
+                server::keep(&shell.folder, "https://own.example", Some(hosted)).unwrap();
+                assert!(!shell.left(hosted, false, cx), "the click opens no browser");
+                assert!(!shell.folder.join("server").exists());
+                assert!(matches!(shell.link(), Some(Act::OwnServer)));
+                assert!(shell.left("https://own.example", true, cx), "Connect signs in there");
+                // A file that can't be removed: the server stays, and nothing is opened for the other.
+                std::fs::remove_file(shell.folder.join("server")).unwrap();
+                std::fs::create_dir(shell.folder.join("server")).unwrap();
+                assert!(!shell.left("https://other.example", true, cx));
             });
         });
         std::fs::remove_dir_all(folder).unwrap();
