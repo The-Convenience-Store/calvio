@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { THEME } from "./theme.ts";
 
+const pages = ["layout", "profile", "manage", "poll", "join", "form", "book", "legal"].map((f) => readFileSync(new URL(`./${f}.ts`, import.meta.url), "utf8")).join("\n");
+
 test("guest pages size their text in rem, the same as before at the normal setting", () => {
   assert.deepEqual(THEME.match(/(?:--text-[\w-]+|font(?:-size)?):[^;{}]*?\dpx/g), null);
   const scale = Object.fromEntries([...THEME.matchAll(/--text-([\w-]+): ([\d.]+)rem/g)].map((m) => [m[1], +m[2] * 16]));
@@ -13,7 +15,7 @@ test("guest pages size their text in rem, the same as before at the normal setti
 // iOS zooms into a focused field whose text is under 16px, and stays zoomed, so the next screen is cut off.
 test("a touch screen's fields have 16px text, so a phone doesn't zoom into them", () => {
   assert.match(THEME, /@media \(pointer: coarse\) \{ input, select, textarea \{ font-size: var\(--text-base\); \} \}/);
-  const own = readFileSync(new URL("./page.ts", import.meta.url), "utf8").match(/<(?:input|select|textarea)\b[^\n>]*?style="[^"]*\bfont/g);
+  const own = pages.match(/<(?:input|select|textarea)\b[^\n>]*?style="[^"]*\bfont/g);
   assert.equal(own, null, "a field's own font beats the rule above");
 });
 
@@ -25,5 +27,5 @@ test("a touch screen's date boxes fit the form, with the date on the left", () =
 
 test("at very large text a button's words wrap, and a poll's three answers stack, so no page is wider than the phone", () => {
   assert.match(THEME, /@media \(max-width: 15em\) \{ \.btn \{[^}]*white-space: normal/);
-  assert.match(readFileSync(new URL("./page.ts", import.meta.url), "utf8"), /@media \(max-width: 15em\) \{\s*\.seg \{ flex-direction: column; \}/);
+  assert.match(pages, /@media \(max-width: 15em\) \{\s*\.seg \{ flex-direction: column; \}/);
 });
