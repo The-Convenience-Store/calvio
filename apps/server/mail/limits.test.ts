@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../index.ts";
+import { retryCalendar } from "../bookings/booking.ts";
 import { offerStands } from "../bookings/waitlist.ts";
 import { flush } from "./email.ts";
 import { seal } from "../shared/seal.ts";
@@ -107,4 +108,15 @@ test("a waitlist offer refused because the calls ran out has not had a try", asy
   console.error = () => {};
   try { await flush(w.env, undefined, 50, offerStands); } finally { globalThis.fetch = real; console.error = log; }
   assert.deepEqual({ ...w.raw.prepare("SELECT status, attempts FROM emails").get() }, { status: "pending", attempts: 0 });
+});
+
+test("no new calendar retry starts after a minute, and one not reached stays due with no try counted", async () => {
+  const w = await world(), real = Date.now, now = real();
+  for (let i = 0; i < 2; i++) w.booking(now + 9 * DAY + i * HOUR, { status: "cancelled", calendar_event_id: "ev" + i, calendar_retry_at: now - MIN + i, calendar_tries: 1 });
+  let later = 0, calls = 0;
+  Date.now = () => real() + later;
+  // The calendar hangs on the first booking: more than a minute is gone when it answers.
+  try { await retryCalendar(w.env.DB, { deleteEvent: async () => { calls++; later += 61_000; } } as any); } finally { Date.now = real; }
+  assert.equal(calls, 1);
+  assert.deepEqual({ ...w.raw.prepare("SELECT calendar_retry_at, calendar_tries FROM bookings WHERE id = 'bk2'").get() }, { calendar_retry_at: now - MIN + 1, calendar_tries: 1 });
 });
