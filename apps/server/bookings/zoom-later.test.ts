@@ -169,12 +169,15 @@ test("a disconnected Zoom is left alone, and the link comes once it's connected 
   assert.deepEqual([w.zoom.meetings, w.linkMails()], [1, 1]);
 });
 
-test("a link mail that can't be queued is heard of", async (t) => {
+test("a link mail that can't be queued is heard of and tried again", async (t) => {
   const w = await shop(t);
   await w.book();
   w.s.raw.exec("CREATE TRIGGER no_mail BEFORE INSERT ON emails BEGIN SELECT RAISE(ABORT, 'no room'); END");
   w.zoom.down = false;
   await assert.rejects(w.timer(), /no room/);
+  w.s.raw.exec("DROP TRIGGER no_mail");
+  await w.timer();
+  assert.equal(w.linkMails(), 1);
 });
 
 test("ones that always fail don't keep the others out, and a run leaves calls for the sending", async (t) => {
@@ -298,8 +301,46 @@ test("a session lock that can't be released doesn't keep the guests from being t
   const w = await shop(t);
   w.s.raw.exec("UPDATE event_types SET seats = 3");
   await w.book("one@example.com");
-  w.s.raw.exec("CREATE TRIGGER held BEFORE DELETE ON meeting_locks WHEN old.key NOT LIKE 'zoom:%' BEGIN SELECT RAISE(ABORT, 'no release'); END");
+  w.s.raw.exec("CREATE TRIGGER held BEFORE DELETE ON meeting_locks WHEN old.key NOT LIKE 'zoom:%' AND old.key NOT LIKE 'tell:%' BEGIN SELECT RAISE(ABORT, 'no release'); END");
   w.zoom.down = false;
   await w.timer();
   assert.equal(w.s.raw.prepare("SELECT COUNT(*) AS n FROM emails WHERE to_addr = 'one@example.com' AND instr(mail, 'zoom.test/j/1')").get()!.n, 1);
+});
+
+async function run5(t: TestContext, google = false, atBooking?: (w: Awaited<ReturnType<typeof shop>>) => void) {
+  const w = await shop(t, google);
+  w.s.raw.prepare("UPDATE event_types SET repeats = ?").run(JSON.stringify({ every: [1], max: 26 }));
+  atBooking?.(w);
+  await w.book("guest@example.com", w.start, { repeat: { every_weeks: 1, starts: [0, 1, 2, 3, 4].map((i) => w.start + i * 7 * DAY) } });
+  w.zoom.down = false;
+  w.zoom.meanwhile = undefined;
+  const linkMails = () => (w.s.raw.prepare("SELECT mail FROM emails WHERE id LIKE '%:link:%'").all() as { mail: string }[]).map((m) => m.mail);
+  return { ...w, linkMails };
+}
+
+test("the run mail comes even when the last meeting had its link from the start", async (t) => {
+  let made = 0;
+  const w = await run5(t, false, (w) => { w.zoom.down = false; w.zoom.meanwhile = async () => { if (++made < 5) throw new Error("down"); }; });
+  await w.timer();
+  await w.timer();
+  assert.deepEqual([w.zoom.meetings, w.linkMails().length], [5, 1]);
+});
+
+test("the run mail comes when the meetings still owed are cancelled instead", async (t) => {
+  const w = await run5(t);
+  await w.timer();
+  w.s.raw.exec("UPDATE bookings SET status = 'cancelled' WHERE meet_url IS NULL");
+  await w.timer();
+  assert.deepEqual([w.zoom.meetings, w.linkMails().length], [3, 1]);
+});
+
+test("writes that fail in the first pass only still end in one run mail", async (t) => {
+  const w = await run5(t, true);
+  w.zoom.broken = true;
+  await w.timer();
+  w.zoom.broken = false;
+  await w.timer();
+  await w.timer();
+  assert.equal(w.linkMails().length, 1);
+  for (let n = 1; n <= 5; n++) assert.ok(w.linkMails()[0].includes("zoom.test/j/" + n), "link " + n);
 });

@@ -105,10 +105,7 @@ export function ownerCalendar(env: Env): Calendar {
       const account = await holder(user, id);
       return account ? account.setGuests?.(user, id, guests, quiet, hide, shared) : "gone";
     },
-    async tellLink(bookingId, run) {
-      const had = await env.DB.prepare("SELECT 1 FROM bookings b JOIN emails e ON e.to_addr = b.guest_email AND instr(e.mail, json_extract(b.location, '$.join_url')) WHERE b.id = ?").bind(bookingId).first();
-      if (!had) await mailLink(env, bookingId, run);
-    },
+    tellLink: (ids) => mailLink(env, ids),
   };
 }
 
