@@ -183,7 +183,7 @@ export async function flushHooks(env: Env, limit = 20, ids?: string[]) {
     } catch (e) {
       if (outOfCalls(e)) {
         await env.DB.prepare("UPDATE webhook_deliveries SET status = 'pending', next_at = ? WHERE id = ?").bind(now, r.id).run();
-        return false;
+        return null;
       }
       error = (e as Error)?.name === "TimeoutError" ? "No answer within 10 seconds" : "Couldn't reach the address";
     }
@@ -196,11 +196,12 @@ export async function flushHooks(env: Env, limit = 20, ids?: string[]) {
     return false;
   };
   // A Worker holds 6 connections open at once and queues the rest; pull from one list so each timeout starts when its call does.
-  let sent = 0;
+  // Rows dealt with, failed ones too: the timer asks for another batch after a full one. Those put back for lack of calls don't count.
+  let done = 0;
   await Promise.all(Array.from({ length: 6 }, async () => { for (let r = rows.shift(); r; r = rows.shift()) {
-    if (await send(r)) sent++;
+    if (await send(r) !== null) done++;
     // A deleted guest's last delivery leaves no copy behind.
     await env.DB.prepare("DELETE FROM webhook_deliveries WHERE id = ? AND status IN ('sent', 'failed') AND booking_id IN (SELECT id FROM bookings WHERE erased_at IS NOT NULL)").bind(r.id).run();
   } }));
-  return sent;
+  return done;
 }

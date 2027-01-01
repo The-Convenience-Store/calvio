@@ -74,7 +74,7 @@ test("a time taken before the email goes out isn't offered, and the person keeps
   s.free(s.ids[0]);
   await offerTimes(s.env);
   s.taken(s.at(0, 9));
-  assert.equal(await flush(s.env, async (m) => { s.sent.push(m); return "x"; }, 20, offerStands), 0);
+  assert.equal(await flush(s.env, async (m) => { s.sent.push(m); return "x"; }, 20, offerStands), 1); // dealt with, not sent
   assert.deepEqual([s.sent.length, s.raw.prepare("SELECT COUNT(*) AS n FROM emails WHERE id LIKE 'wait:%'").get()!.n], [0, 0]);
   s.free(s.ids[1]);
   assert.deepEqual(await s.run(), ["ann@example.com"]);
