@@ -617,7 +617,7 @@ export async function openSlotsOf(db: D1Database, cal: Calendar, people: [User, 
       Promise.resolve(ready).then(() => cal.busy(user, lo, hi)).catch((e) => {
         if (e instanceof UserError) throw e;
         console.error(e);
-        throw new UserError("The calendar could not be checked. Try again in a moment.", 503);
+        throw Object.assign(new UserError("The calendar could not be checked. Try again in a moment.", 503), { cause: e });
       }),
     ]);
     const [windows, rows, [self = null], overrideRows] = all.slice(i * 4, i * 4 + 4).map((r) => r.results) as
@@ -994,8 +994,9 @@ export const retryGivenUp = (db: D1Database, userId: string) =>
 /** Brings the calendar in line with each booking whose last change failed: added, moved or removed, going by how the booking stands now.
  * shortcut: a failed removal from a team host who handed a booking over isn't noted, and a failed Zoom move is only logged. */
 export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.now()) {
-  const due = (await db.prepare("SELECT * FROM bookings WHERE calendar_retry_at <= ? ORDER BY calendar_retry_at LIMIT 10").bind(now).all<Booking>()).results;
+  const due = (await db.prepare("SELECT * FROM bookings WHERE calendar_retry_at <= ? ORDER BY calendar_retry_at LIMIT 10").bind(now).all<Booking>()).results, started = Date.now();
   for (const row of due) {
+    if (Date.now() - started > 60_000) break; // the rest are unclaimed, so still due at the next run
     // Claimed for 10 minutes, so two runs never do the same one, and one that is cut off is tried again.
     const claim = now + 600_000, was = (row as Booking & { calendar_retry_at: number }).calendar_retry_at;
     if ((await db.prepare("UPDATE bookings SET calendar_retry_at = ? WHERE id = ? AND calendar_retry_at = ?").bind(claim, row.id, was).run()).meta.changes !== 1) continue;

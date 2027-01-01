@@ -8,7 +8,7 @@ import { limitWarning } from "../plan/plan.ts";
 import { esc } from "../pages/theme.ts";
 import { ampm, dated, inLang, isLang, now, say, withLang } from "../pages/words.ts";
 import { PREFIX as OUTLOOK } from "../calendar/outlook.ts";
-import { queueHooks } from "../hooks/webhooks.ts";
+import { outOfCalls, queueHooks } from "../hooks/webhooks.ts";
 import { movesUsed } from "../bookings/cutoff.ts";
 
 export type Mail = {
@@ -88,6 +88,7 @@ function cloudflare(env: Env, binding: SendEmail): Sender {
         ...(m.ics ? { attachments: [{ filename: "invite.ics", content: b64(m.ics.body), type: `text/calendar; method=${m.ics.method}; charset=UTF-8`, disposition: "attachment" as const }] } : {}),
       })).messageId;
     } catch (e) {
+      if (outOfCalls(e)) throw e;
       // Only the code is kept: Cloudflare's message can hold the address.
       const code = String((e as { code?: unknown } | null)?.code ?? "");
       throw new Error("Cloudflare " + (/^E_[A-Z_]{1,60}$/.test(code) ? code : "error"));
@@ -546,7 +547,7 @@ export async function flush(env: Env, send: Sender = mailer(env), limit = 20, st
     // The database gives claimed rows back in any order, and the cap can stop a run halfway.
     .sort((a, b) => a.turn - b.turn);
   let sent = 0;
-  for (const r of rows) {
+  for (const [i, r] of rows.entries()) {
     try {
       // A reminder is for one meeting time; skip it if the booking was cancelled or moved after it was queued.
       if (timed(r.id)) {
@@ -586,6 +587,12 @@ export async function flush(env: Env, send: Sender = mailer(env), limit = 20, st
         .catch((e) => console.error("email sent but not marked", logged(r.id), e));
       continue;
     } catch (e) {
+      if (outOfCalls(e)) {
+        // The rest would be refused too, so they all go back for the next run.
+        await env.DB.prepare("UPDATE emails SET status = 'pending', next_at = ? WHERE status = 'sending' AND id IN (SELECT value FROM json_each(?))")
+          .bind(now, JSON.stringify(rows.slice(i).map((x) => x.id))).run();
+        break;
+      }
       if (e instanceof Held) {
         await env.DB.prepare("UPDATE emails SET status = 'pending', next_at = ?, error = ? WHERE id = ?").bind(e.until, e.message, r.id).run();
         continue;
