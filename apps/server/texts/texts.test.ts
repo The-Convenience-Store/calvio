@@ -322,32 +322,32 @@ test("texts keep to the day where the guest is, and one due at night goes the ev
   const NY = "America/New_York", at = (iso: string) => Date.parse(iso), local = (ms: number) => new Intl.DateTimeFormat("en-GB", { timeZone: NY, dateStyle: "short", timeStyle: "short" }).format(ms);
   assert.equal(politeAt(at("2027-06-08T15:00:00-04:00"), NY), at("2027-06-08T15:00:00-04:00"));
   assert.equal(politeAt(at("2027-06-08T08:00:00-04:00"), NY), at("2027-06-08T08:00:00-04:00"));
-  assert.equal(local(politeAt(at("2027-06-08T07:59:00-04:00"), NY)), "07/06/2027, 20:59");
-  assert.equal(local(politeAt(at("2027-06-08T21:00:00-04:00"), NY)), "08/06/2027, 20:59");
-  assert.equal(local(politeAt(at("2027-06-08T23:30:00-04:00"), NY)), "08/06/2027, 20:59");
+  assert.equal(local(politeAt(at("2027-06-08T07:59:00-04:00"), NY)), "07/06/2027, 20:30");
+  assert.equal(local(politeAt(at("2027-06-08T21:00:00-04:00"), NY)), "08/06/2027, 20:30");
+  assert.equal(local(politeAt(at("2027-06-08T23:30:00-04:00"), NY)), "08/06/2027, 20:30");
   // The night the clocks go back is an hour longer, and the night they go forward an hour shorter.
-  assert.equal(local(politeAt(at("2026-11-01T06:00:00-05:00"), NY)), "31/10/2026, 20:59");
-  assert.equal(local(politeAt(at("2026-11-01T01:30:00-05:00"), NY)), "31/10/2026, 20:59");
-  assert.equal(local(politeAt(at("2027-03-14T06:00:00-04:00"), NY)), "13/03/2027, 20:59");
+  assert.equal(local(politeAt(at("2026-11-01T06:00:00-05:00"), NY)), "31/10/2026, 20:30");
+  assert.equal(local(politeAt(at("2026-11-01T01:30:00-05:00"), NY)), "31/10/2026, 20:30");
+  assert.equal(local(politeAt(at("2027-03-14T06:00:00-04:00"), NY)), "13/03/2027, 20:30");
   for (const iso of ["2026-11-01T06:00:00-05:00", "2027-03-14T06:00:00-04:00", "2027-03-14T03:30:00-04:00"]) assert.ok(polite(politeAt(at(iso), NY), NY), iso);
   assert.deepEqual([polite(at("2027-06-08T07:59:00-04:00"), NY), polite(at("2027-06-08T20:59:00-04:00"), NY), polite(at("2027-06-08T21:00:00-04:00"), NY)], [false, true, false]);
 
-  // A guest in Tokyo meets at 8 in their morning, 23:00 UTC. An hour before is 7, so the text goes the evening before, never in between.
-  const d = await desk(), start = Date.UTC(2027, 5, 9, 23);
-  await d.book(start, { ...d.yes, timezone: "Asia/Tokyo" });
-  for (const utc of [Date.UTC(2027, 5, 9, 11, 50), Date.UTC(2027, 5, 9, 11, 58)]) { d.at(utc); await d.run(); assert.deepEqual(d.texts, [], new Date(utc).toISOString()); }
-  d.at(Date.UTC(2027, 5, 9, 12, 5));
-  await d.run();
-  assert.deepEqual(d.texts, [], "five past nine at night is too late");
-  d.at(Date.UTC(2027, 5, 9, 22, 30));
-  await d.run();
-  assert.deepEqual(d.texts, [], "half past seven in the morning is too early, and the meeting is at eight");
-  // The job runs every five minutes, so it catches 20:59.
-  const e = await desk();
-  await e.book(start, { ...e.yes, timezone: "Asia/Tokyo" });
-  e.at(Date.UTC(2027, 5, 9, 11, 59, 30));
-  await e.run();
-  assert.equal(e.texts.length, 1);
+  // A guest in Tokyo meets at half past 7 in their morning, 22:30 UTC. An hour before is night, so the text goes the evening before.
+  // The job runs every five minutes, so these are the runs it really gets.
+  // A guest who gave no time zone goes by the owner's.
+  for (const own of [false, true]) {
+    const d = await desk(), start = Date.UTC(2027, 5, 9, 22, 30), went: string[] = [];
+    await d.book(start, { ...d.yes, timezone: "Asia/Tokyo" });
+    if (own) d.raw.exec("UPDATE bookings SET guest_tz = NULL; UPDATE users SET timezone = 'Asia/Tokyo'");
+    for (let t = Date.UTC(2027, 5, 9, 9); t < start; t += 5 * MIN) {
+      const before = d.texts.length;
+      d.at(t);
+      await d.run();
+      if (d.texts.length > before) went.push(new Date(t).toISOString().slice(11, 16));
+    }
+    // 20:30 in Tokyo.
+    assert.deepEqual(went, ["11:30"], own ? "the owner's zone" : "the guest's zone");
+  }
 });
 
 test("the monthly cap holds under many sends at once, stops texts and never emails, and tells the owner once", async () => {
@@ -410,4 +410,52 @@ test("disconnecting asks first and stops texts, and closing the account takes ev
   await d.says({ From: "+14155550123", Body: "STOP" });
   await deleteAccount(d.env, d.ava);
   for (const t of ["sms_connections", "text_consents", "text_messages", "sms_stops"]) assert.deepEqual(d.rows(t), [], t);
+});
+
+/** Ava with 210 meetings that all start before Bob's one, whose 24 hour reminder is due. */
+async function crowd(ava: { offset_min: number; cap?: number; countries?: string[]; first: number; apart: number }) {
+  const d = await desk({}, false), now = START + 2 * HOUR;
+  const bob = d.owner("bob");
+  for (const [u, offset, cap, countries] of [[d.ava, ava.offset_min, ava.cap ?? 200, ava.countries ?? ["+1"]], [bob, 1440, 200, ["+1"]]] as const) {
+    await runTool(d.env, u, "connect_twilio", { account_sid: SID, auth_token: TOKEN, sender: FROM });
+    await d.call(u, "set_text_setup", { countries, monthly_cap: cap, confirm: true });
+    await d.call(u, "add_workflow", { channel: "text", trigger: "before_start", offset_min: offset, body: "For {owner_name}: {event}", confirm: true });
+  }
+  d.raw.exec("UPDATE workflows SET since = 0");
+  const meetings = (user: string, title: string, starts: number[]) => {
+    d.insert("event_types", { id: "et_" + user, user_id: user, slug: "t-" + user, title, minutes: 30 });
+    starts.forEach((start, i) => {
+      d.insert("bookings", { id: user + i, event_type_id: "et_" + user, user_id: user, start_utc: start, end_utc: start + 30 * MIN, guest_name: "Gia", guest_email: "gia@example.com", status: "confirmed", created_at: 0, scheduled_at: 0, origin: "https://book.test", manage_hash: user + i });
+      d.insert("text_consents", { booking_id: user + i, user_id: user, phone: "+14155550123", consent_at: 0, wording: "yes" });
+    });
+  };
+  meetings("ava", "Crowd", Array.from({ length: 210 }, (_, i) => now + ava.first + i * ava.apart));
+  meetings("bob", "Alone", [now + 23 * HOUR]);
+  d.at(now);
+  await d.run();
+  return d.texts.filter((t) => t.body.includes("Alone")).length;
+}
+
+test("another owner's texts that aren't due yet don't hold back one that is", async () => {
+  assert.equal(await crowd({ offset_min: 60, first: 65 * MIN, apart: 3 * MIN }), 1);
+});
+
+test("another owner's texts that can't go don't hold back one that can: a full month, or a country that's off", async () => {
+  assert.equal(await crowd({ offset_min: 1440, cap: 1, first: HOUR, apart: MIN }), 1);
+  assert.equal(await crowd({ offset_min: 1440, countries: ["+44"], first: HOUR, apart: MIN }), 1);
+});
+
+test("a text moved off the night goes in the evening, though 200 that aren't due come before it", async () => {
+  const d = await desk(), at = Date.UTC(2027, 5, 7, 20, 59);
+  d.raw.exec("UPDATE workflows SET since = 0, offset_min = 120");
+  const add = (id: string, start: number, tz: string) => {
+    d.insert("bookings", { id, event_type_id: d.et.id, user_id: "ava", start_utc: start, end_utc: start + 30 * MIN, guest_name: "Gia", guest_email: "gia@example.com", guest_tz: tz, status: "confirmed", created_at: 0, scheduled_at: 0, origin: "https://book.test", manage_hash: id });
+    d.insert("text_consents", { booking_id: id, user_id: "ava", phone: "+14155550123", consent_at: 0, wording: "yes" });
+  };
+  // Not due for a while, and sooner than the one below, whose two hours before falls in the night.
+  for (let i = 0; i < 210; i++) add("later" + i, at + 3 * HOUR + i * MIN, "Asia/Tokyo");
+  add("night", at + 9 * HOUR, "UTC");
+  d.at(at);
+  await d.run();
+  assert.equal(d.texts.length, 1);
 });
