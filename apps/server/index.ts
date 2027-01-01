@@ -910,17 +910,26 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
   return err(404, "Not found");
 }
 
+/** What every answer carries. A page that sets its own referrer rule keeps it. Only our own host says to stay on https:
+ * an owner's address is theirs to decide for. */
+function hardened(req: Request, env: B.Env, res: Response) {
+  const out = new Response(res.body, res), url = new URL(req.url);
+  out.headers.set("X-Content-Type-Options", "nosniff");
+  if (!out.headers.has("Referrer-Policy")) out.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (url.protocol === "https:" && URL.canParse(env.APP_URL ?? "") && url.host === new URL(env.APP_URL!).host) out.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return out;
+}
+
 export default {
   async fetch(req: Request, env: B.Env, ctx: ExecutionContext): Promise<Response> {
     try {
       const url = new URL(req.url), per = { ...env, origin: new URL(URL.canParse(env.APP_URL ?? "") ? env.APP_URL! : req.url).origin, waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p), local: S.isLocal(env, req.url) };
       // With owners' own web addresses on, any address but this server's is one of theirs or nothing.
       const own = B.ownAddresses(env) && url.host !== new URL(env.APP_URL!).host;
-      return await inGuestWords(req, env, own ? await onOwnAddress(req, per, url) : await route(req, per));
+      return hardened(req, env, await inGuestWords(req, env, own ? await onOwnAddress(req, per, url) : await route(req, per)));
     } catch (e) {
-      if (e instanceof B.UserError) return inGuestWords(req, env, err(e.status, e.message, e.code));
-      console.error(e);
-      return inGuestWords(req, env, err(500, "Something went wrong"));
+      if (!(e instanceof B.UserError)) console.error(e);
+      return hardened(req, env, await inGuestWords(req, env, e instanceof B.UserError ? err(e.status, e.message, e.code) : err(500, "Something went wrong")));
     }
   },
   // Every few minutes: send what's waiting, retries included, then decline requests nobody answered, queue due reminders and send those.
