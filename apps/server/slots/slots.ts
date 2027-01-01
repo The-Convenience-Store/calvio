@@ -20,6 +20,9 @@ function readOffset(ms: number, tz: string): number {
   const asUtc = Date.UTC(p("year"), p("month") - 1, p("day"), p("hour"), p("minute"), p("second"));
   return asUtc - Math.floor(ms / 1000) * 1000;
 }
+// The first formatter for a named zone loads the zone data, several ms. Paid here, while the program loads, so no
+// first request pays it: Workers Free allows a request 10 ms. Any named zone does.
+readOffset(0, "America/New_York");
 
 const DAY = 86_400_000;
 const days = new Map<string, number | null>();
