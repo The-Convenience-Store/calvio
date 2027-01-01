@@ -204,8 +204,10 @@ export type Calendar = {
   deleteEvent(user: User, eventId: string, quiet?: boolean, connection?: string | null): Promise<void>;
   /** Removes a booking's event whose id was never heard, where it can be worked out from the booking. */
   forgetEvent?(user: User, et: EventType, b: Booking): Promise<void>;
+  /** Mails the guest the link of a meeting made after they were told of the booking: one mail for all of these, and one for each mark. */
+  tellLink?(bookingIds: string[], mark: number): Promise<void>;
   /** Replaces a group event's guest list, when guests join or leave. */
-  setGuests?(user: User, eventId: string, guests: { name: string; email: string }[], quiet?: boolean, hide?: boolean, shared?: Shared): Promise<void>;
+  setGuests?(user: User, eventId: string, guests: { name: string; email: string }[] | undefined, quiet?: boolean, hide?: boolean, shared?: Shared): Promise<void | "gone">;
   /** Makes each Zoom booking's own meeting. */
   zoom?: Meetings;
 };
@@ -1067,7 +1069,8 @@ export async function guestsHidden(db: D1Database, eventTypeId: string, start: n
 }
 
 /** What a shared event's entry says, the same for everyone on it. `where` is left out to keep the place as it is. */
-export type Shared = { title: string; notes: string; where?: string; teams: boolean;
+/** What is left out stays as it is on the entry. */
+export type Shared = { title?: string; notes?: string; where?: string; teams?: boolean;
   /** Teams only, whose body goes back as it came: what its first guest answered, to be taken out of it. */
   first?: { answers: { question: string; answer: string }[]; lang: string | null } };
 /** Null for one guest's own entry. Once others have been on it, the shared words are written, however many places the type has now. */

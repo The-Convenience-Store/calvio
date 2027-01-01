@@ -236,13 +236,14 @@ export async function finishLogin(req: Request, env: Env): Promise<{ user: User;
  * Starts the free trial where Platform says there is one to give: someone with a team seat would use theirs up.
  * Asked at every sign-in, so a failed ask is made good at the next one.
  */
-export async function offerTrial(env: Env, sub: string, userId: string) {
+export async function offerTrial(env: Env, sub: string, userId: string, ms = 5_000) {
   try {
     await inTime((async () => {
-      if ((await env.PLATFORM!.allowance(sub)).trialAvailable !== true) return;
-      await env.PLATFORM!.startTrial(sub);
-      await env.DB.prepare("UPDATE users SET plan_at = 0 WHERE id = ?").bind(userId).run();
-    })(), 5_000);
+      const open = (await env.PLATFORM!.allowance(sub)).trialAvailable === true;
+      if (open) await env.PLATFORM!.startTrial(sub);
+      // The plan is asked for again after a start, and when the kept one still offers a trial that's gone: a start that landed late.
+      await env.DB.prepare("UPDATE users SET plan_at = 0 WHERE id = ?1 AND (?2 OR json_extract(plan_json, '$.trial_available'))").bind(userId, open ? 1 : 0).run();
+    })(), ms);
   } catch (e) {
     console.error("trial start failed", e);
   }
