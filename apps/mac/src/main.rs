@@ -10,6 +10,7 @@ mod actions;
 mod bookings;
 mod dialogs;
 mod events;
+mod first;
 mod front;
 mod hours;
 #[allow(dead_code)] // until its screen
