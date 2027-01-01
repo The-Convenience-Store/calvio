@@ -1005,7 +1005,11 @@ async function loadMonth() {
   const days = Math.ceil((new Date(view.getFullYear(), view.getMonth() + 1, 1) - from) / 864e5);
   try {
     const base = cfg.move ? "/api/manage/" + cfg.move.token + "/slots?" : cfg.once ? "/api/slots?once=" + encodeURIComponent(cfg.once) + "&" : "/api/slots?handle=" + encodeURIComponent(cfg.handle) + "&slug=" + encodeURIComponent(cfg.slug) + "&";
-    const r = await fetch(base + "minutes=" + cfg.minutes + "&from=" + from.toISOString() + "&days=" + days, { headers: JSON_IN });
+    const ask = () => fetch(base + "minutes=" + cfg.minutes + "&from=" + from.toISOString() + "&days=" + days, { headers: JSON_IN });
+    // shortcut: over about 25 calendar accounts, a cold first read needs more outgoing calls than Cloudflare's free plan allows; the
+    // sign-ins it did renew are kept, so asking once more gets through. If pages grow past that, ask calendars in batches.
+    let r = await ask();
+    if (r.status === 503 && mine === req) r = await ask();
     const body = await r.json().catch(() => ({}));
     if (mine !== req) return;
     if (!r.ok) { message(body.error || say("Open times did not load. Refresh the page to try again.")); return; }

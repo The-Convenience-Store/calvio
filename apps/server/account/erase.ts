@@ -28,8 +28,8 @@ export const TABLES = {
     "team_invites", "team_log", "team_members", "team_pages", "team_rules", "team_suspended", "teams", "telemetry_emails", "telemetry_installs", "unlinked_identities", "update_emails", "users", "visits", "visit_days", "webhooks", "workflows", "zoom_connections"],
 };
 
-/** Bookings handled in one call, upcoming first. Each can take several calls to Google and Zoom, and a request may only make so many. */
-const BATCH = 25;
+/** Bookings handled in one call, upcoming first. Each can take 4 calls to Google and Zoom, and a request only gets 50. */
+const BATCH = 10;
 
 type Row = Booking & { title: string };
 const zoomId = (b: Row) => (JSON.parse(String(b.location ?? "null")) as { meeting_id?: string } | null)?.meeting_id ?? null;
@@ -151,7 +151,7 @@ export function blank(env: Env, ids: string[], now = Date.now()) {
 export async function eraseGuest(env: Env, owner: User, a: { email?: unknown; bookings?: unknown; keep_past_events?: unknown }) {
   const email = clean(a.email), who = whoIs(email);
   const all = await rowsOf(env, owner, who);
-  if (all.length !== a.bookings) return { deleted: false as const, status: "Nothing was deleted, because this guest's bookings changed. Check the new details and ask again.", ...await findGuest(env, owner, email) };
+  if (all.length !== a.bookings) return { deleted: false as const, status: "This guest's bookings changed. Check the new details and ask again.", ...await findGuest(env, owner, email) };
   const rows = all.slice(0, BATCH), ids = rows.map((b) => b.id);
 
   const cal = ownerCalendar(env);
@@ -163,7 +163,8 @@ export async function eraseGuest(env: Env, owner: User, a: { email?: unknown; bo
       throw e;
     }
     cancelled++;
-    await notify(env, "cancelled", b.id, { by: "owner" });
+    // Mail and webhooks wait for the timer: sent from here they'd use calls the calendars need.
+    await notify({ ...env, waitUntil: undefined }, "cancelled", b.id, { by: "owner" });
   }
 
   const by_hand = await clearCopies(env, owner, rows, who, a.keep_past_events === true);
@@ -180,8 +181,8 @@ export async function eraseGuest(env: Env, owner: User, a: { email?: unknown; bo
       env.DB.prepare(`DELETE FROM poll_votes WHERE ${VOTES}`).bind(who, owner.id),
       // The host's own emails name the colleagues.
       env.DB.prepare(`DELETE FROM emails WHERE id LIKE '%:owner' AND booking_id IN (SELECT booking_id FROM booking_guests WHERE booking_id IN (${theirBookings}) AND email IN (${them}))`).bind(owner.id, who),
-      // Their own bookings are left to blank(), which keeps a cancellation still to send.
-      env.DB.prepare(`DELETE FROM emails WHERE booking_id IN (${theirBookings} AND lower(guest_email) NOT IN (${them})) AND to_addr IN (${them})`).bind(owner.id, who),
+      // Their own bookings are left to blank(), which keeps a cancellation still to send, and those an earlier part blanked too.
+      env.DB.prepare(`DELETE FROM emails WHERE booking_id IN (${theirBookings} AND erased_at IS NULL AND lower(guest_email) NOT IN (${them})) AND to_addr IN (${them})`).bind(owner.id, who),
       env.DB.prepare(`DELETE FROM booking_guests WHERE booking_id IN (${theirBookings}) AND email IN (${them})`).bind(owner.id, who),
       ...(waits.length ? [["emails", "booking_id"], ["waitlist_entries", "id"]].map(([t, c]) => env.DB.prepare(`DELETE FROM ${t} WHERE ${c} IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(waits))) : []),
       ...(forms.length ? [["form_responses", "id"], ["webhook_deliveries", "booking_id"]].map(([t, c]) => env.DB.prepare(`DELETE FROM ${t} WHERE ${c} IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(forms))) : []),

@@ -225,12 +225,12 @@ function runBookingPage(type: Record<string, unknown> = et as unknown as Record<
   class FakeDate extends Date {
     constructor(...a: unknown[]) { if (a.length) super(...(a as [number])); else super(2027, 0, 1, 9); }
   }
-  const pending: { url: URL; body: any; done: (body: Record<string, unknown>, ok?: boolean) => void }[] = [];
+  const pending: { url: URL; body: any; done: (body: Record<string, unknown>, ok?: boolean, status?: number) => void }[] = [];
   const sent: any[] = [];
   const fetch = (url: string, init?: { body?: string }) => url === "/api/visit" ? Promise.resolve({ ok: sent.push(JSON.parse(init!.body!)) }) : new Promise((resolve) => pending.push({
     url: new URL(url, "http://x"),
     body: init?.body ? JSON.parse(init.body) : null,
-    done: (body, ok = true) => resolve({ ok, status: 200, json: async () => body }),
+    done: (body, ok = true, status = 200) => resolve({ ok, status, json: async () => body }),
   }));
   const window: { done?: (starts: number[], card: object) => void } = {};
   new Function("document", "fetch", "matchMedia", "window", "location", "ResizeObserver", "Date", js + "\nwindow.done = (starts, card) => { chosen = starts[0]; finished('', starts, card); };")(document, fetch, () => ({ matches: false }), window, { search: "" }, class { observe() {} }, FakeDate);
@@ -774,4 +774,16 @@ test("in person, the calendar buttons are marked to be lightly filled", () => {
   window.done!([at], { place: "12 Sample Street", online: false, zone: "UTC" });
   assert.equal($("doneAdd").dataset.soft, "1");
   assert.match(bookingPage(user, et), /#doneAdd\[data-soft="1"\] \.btn \{ background: var\(--accent\)/);
+});
+
+test("times that couldn't be read are asked for once more by themselves, then the page says so", async () => {
+  const { $, pending, tick } = runBookingPage(), off = { error: "The calendar could not be checked. Try again in a moment." };
+  pending[0].done(off, false, 503);
+  await tick();
+  assert.equal(pending.length, 2, "asked again");
+  assert.equal(pending[1].url.href, pending[0].url.href);
+  pending[1].done(off, false, 503);
+  await tick();
+  assert.equal(pending.length, 2, "only once");
+  assert.equal($("timesStatus").textContent, off.error);
 });
