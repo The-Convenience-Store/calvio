@@ -185,7 +185,7 @@ export async function restOf(env: Env, seriesId: string, from: string | null, by
 export async function cancelRun(env: Env, user: User, seriesId: string, from: string | null, by: "owner" | "guest", reason?: unknown) {
   const why = String(reason ?? "").trim(), db = env.DB;
   need(why.length <= 500, "Keep the reason to 500 characters or fewer");
-  const gone = (await db.prepare(`UPDATE bookings SET status = 'cancelled', cancelled_by = ?1, cancel_reason = ?2, ics_seq = ics_seq + 1 WHERE series_id = ?3 AND user_id = ?4 AND status IN ('confirmed', 'pending') AND end_utc > ?5
+  const gone = (await db.prepare(`UPDATE bookings SET status = 'cancelled', cancelled_by = ?1, cancel_reason = ?2, ics_seq = ics_seq + 1, ${B.OWED} WHERE series_id = ?3 AND user_id = ?4 AND status IN ('confirmed', 'pending') AND end_utc > ?5
     AND start_utc >= COALESCE((SELECT start_utc FROM bookings WHERE id = ?6 AND series_id = ?3), 0) AND (?1 = 'owner' OR change_hours IS NULL OR ?5 <= start_utc - change_hours * 3600000) RETURNING id, start_utc, calendar_event_id, location`)
     .bind(by, why || null, seriesId, user.id, Date.now(), from).all<{ id: string; start_utc: number; calendar_event_id: string | null; location: string | null }>()).results.sort((a, b) => a.start_utc - b.start_utc);
   need(gone.length, "No meetings left to cancel");

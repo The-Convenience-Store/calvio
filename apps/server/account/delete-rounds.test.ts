@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { notify } from "../mail/email.ts";
 import assert from "node:assert/strict";
 import { deleteAccount } from "./account.ts";
 import { cancelBooking, retryCalendar } from "../bookings/booking.ts";
@@ -66,7 +67,9 @@ test("a Zoom meeting that couldn't be removed is tried again, unless someone els
   const cal = ownerCalendar(s.env), retry = () => retryCalendar(s.env.DB, cal, Date.now() + DAY);
   zoom.down = true;
   await cancelBooking(s.env.DB, cal, ava, "bk_0");
+  await notify(s.env, "cancelled", "bk_0");
   await cancelBooking(s.env.DB, cal, ava, "bk_1");
+  await notify(s.env, "cancelled", "bk_1");
   s.raw.exec("UPDATE bookings SET calendar_tries = 1, calendar_retry_at = 1 WHERE id = 'bk_1'");
   await retry();
   assert.equal(meetings.has("m0"), true, "still down");

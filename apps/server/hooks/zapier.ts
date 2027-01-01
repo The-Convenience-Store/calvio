@@ -32,7 +32,7 @@ const MADE_UP = (now: number) => {
 async function bookings(env: Env, user: User, where: string, limit: number, ...args: unknown[]) {
   const ids = (await env.DB.prepare(`SELECT b.id FROM bookings b WHERE b.user_id = ? AND b.erased_at IS NULL AND ${where} ORDER BY b.created_at DESC LIMIT ?`).bind(user.id, ...args, limit).all<{ id: string }>()).results;
   const found = await Promise.all(ids.map((b) => payloadFor(env, b.id)));
-  return found.flatMap((p) => { if (!p) return []; const { user_id, ...body } = p; return [body]; });
+  return found.flatMap((p) => { if (!p) return []; const { user_id, seq: _, ...body } = p; return [body]; });
 }
 
 export async function zapierApi(req: Request, env: Env, parts: string[], url: URL): Promise<Response> {

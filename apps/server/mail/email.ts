@@ -429,10 +429,18 @@ export async function notify(env: Env, kind: Kind, bookingId: string, extra: { b
     // The email first: sent again it's dropped, so a run that's cut short here and finished later doesn't repeat it.
     await queueMails(env, kind, bookingId, extra);
     for (const id of extra.run) await tellHooks(env, kind, id, extra);
-    return;
-  }
-  await Promise.all([tellHooks(env, kind, bookingId, extra), queueMails(env, kind, bookingId, extra)]);
+  } else await Promise.all([tellHooks(env, kind, bookingId, extra), queueMails(env, kind, bookingId, extra)]);
+  // A closing account marks its whole round at once: a query each would go over the free plan's count.
+  if (timed(kind) || kind === "kept" || extra.closed) return;
+  // After the answer where there is one: nobody waits for this.
+  const done = told(env, extra.run ?? [bookingId]);
+  if (env.waitUntil) env.waitUntil(done); else await done;
 }
+
+/** Both are queued, so nothing is owed. One whose calendar change failed on the way (-2) gets its first retry. */
+export const told = (env: Env, ids: string[]) => env.DB.prepare(`UPDATE bookings SET calendar_retry_at = CASE WHEN calendar_tries = -2 THEN ?1 END, calendar_tries = CASE WHEN calendar_tries = -2 THEN 1 ELSE 0 END
+  WHERE id IN (SELECT value FROM json_each(?2)) AND calendar_tries < 0`).bind(Date.now() + 300_000, JSON.stringify(ids)).run()
+  .catch((e) => console.error("change not marked as told", ids[0], e));
 
 /** The owner's webhooks. */
 const tellHooks = (env: Env, kind: Kind, bookingId: string, extra: Parameters<typeof notify>[3] = {}) =>
