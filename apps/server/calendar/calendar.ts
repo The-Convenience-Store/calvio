@@ -5,6 +5,7 @@ import { MAX_ACCOUNTS, Refused, rows, TABLES, type Account, type Kind } from "./
 import { googleAccount, googleConfigured, googleInfo, googleWritable, meetReady, type GoogleRow } from "./google.ts";
 import { PREFIX as OUTLOOK, canTeams, outlookAccount, outlookConfigured, outlookInfo, outlookWritable, teamsReady, type OutlookRow } from "./outlook.ts";
 import { zoomMeetings, zoomReady } from "./zoom.ts";
+import { mailLink } from "../mail/email.ts";
 
 type Conn = { kind: "google"; row: GoogleRow } | { kind: "outlook"; row: OutlookRow } | { kind: "caldav"; row: CaldavRow };
 
@@ -99,7 +100,12 @@ export function ownerCalendar(env: Env): Calendar {
     moveEvent: async (user, id, startMs, endMs, noMoves) => { await (await holder(user, id))?.moveEvent(user, id, startMs, endMs, noMoves); },
     deleteEvent: async (user, id, quiet, connection) => { await (await holder(user, id, connection))?.deleteEvent(user, id, quiet); },
     // CalDAV events carry no guest list: only a shared entry's words change there.
-    setGuests: async (user, id, guests, quiet, hide, shared) => { await (await holder(user, id))?.setGuests?.(user, id, guests, quiet, hide, shared); },
+    // No account holds it any more: the entry is out of reach, as good as gone.
+    async setGuests(user, id, guests, quiet, hide, shared) {
+      const account = await holder(user, id);
+      return account ? account.setGuests?.(user, id, guests, quiet, hide, shared) : "gone";
+    },
+    tellLink: (ids, mark) => mailLink(env, ids, mark),
   };
 }
 

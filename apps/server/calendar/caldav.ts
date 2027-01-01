@@ -258,7 +258,7 @@ export function sharedEvent(text: string, shared: Shared) {
   const a = text.search(/^BEGIN:VEVENT/m), z = text.slice(a).search(/^END:VEVENT/m) + a;
   if (a < 0 || z < a) throw new Error("CalDAV event has no VEVENT");
   // X-ALT-DESC and Apple's map entry are copies a calendar app keeps of the notes and the place.
-  const ours = shared.where === undefined ? /^(SUMMARY|DESCRIPTION|X-ALT-DESC)[;:]/i : /^(SUMMARY|DESCRIPTION|X-ALT-DESC|LOCATION|X-APPLE-STRUCTURED-LOCATION)[;:]/i;
+  const ours = new RegExp(`^(${[...(shared.title === undefined ? [] : ["SUMMARY", "DESCRIPTION", "X-ALT-DESC"]), ...(shared.where === undefined ? [] : ["LOCATION", "X-APPLE-STRUCTURED-LOCATION"])].join("|")})[;:]`, "i");
   let inside = 0;
   const [begin, ...kept] = text.slice(a, z).replace(/\r?\n[ \t]/g, "").split(/\r?\n/).filter((l) => {
     if (/^BEGIN:/i.test(l)) inside++;
@@ -266,7 +266,7 @@ export function sharedEvent(text: string, shared: Shared) {
     else return inside > 1 || !ours.test(l);
     return true;
   });
-  const fresh = [`SUMMARY:${icsText(shared.title)}`, ...(shared.notes ? [`DESCRIPTION:${icsText(shared.notes)}`] : []), ...(shared.where ? [`LOCATION:${icsText(shared.where)}`] : [])];
+  const fresh = [...(shared.title === undefined ? [] : [`SUMMARY:${icsText(shared.title)}`]), ...(shared.notes ? [`DESCRIPTION:${icsText(shared.notes)}`] : []), ...(shared.where ? [`LOCATION:${icsText(shared.where)}`] : [])];
   // The slice ends in a line break, so the last line kept is empty.
   return text.slice(0, a) + [begin!, ...fresh, ...kept].map(fold).join("\r\n") + text.slice(z);
 }
@@ -315,7 +315,7 @@ export const caldavAccount = (env: Env, r: CaldavRow): Account => ({
     const auth = await authOf(env, r);
     for (let again = true; ; again = false) {
       const got = await dav(env, auth, "GET", url);
-      if (got.status === 404) return;
+      if (got.status === 404 || got.status === 410) return "gone";
       if (!got.ok) throw new Error(`CalDAV read event answered ${got.status}`);
       const text = sharedEvent(await got.text(), shared), etag = got.headers.get("etag");
       const put = await dav(env, auth, "PUT", url, text, etag ? { "if-match": etag } : {});

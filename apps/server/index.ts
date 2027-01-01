@@ -15,6 +15,7 @@ import { tidyTeamGuests } from "./teams/team-rules.ts";
 import * as D from "./domains/domains.ts";
 import * as X from "./texts/texts.ts";
 import { BOT_CHECK_SCRIPT, leavePage, bookingPage, formPage, joinPage, managePage, notFoundPage, pollPage, privacyPage, profilePage, termsPage } from "./pages/page.ts";
+import { linkZoomMeetings } from "./bookings/zoom-links.ts";
 import { bookRun, cancelRun, finishRun, finishRuns, offers, planRun, restOf, rulesFor, runOf } from "./bookings/series.ts";
 import { findInvite, inTeam, tidyInvites } from "./teams/teams.ts";
 import { findForm, prefill, responseFor, submitForm, tidyForms } from "./forms/forms.ts";
@@ -953,7 +954,8 @@ export default {
       const email = () => flush(env, undefined, 50, offerStands), webhooks = () => flushHooks(env, 50);
       // Calendar retries go before any sending: a run only gets so many calls out, and waiting mail would use them all.
       await each([["visitor addresses", () => B.forgetAddresses(env.DB)], ["old visits", () => pruneVisits(env.DB)],
-        ["calendar retries", () => B.retryCalendar(env.DB, ownerCalendar(env))]]);
+        ["calendar retries", () => B.retryCalendar(env.DB, ownerCalendar(env))],
+        ["zoom links", () => linkZoomMeetings(env.DB, ownerCalendar(env))]]);
       // Counted from here, so slow calendars don't take the time the rest of the run has.
       const until = Date.now() + 4 * 60_000;
       // One batch first, so a run that stops early in the work below has already sent what was waiting longest.
