@@ -237,14 +237,21 @@ export async function sendDue(env: Env, now = Date.now()) {
   /** Owners who can't send in this run: no account or plan, or the month is full. Later pages leave them out. */
   const skip: string[] = [];
   let sent = 0, after: [number, string, string] = [0, "", ""];
+  // A text not due yet can only go now if it's moved off the night, so only for a guest whose clock says between MOVED_TO and DAY_END.
+  const zones = (await env.DB.prepare(`SELECT DISTINCT COALESCE(b.guest_tz, '') AS g, u.timezone AS o
+      FROM workflows w JOIN sms_connections s ON s.user_id = w.user_id JOIN users u ON u.id = w.user_id CROSS JOIN bookings b INDEXED BY bookings_user_time
+      WHERE w.active = 1 AND w.channel = 'text' AND b.user_id = w.user_id AND b.status = 'confirmed'
+        AND b.start_utc > ?1 + w.offset_min * 60000 AND b.start_utc <= ?1 + w.offset_min * 60000 + ${12 * HOUR}`).bind(now).all<{ g: string; o: string }>()).results;
+  const evening = zones.filter(({ g, o }) => { const m = minuteOfDay(now, tzOr(g, o)); return m >= MOVED_TO && m < DAY_END; }).map(({ g, o }) => `${g} ${o}`);
   // Paged by the moment each is meant to go, so ones that can't go yet, or at all, never keep another owner's from being read.
   while (sent < MAX_RUN) {
-    // A reminder moved off the night can go up to 11 hours early, which the range allows for.
+    // A reminder moved off the night can go up to 11 hours early, which the 12 hours above and in ?7 allow for.
     const due = (await env.DB.prepare(`SELECT w.id AS w, w.body, w.offset_min, b.id AS b, b.start_utc, b.scheduled_at, b.guest_tz, b.guest_lang, b.guest_name, b.guest_email, b.meet_url, b.location, b.origin, e.title, c.phone, w.user_id AS u,
           b.start_utc - w.offset_min * 60000 AS at
-        FROM workflows w JOIN sms_connections s ON s.user_id = w.user_id CROSS JOIN bookings b INDEXED BY bookings_user_time JOIN text_consents c ON c.booking_id = b.id JOIN event_types e ON e.id = b.event_type_id
+        FROM workflows w JOIN sms_connections s ON s.user_id = w.user_id JOIN users u ON u.id = w.user_id CROSS JOIN bookings b INDEXED BY bookings_user_time JOIN text_consents c ON c.booking_id = b.id JOIN event_types e ON e.id = b.event_type_id
         WHERE w.active = 1 AND w.channel = 'text' AND b.user_id = w.user_id AND b.status = 'confirmed' AND b.erased_at IS NULL AND e.team_id IS NULL
-          AND b.start_utc > ?1 AND b.start_utc <= ?1 + w.offset_min * 60000 + ${12 * HOUR}
+          AND b.start_utc > ?1 AND b.start_utc <= ?1 + w.offset_min * 60000 + ?7
+          AND (b.start_utc <= ?1 + w.offset_min * 60000 OR COALESCE(b.guest_tz, '') || ' ' || u.timezone IN (SELECT value FROM json_each(?6)))
           -- Someone who books later than the moment has only just read the details.
           AND b.scheduled_at < b.start_utc - w.offset_min * 60000 AND b.start_utc - w.offset_min * 60000 >= w.since
           AND (w.event_type_ids IS NULL OR b.event_type_id IN (SELECT value FROM json_each(w.event_type_ids)))
@@ -253,7 +260,7 @@ export async function sendDue(env: Env, now = Date.now()) {
           AND NOT EXISTS (SELECT 1 FROM sms_stops x WHERE x.user_id = w.user_id AND x.phone = c.phone)
           AND w.user_id NOT IN (SELECT value FROM json_each(?2))
           AND (b.start_utc - w.offset_min * 60000, b.id, w.id) > (?3, ?4, ?5)
-        ORDER BY at, b.id, w.id LIMIT ${PAGE}`).bind(now, JSON.stringify(skip), ...after).all<Due>()).results;
+        ORDER BY at, b.id, w.id LIMIT ${PAGE}`).bind(now, JSON.stringify(skip), ...after, JSON.stringify(evening), evening.length ? 12 * HOUR : 0).all<Due>()).results;
     for (const d of due) {
       if (sent >= MAX_RUN) break;
       if (!users.has(d.u)) {

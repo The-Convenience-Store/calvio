@@ -334,16 +334,20 @@ test("texts keep to the day where the guest is, and one due at night goes the ev
 
   // A guest in Tokyo meets at half past 7 in their morning, 22:30 UTC. An hour before is night, so the text goes the evening before.
   // The job runs every five minutes, so these are the runs it really gets.
-  const d = await desk(), start = Date.UTC(2027, 5, 9, 22, 30), went: string[] = [];
-  await d.book(start, { ...d.yes, timezone: "Asia/Tokyo" });
-  for (let t = Date.UTC(2027, 5, 9, 9); t < start; t += 5 * MIN) {
-    const before = d.texts.length;
-    d.at(t);
-    await d.run();
-    if (d.texts.length > before) went.push(new Date(t).toISOString().slice(11, 16));
+  // A guest who gave no time zone goes by the owner's.
+  for (const own of [false, true]) {
+    const d = await desk(), start = Date.UTC(2027, 5, 9, 22, 30), went: string[] = [];
+    await d.book(start, { ...d.yes, timezone: "Asia/Tokyo" });
+    if (own) d.raw.exec("UPDATE bookings SET guest_tz = NULL; UPDATE users SET timezone = 'Asia/Tokyo'");
+    for (let t = Date.UTC(2027, 5, 9, 9); t < start; t += 5 * MIN) {
+      const before = d.texts.length;
+      d.at(t);
+      await d.run();
+      if (d.texts.length > before) went.push(new Date(t).toISOString().slice(11, 16));
+    }
+    // 20:30 in Tokyo.
+    assert.deepEqual(went, ["11:30"], own ? "the owner's zone" : "the guest's zone");
   }
-  // 20:30 in Tokyo.
-  assert.deepEqual(went, ["11:30"]);
 });
 
 test("the monthly cap holds under many sends at once, stops texts and never emails, and tells the owner once", async () => {
