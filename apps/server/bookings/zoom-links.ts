@@ -53,7 +53,7 @@ async function link(db: D1Database, cal: Calendar, b: Booking, shared: boolean, 
   const lock = shared ? `${b.event_type_id}:${b.start_utc}` : null, at = Date.now();
   if (lock && (await db.prepare("INSERT INTO meeting_locks (key, at) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET at = excluded.at WHERE at < ?").bind(lock, at, at - 30_000).run()).meta.changes !== 1) return;
   const made = await save(db, cal, user, et, b, shared).finally(async () => {
-    if (lock) await db.prepare("DELETE FROM meeting_locks WHERE key = ? AND at = ?").bind(lock, at).run();
+    if (lock) await db.prepare("DELETE FROM meeting_locks WHERE key = ? AND at = ?").bind(lock, at).run().catch((e) => console.error("meeting lock not released", lock, e));
   });
   if (!made) return;
   const { z, got } = made;

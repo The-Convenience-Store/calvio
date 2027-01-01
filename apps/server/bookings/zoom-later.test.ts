@@ -293,3 +293,13 @@ test("handed over while the meeting is being made: the new host's booking doesn'
   await w.timer();
   assert.deepEqual([w.s.raw.prepare("SELECT meet_url FROM bookings").get()!.meet_url, w.zoom.removed], [null, 1]);
 });
+
+test("a session lock that can't be released doesn't keep the guests from being told", async (t) => {
+  const w = await shop(t);
+  w.s.raw.exec("UPDATE event_types SET seats = 3");
+  await w.book("one@example.com");
+  w.s.raw.exec("CREATE TRIGGER held BEFORE DELETE ON meeting_locks WHEN old.key NOT LIKE 'zoom:%' BEGIN SELECT RAISE(ABORT, 'no release'); END");
+  w.zoom.down = false;
+  await w.timer();
+  assert.equal(w.s.raw.prepare("SELECT COUNT(*) AS n FROM emails WHERE to_addr = 'one@example.com' AND instr(mail, 'zoom.test/j/1')").get()!.n, 1);
+});
