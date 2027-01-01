@@ -51,8 +51,8 @@ export async function deleteUser(env: Env, sub: string): Promise<{ done: true } 
   // Closed to guests first, even when something stops the rest for now.
   await env.DB.prepare("UPDATE event_types SET active = 0 WHERE user_id = ?").bind(owner.id).run();
   try {
-    await deleteAccount(env, owner);
-    return await gone();
+    const r = await deleteAccount(env, owner, true);
+    return r.deleted ? await gone() : { done: false, retryAfterSeconds: r.remaining ? 60 : 3600 };
   } catch (e) {
     if (!(e instanceof UserError)) console.error("delete from Platform failed", e);
     return { done: false, retryAfterSeconds: 3600 };

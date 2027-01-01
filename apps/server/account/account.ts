@@ -78,21 +78,30 @@ export async function mayDelete(env: Env, owner: User) {
 }
 
 const OWNED = "SELECT id FROM teams WHERE owner_id = ?1 UNION SELECT team_id FROM team_pages WHERE owner_id = ?1";
-/** Cancels upcoming bookings (guests are told), disconnects the calendar, and removes everything. Handles stay held for a while. */
-export async function deleteAccount(env: Env, owner: User) {
+/** Each takes up to 15 calls and as many queries, for the calendar, Zoom, mail and webhooks. A Worker on the free plan may make 50 of each a request. */
+const ROUND = 2;
+/** Cancels upcoming bookings (guests are told), disconnects the calendar, and removes everything. Handles stay held for a while.
+ * Not deleted yet while remaining is over 0: call again. patient: also waits, about a day, for meetings that couldn't be taken off a calendar or Zoom. */
+export async function deleteAccount(env: Env, owner: User, patient = false) {
   const cal = ownerCalendar(env);
   await mayDelete(env, owner);
   // Their own web address goes too, so it isn't left at Cloudflare and someone else can have it.
   await forgetDomain(env, owner.id);
   // Close the booking pages first, so nobody books a time while the list below is being cancelled.
-  await env.DB.prepare("UPDATE event_types SET active = 0 WHERE user_id = ?").bind(owner.id).run();
+  const handles = [owner.handle, ...(await all(env, "SELECT handle FROM old_handles WHERE user_id = ?", owner.id)).map((r: any) => r.handle)];
+  // A team's event goes on without them, or its guests would be booked with someone who is leaving. Hosting is also how their name is found in that team's log, so it's cleared with it.
+  await env.DB.batch([
+    env.DB.prepare("UPDATE event_types SET active = 0 WHERE user_id = ?").bind(owner.id),
+    ...await forgetInLogs(env, owner, handles),
+    env.DB.prepare("DELETE FROM event_type_hosts WHERE user_id = ?").bind(owner.id),
+  ]);
+  // Read again each time: a guest who was already booking can still get in while the others are cancelled.
   const open = async () => (await env.DB.prepare("SELECT id FROM bookings WHERE user_id = ? AND status IN ('confirmed', 'pending') AND end_utc > ?")
     .bind(owner.id, Date.now()).all<{ id: string }>()).results;
   let cancelled = 0;
-  const seen = new Set<string>();
-  // Read again until nothing is new: a guest who was already booking can still get in while the others are cancelled.
-  for (let list = await open(); list.length; list = (await open()).filter((b) => !seen.has(b.id))) for (const { id } of list) {
-    seen.add(id);
+  let list = await open();
+  for (let i = 0; i < ROUND && list.length; i++, list = await open()) {
+    const { id } = list[0];
     try {
       await cancelBooking(env.DB, cal, owner, id, "owner", "Account closed");
     } catch (e) {
@@ -103,12 +112,15 @@ export async function deleteAccount(env: Env, owner: User) {
     cancelled++;
     await notify(env, "cancelled", id, { by: "owner", closed: true });
   }
+  if (list.length) return { deleted: false as const, cancelled_bookings: cancelled, remaining: list.length };
+  const left = await env.DB.prepare("SELECT COUNT(*) AS n, COUNT(calendar_retry_at) AS due FROM bookings WHERE user_id = ? AND status IN ('cancelled', 'declined') AND calendar_tries > 0 AND end_utc > ?")
+    .bind(owner.id, Date.now()).first<{ n: number; due: number }>();
+  if (patient && left?.due) return { deleted: false as const, cancelled_bookings: cancelled, remaining: 0 };
   for (const c of await rows<{ id: string }>(env, "google", owner.id)) await disconnect(env, owner, c.id);
   await disconnectZoom(env, owner);
   await removePhoto(env.DB, env.PHOTOS, owner);
   await removePhoto(env.DB, env.PHOTOS, owner, "logo");
   const until = Date.now() + HOLD_DAYS * 86_400_000;
-  const handles = [owner.handle, ...(await all(env, "SELECT handle FROM old_handles WHERE user_id = ?", owner.id)).map((r: any) => r.handle)];
   const inLogs = await forgetInLogs(env, owner, handles);
   // Children first: D1 enforces foreign keys.
   await env.DB.batch([
@@ -144,5 +156,5 @@ export async function deleteAccount(env: Env, owner: User) {
     env.DB.prepare("UPDATE update_emails SET withdrawn_at = ? WHERE user_id = ? AND withdrawn_at IS NULL").bind(Date.now(), owner.id),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(owner.id),
   ]);
-  return { deleted: true, cancelled_bookings: cancelled, handle_free_on: new Date(until).toISOString().slice(0, 10) };
+  return { deleted: true as const, cancelled_bookings: cancelled, left_behind: left?.n ?? 0, handle_free_on: new Date(until).toISOString().slice(0, 10) };
 }
