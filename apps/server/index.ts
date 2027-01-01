@@ -981,6 +981,8 @@ export default {
         ["teams", () => E.checkTeams(env)],
         ["team log", () => tidyTeamLog(env)],
         ["team guests", () => tidyTeamGuests(env)],
+        // Last, so a backlog never keeps anything else waiting. Running out of calls ends it.
+        ["more calendar retries", async () => { while (Date.now() < until && await B.retryCalendar(env.DB, ownerCalendar(env), Date.now(), (...a) => notify(env, ...a))); }],
       ]);
     })().catch((e) => console.error("email job failed", e)));
     ctx.waitUntil(T.report(env).catch((e) => console.error("install report failed", e)));

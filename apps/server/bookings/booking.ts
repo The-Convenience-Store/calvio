@@ -11,6 +11,7 @@ import { datesInAll, hoursId, openElsewhere } from "../events/hours.ts";
 import { refuseBlocked } from "./blocked.ts";
 import { bookingNote, sharedWhere, checkLocation, checkPlaces, PHONE, type BookedLocation, type Location } from "../events/location.ts";
 import { manageToken } from "../mail/email.ts";
+import { outOfCalls } from "../hooks/webhooks.ts";
 import type { AfterBooking } from "./after.ts";
 import { LOCKS, type Lock } from "../shared/locks.ts";
 import { keepLang, say } from "../pages/words.ts";
@@ -999,7 +1000,12 @@ export const retryGivenUp = (db: D1Database, userId: string) =>
 
 /** Brings the calendar in line with each booking whose last change failed: added, moved or removed, going by how the booking stands now.
  * shortcut: a failed removal from a team host who handed a booking over isn't noted, and a failed Zoom removal outside a cancel is only logged. */
-export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.now(), tell?: Tell) {
+export async function retryCalendar(db: D1Database, calendar: Calendar, now = Date.now(), tell?: Tell) {
+  // A call Cloudflare refused was never made, whoever caught it on the way: nothing is counted for it.
+  let out = false;
+  const watch = <T extends object>(o: T): T => new Proxy(o, { get: (t, k) => { const v = Reflect.get(t, k);
+    return typeof v !== "function" ? (k === "zoom" && v ? watch(v) : v) : (...a: unknown[]) => Promise.resolve(v.apply(t, a)).catch((e) => { out ||= outOfCalls(e); throw e; }); } });
+  const cal = watch(calendar);
   const due = (await db.prepare("SELECT * FROM bookings WHERE calendar_retry_at <= ? ORDER BY calendar_retry_at LIMIT 10").bind(now).all<Booking>()).results, started = Date.now();
   for (const row of due) {
     if (Date.now() - started > 60_000) break; // the rest are unclaimed, so still due at the next run
@@ -1056,8 +1062,14 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
       console.error("calendar change not made", b.id, e);
       await calendarLater(db, b.id);
     }
+    if (out) {
+      await db.prepare("UPDATE bookings SET calendar_retry_at = ?, calendar_tries = ? WHERE id = ? AND status = ? AND ics_seq = ?").bind(was, (row as Booking & { calendar_tries: number }).calendar_tries, b.id, b.status, (b as Booking & { ics_seq: number }).ics_seq).run();
+      return false;
+    }
     if (owed) await tellOwed(db, tell, row);
   }
+  // A full batch: there may be more.
+  return due.length === 10;
 }
 
 /** Whether a time's invite hides guests from each other: the type says so now, or someone still on the time booked while it was hidden.
