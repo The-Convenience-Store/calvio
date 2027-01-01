@@ -7,7 +7,7 @@ import { type User, type EventType, type Booking, parsed, matesOf, typeFor, type
 /** One call to the calendar or Zoom; false if it failed. They go side by side: neither needs the other, and the guest waits for both. */
 export const tried = (what: string, id: string, work: () => Promise<unknown>) => (async () => work())().then(() => true, (e) => { console.error(what, id, e); return false; });
 
-const handed = (b: Booking) => JSON.parse((b as Booking & { handed_from?: string | null }).handed_from ?? "[]") as Handed[];
+export const handed = (b: Booking) => JSON.parse((b as Booking & { handed_from?: string | null }).handed_from ?? "[]") as Handed[];
 const userById = (db: D1Database, id: string) => db.prepare("SELECT * FROM users WHERE id = ?").bind(id).first<User>();
 
 /** Takes a handed-over booking's entry and meeting off the hosts it left. False if one failed: it stays for the retry.
