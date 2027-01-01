@@ -469,3 +469,17 @@ test("a number that told the provider to stop gets no more texts, however we hea
   assert.equal((await d.says({ MessageSid: d.texts[0]!.sid, MessageStatus: "undelivered", ErrorCode: "21610" })).status, 200);
   assert.deepEqual(d.rows("sms_stops").map((x) => x.phone), ["+14155550123"]);
 });
+
+test("STOP sent while a text waits to be tried again stops that try", async () => {
+  const d = await desk();
+  await d.book(d.tomorrow, d.yes);
+  d.twilio.mode = "down";
+  d.at(d.tomorrow - HOUR);
+  await d.run();
+  assert.equal(d.rows("text_messages")[0].status, "unsure");
+  await d.says({ From: "+14155550123", Body: "STOP" });
+  d.twilio.mode = "ok";
+  d.at(d.tomorrow - HOUR + 5 * MIN);
+  await d.run();
+  assert.equal(d.texts.length, 0);
+});

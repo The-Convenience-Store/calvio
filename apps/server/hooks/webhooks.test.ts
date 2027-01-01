@@ -58,3 +58,33 @@ test("another owner can't get a webhook a new signing secret", async () => {
   await refused(s.call(s.bo, "roll_webhook_secret", { id: "wh_ava", confirm: true }), /No such webhook/, 404);
   assert.deepEqual(s.row(), s.was);
 });
+
+async function delivery() {
+  const { setup } = await import("../test/owner.fake.ts");
+  const s = setup();
+  s.owner("ava");
+  s.insert("webhook_deliveries", { id: "d1", webhook_id: "wh_ava", user_id: "ava", event: "no_show", payload: "{}", next_at: 0, created_at: 0 });
+  const { flushHooks } = await import("./webhooks.ts");
+  const send = async (answer: Response) => {
+    const real = globalThis.fetch;
+    let how: RequestInit = {};
+    globalThis.fetch = (async (_: unknown, init: RequestInit) => { how = init; return answer.clone(); }) as typeof fetch;
+    s.raw.exec("UPDATE webhook_deliveries SET next_at = 0");
+    try { await flushHooks(s.env); } finally { globalThis.fetch = real; }
+    return how;
+  };
+  return { ...s, send };
+}
+
+test("a webhook isn't sent on to where its address points", async () => {
+  const s = await delivery();
+  assert.equal((await s.send(new Response(null, { status: 307, headers: { location: "http://169.254.169.254/" } }))).redirect, "manual");
+});
+
+test("a webhook is tried six times before it's given up", async () => {
+  const s = await delivery(), row = () => ({ ...(s.raw.prepare("SELECT status, attempts FROM webhook_deliveries").get() as object) });
+  for (let i = 0; i < 5; i++) await s.send(new Response("down", { status: 503 }));
+  assert.deepEqual(row(), { status: "pending", attempts: 5 });
+  await s.send(new Response("down", { status: 503 }));
+  assert.deepEqual(row(), { status: "failed", attempts: 6 });
+});
