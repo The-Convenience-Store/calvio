@@ -282,7 +282,7 @@ export const CALENDAR_TRIES = 8;
 /** A change's own statement notes, ten minutes ahead, that its calendar, mails and webhooks are owed, so a run that's cut off
  * is finished by retryCalendar. A count below zero says the mails and webhooks are too; notify clears it. */
 export const OWED_AT = "(unixepoch() + 600) * 1000";
-export const OWED = `calendar_tries = -1, calendar_retry_at = ${OWED_AT}`;
+export const OWED = `calendar_tries = -1, calendar_retry_at = ${OWED_AT}, tell_tries = 0`;
 /** What a shared event's entry says, the same for everyone on it. `where` is left out to keep the place as it is. */
 /** What is left out stays as it is on the entry. */
 export type Shared = { title?: string; notes?: string; where?: string; teams?: boolean;
