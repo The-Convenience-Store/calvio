@@ -22,6 +22,8 @@ const MAX_RUN = 20;
 const PAGE = 200;
 /** Texts are polite between 8 in the morning and 9 at night where the guest is. */
 const DAY_START = 8 * 60, DAY_END = 21 * 60;
+/** Where one moved off the night is aimed: half an hour before the day ends, so six runs of the job can take it. */
+const MOVED_TO = DAY_END - 30;
 
 type Conn = { user_id: string; account_sid: string; token: string; sender: string; hook_key: string; countries: string; monthly_cap: number };
 type Text = { key: string; booking_id: string; user_id: string; to_phone: string; body: string; status: string; tries: number; sid: string | null; created_at: number; updated_at: number };
@@ -158,10 +160,10 @@ export const polite = (at: number, tz: string) => { const m = minuteOfDay(at, tz
 export function politeAt(at: number, tz: string) {
   // More than once, since the night a clock goes back is an hour longer than it looks.
   let t = at;
-  for (let i = 0; i < 3 && !polite(t, tz); i++) { const m = minuteOfDay(t, tz); t -= ((m >= DAY_END ? m - DAY_END : m + 24 * 60 - DAY_END) + 1) * MIN; }
+  for (let i = 0; i < 3 && !polite(t, tz); i++) { const m = minuteOfDay(t, tz); t -= (m >= MOVED_TO ? m - MOVED_TO : m + 24 * 60 - MOVED_TO) * MIN; }
   // And the night it goes forward is an hour shorter, which would send it an hour sooner than it needs to go.
   const m = minuteOfDay(t, tz);
-  return t !== at && m < DAY_END - 1 ? t + (DAY_END - 1 - m) * MIN : t;
+  return t !== at && m < MOVED_TO ? t + (MOVED_TO - m) * MIN : t;
 }
 
 /* Sending */

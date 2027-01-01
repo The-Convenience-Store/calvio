@@ -322,32 +322,28 @@ test("texts keep to the day where the guest is, and one due at night goes the ev
   const NY = "America/New_York", at = (iso: string) => Date.parse(iso), local = (ms: number) => new Intl.DateTimeFormat("en-GB", { timeZone: NY, dateStyle: "short", timeStyle: "short" }).format(ms);
   assert.equal(politeAt(at("2027-06-08T15:00:00-04:00"), NY), at("2027-06-08T15:00:00-04:00"));
   assert.equal(politeAt(at("2027-06-08T08:00:00-04:00"), NY), at("2027-06-08T08:00:00-04:00"));
-  assert.equal(local(politeAt(at("2027-06-08T07:59:00-04:00"), NY)), "07/06/2027, 20:59");
-  assert.equal(local(politeAt(at("2027-06-08T21:00:00-04:00"), NY)), "08/06/2027, 20:59");
-  assert.equal(local(politeAt(at("2027-06-08T23:30:00-04:00"), NY)), "08/06/2027, 20:59");
+  assert.equal(local(politeAt(at("2027-06-08T07:59:00-04:00"), NY)), "07/06/2027, 20:30");
+  assert.equal(local(politeAt(at("2027-06-08T21:00:00-04:00"), NY)), "08/06/2027, 20:30");
+  assert.equal(local(politeAt(at("2027-06-08T23:30:00-04:00"), NY)), "08/06/2027, 20:30");
   // The night the clocks go back is an hour longer, and the night they go forward an hour shorter.
-  assert.equal(local(politeAt(at("2026-11-01T06:00:00-05:00"), NY)), "31/10/2026, 20:59");
-  assert.equal(local(politeAt(at("2026-11-01T01:30:00-05:00"), NY)), "31/10/2026, 20:59");
-  assert.equal(local(politeAt(at("2027-03-14T06:00:00-04:00"), NY)), "13/03/2027, 20:59");
+  assert.equal(local(politeAt(at("2026-11-01T06:00:00-05:00"), NY)), "31/10/2026, 20:30");
+  assert.equal(local(politeAt(at("2026-11-01T01:30:00-05:00"), NY)), "31/10/2026, 20:30");
+  assert.equal(local(politeAt(at("2027-03-14T06:00:00-04:00"), NY)), "13/03/2027, 20:30");
   for (const iso of ["2026-11-01T06:00:00-05:00", "2027-03-14T06:00:00-04:00", "2027-03-14T03:30:00-04:00"]) assert.ok(polite(politeAt(at(iso), NY), NY), iso);
   assert.deepEqual([polite(at("2027-06-08T07:59:00-04:00"), NY), polite(at("2027-06-08T20:59:00-04:00"), NY), polite(at("2027-06-08T21:00:00-04:00"), NY)], [false, true, false]);
 
-  // A guest in Tokyo meets at 8 in their morning, 23:00 UTC. An hour before is 7, so the text goes the evening before, never in between.
-  const d = await desk(), start = Date.UTC(2027, 5, 9, 23);
+  // A guest in Tokyo meets at half past 7 in their morning, 22:30 UTC. An hour before is night, so the text goes the evening before.
+  // The job runs every five minutes, so these are the runs it really gets.
+  const d = await desk(), start = Date.UTC(2027, 5, 9, 22, 30), went: string[] = [];
   await d.book(start, { ...d.yes, timezone: "Asia/Tokyo" });
-  for (const utc of [Date.UTC(2027, 5, 9, 11, 50), Date.UTC(2027, 5, 9, 11, 58)]) { d.at(utc); await d.run(); assert.deepEqual(d.texts, [], new Date(utc).toISOString()); }
-  d.at(Date.UTC(2027, 5, 9, 12, 5));
-  await d.run();
-  assert.deepEqual(d.texts, [], "five past nine at night is too late");
-  d.at(Date.UTC(2027, 5, 9, 22, 30));
-  await d.run();
-  assert.deepEqual(d.texts, [], "half past seven in the morning is too early, and the meeting is at eight");
-  // The job runs every five minutes, so it catches 20:59.
-  const e = await desk();
-  await e.book(start, { ...e.yes, timezone: "Asia/Tokyo" });
-  e.at(Date.UTC(2027, 5, 9, 11, 59, 30));
-  await e.run();
-  assert.equal(e.texts.length, 1);
+  for (let t = Date.UTC(2027, 5, 9, 9); t < start; t += 5 * MIN) {
+    const before = d.texts.length;
+    d.at(t);
+    await d.run();
+    if (d.texts.length > before) went.push(new Date(t).toISOString().slice(11, 16));
+  }
+  // 20:30 in Tokyo.
+  assert.deepEqual(went, ["11:30"]);
 });
 
 test("the monthly cap holds under many sends at once, stops texts and never emails, and tells the owner once", async () => {
