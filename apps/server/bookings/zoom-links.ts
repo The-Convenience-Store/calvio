@@ -13,6 +13,7 @@ const OWED = "status = 'confirmed' AND json_extract(location, '$.kind') = 'zoom'
 /** Makes the meetings still owed, writes the link into each calendar entry and tells the guests the calendar doesn't.
  * shortcut: when Zoom makes a meeting and its answer is lost, the next try makes another, left in the host's Zoom.
  * shortcut: when adding the calendar entry failed too, its retry makes the meeting, and a guest no calendar invites isn't mailed.
+ * shortcut: once the link is saved, a mail that can't be queued isn't tried again. The booking page and reminders have the link.
  * shortcut: a repeating booking's one mail waits for its last meeting, so one that never gets made holds it back. */
 export async function linkZoomMeetings(db: D1Database, cal: Calendar, now = Date.now()) {
   if (!cal.zoom) return;
@@ -48,18 +49,14 @@ export async function linkZoomMeetings(db: D1Database, cal: Calendar, now = Date
 async function link(db: D1Database, cal: Calendar, b: Booking, shared: boolean, runs: Set<string>) {
   const [et, user] = await Promise.all([typeById(db, b.event_type_id), db.prepare("SELECT * FROM users WHERE id = ?").bind(b.user_id).first<User>()]);
   if (!et || !user) return;
-  // Everyone in a group session has one meeting.
-  const same = shared ? "event_type_id = ?1 AND start_utc = ?2" : "id = ?1 AND ?2 IS NOT NULL", of = [shared ? b.event_type_id : b.id, b.start_utc];
-  const had = shared ? await db.prepare(`SELECT location FROM bookings WHERE ${same} AND status = 'confirmed' AND json_extract(location, '$.meeting_id') IS NOT NULL LIMIT 1`).bind(...of).first<{ location: string }>() : null;
-  const known = had ? JSON.parse(had.location) as { meeting_id: string; join_url: string } : null;
-  const z = known ? { id: known.meeting_id, url: known.join_url } : await cal.zoom!.create(user, typeFor(et, b), b);
-  // Only on bookings still confirmed: one may have been cancelled while the meeting was being made.
-  const got = (await db.prepare(`UPDATE bookings SET location = json_set(location, '$.meeting_id', ?3, '$.join_url', ?4), meet_url = ?4 WHERE ${same} AND ${OWED}
-    RETURNING id, calendar_event_id, series_id`).bind(...of, z.id, z.url).all<{ id: string; calendar_event_id: string | null; series_id: string | null }>()).results;
-  if (!got.length) {
-    if (!known) await cal.zoom!.remove(user, z.id);
-    return;
-  }
+  // A guest joining right now waits on the session's own lock, as addMeeting does, so hold it until the link is saved.
+  const lock = shared ? `${b.event_type_id}:${b.start_utc}` : null, at = Date.now();
+  if (lock && (await db.prepare("INSERT INTO meeting_locks (key, at) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET at = excluded.at WHERE at < ?").bind(lock, at, at - 30_000).run()).meta.changes !== 1) return;
+  const made = await save(db, cal, user, et, b, shared).finally(async () => {
+    if (lock) await db.prepare("DELETE FROM meeting_locks WHERE key = ? AND at = ?").bind(lock, at).run();
+  });
+  if (!made) return;
+  const { z, got } = made;
   // Only the place is written, so what the host added to the entry stays. One write does for a session's shared entry.
   const wrote = new Map<string, boolean>();
   for (const { calendar_event_id: id } of got) if (id && !wrote.has(id))
@@ -72,4 +69,19 @@ async function link(db: D1Database, cal: Calendar, b: Booking, shared: boolean, 
     await cal.tellLink?.(row.id).catch((e) => { failed = e; });
   }
   if (failed) throw failed;
+}
+
+/** Gets the meeting and saves its link on the bookings it's still for. Null when there are none left. */
+async function save(db: D1Database, cal: Calendar, user: User, et: NonNullable<Awaited<ReturnType<typeof typeById>>>, b: Booking, shared: boolean) {
+  // Everyone in a group session has one meeting.
+  const same = shared ? "event_type_id = ?1 AND start_utc = ?2" : "id = ?1 AND ?2 IS NOT NULL", of = [shared ? b.event_type_id : b.id, b.start_utc];
+  const had = shared ? await db.prepare(`SELECT location FROM bookings WHERE ${same} AND status = 'confirmed' AND json_extract(location, '$.meeting_id') IS NOT NULL LIMIT 1`).bind(...of).first<{ location: string }>() : null;
+  const known = had ? JSON.parse(had.location) as { meeting_id: string; join_url: string } : null;
+  const z = known ? { id: known.meeting_id, url: known.join_url } : await cal.zoom!.create(user, typeFor(et, b), b);
+  // Only on bookings as they were read: one may have been cancelled, moved or handed over while the meeting was being made.
+  const got = (await db.prepare(`UPDATE bookings SET location = json_set(location, '$.meeting_id', ?3, '$.join_url', ?4), meet_url = ?4 WHERE ${same} AND user_id = ?5 AND start_utc = ?2 AND ${OWED}
+    RETURNING id, calendar_event_id, series_id`).bind(...of, z.id, z.url, user.id).all<{ id: string; calendar_event_id: string | null; series_id: string | null }>()).results;
+  if (got.length) return { z, got };
+  if (!known) await cal.zoom!.remove(user, z.id);
+  return null;
 }

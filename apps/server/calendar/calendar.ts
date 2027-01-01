@@ -100,7 +100,11 @@ export function ownerCalendar(env: Env): Calendar {
     moveEvent: async (user, id, startMs, endMs, noMoves) => { await (await holder(user, id))?.moveEvent(user, id, startMs, endMs, noMoves); },
     deleteEvent: async (user, id, quiet, connection) => { await (await holder(user, id, connection))?.deleteEvent(user, id, quiet); },
     // CalDAV events carry no guest list: only a shared entry's words change there.
-    setGuests: async (user, id, guests, quiet, hide, shared) => (await holder(user, id))?.setGuests?.(user, id, guests, quiet, hide, shared),
+    // No account holds it any more: the entry is out of reach, as good as gone.
+    async setGuests(user, id, guests, quiet, hide, shared) {
+      const account = await holder(user, id);
+      return account ? account.setGuests?.(user, id, guests, quiet, hide, shared) : "gone";
+    },
     async tellLink(bookingId, run) {
       const had = await env.DB.prepare("SELECT 1 FROM bookings b JOIN emails e ON e.to_addr = b.guest_email AND instr(e.mail, json_extract(b.location, '$.join_url')) WHERE b.id = ?").bind(bookingId).first();
       if (!had) await mailLink(env, bookingId, run);

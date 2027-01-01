@@ -248,3 +248,48 @@ test("a place write that meets a changed Apple entry reads it again", async (t) 
   await caldavAccount(w.s.env, row as any).setGuests!({} as any, "caldav:https://dav.example.com/cal/e.ics", undefined, false, false, { where: "https://zoom.test/j/1" });
   assert.match(written, /LOCATION:https:\/\/zoom\.test\/j\/1/);
 });
+
+test("a guest who joins while the session's meeting is being made shares it", async (t) => {
+  const w = await shop(t);
+  w.s.raw.exec("UPDATE event_types SET seats = 3");
+  await w.book("one@example.com");
+  w.zoom.down = false;
+  let second: Promise<unknown> | undefined;
+  w.zoom.meanwhile = async () => { if (second) return; second = w.book("two@example.com"); await new Promise((res) => setTimeout(res, 200)); };
+  await w.timer();
+  await second;
+  assert.equal(w.zoom.meetings, 1);
+  assert.deepEqual(w.s.raw.prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT meet_url) AS links, COUNT(meet_url) AS linked FROM bookings").all().map((r) => ({ ...r })), [{ n: 2, links: 1, linked: 2 }]);
+});
+
+test("a calendar disconnected since the booking: the guest is mailed the link", async (t) => {
+  const w = await shop(t, true);
+  await w.book();
+  w.s.raw.exec("DELETE FROM calendar_connections");
+  w.zoom.down = false;
+  await w.timer();
+  assert.equal(w.linkMails(), 1);
+});
+
+test("moved while the meeting is being made: it isn't kept at the old time", async (t) => {
+  const w = await shop(t), b = await w.book(), moved = new Date(w.start + DAY).toISOString();
+  w.zoom.down = false;
+  const starts: string[] = [];
+  w.zoom.meanwhile = async (sent) => {
+    starts.push(JSON.parse(sent).start_time);
+    if (starts.length === 1) await w.s.call(w.u, "reschedule_booking", { id: b.id, start: moved, confirm: true });
+  };
+  await w.timer();
+  await w.timer();
+  assert.deepEqual([starts.at(-1), w.zoom.removed], [moved, 1]);
+});
+
+test("handed over while the meeting is being made: the new host's booking doesn't get it", async (t) => {
+  const w = await shop(t);
+  await w.book();
+  w.s.owner("bo");
+  w.zoom.down = false;
+  w.zoom.meanwhile = async () => { w.s.raw.exec("UPDATE bookings SET user_id = 'bo'"); };
+  await w.timer();
+  assert.deepEqual([w.s.raw.prepare("SELECT meet_url FROM bookings").get()!.meet_url, w.zoom.removed], [null, 1]);
+});
