@@ -1,5 +1,5 @@
 // Every action lives here once; the public API, the page and the MCP tools all call these.
-import { limitBroken, localDay, openTimes, periodsOf, sharedPiece, sharedStarts, zonedToUtc, type Limits, type Window } from "../slots/slots.ts";
+import { checkHours, limitBroken, localDay, openTimes, periodsOf, sharedPiece, sharedStarts, zonedToUtc, type Limits, type Window } from "../slots/slots.ts";
 import { checkTimezone, BY_HANDLE } from "../account/profile.ts";
 import { checkAnswers, checkQuestions, type Answer, type Question } from "../events/questions.ts";
 import { PLACES } from "../events/places.ts";
@@ -484,22 +484,23 @@ export async function getAvailability(db: D1Database, user: User, hoursIdArg?: u
 }
 
 type DayHours = { startMin: number; endMin: number };
-/** Hours on one day may touch (9 to 12, then 12 to 1) but not overlap. */
-function noOverlap(ws: DayHours[]) {
-  const s = [...ws].sort((x, y) => x.startMin - y.startMin);
-  need(s.every((w, i) => i === 0 || s[i - 1].endMin <= w.startMin), "Hours on the same day can't overlap");
+const HOURS_BAD = {
+  weekday: "Weekday must be 0 (Sunday) to 6",
+  window: "Each window needs startMin before endMin, in minutes from 0 to 1440",
+  overlap: "Hours on the same day can't overlap",
+};
+
+/** Hours the engine accepts, or why not. */
+function checkSavedHours(windows: Window[]) {
+  const bad = checkHours(windows);
+  if (bad) throw new UserError(HOURS_BAD[bad]);
 }
 
 export async function setAvailability(db: D1Database, user: User, a: { timezone?: string; windows: Window[]; hours_id?: unknown }) {
   const setId = await hoursId(db, user, a.hours_id);
   const tz = checkTimezone(a.timezone ?? user.timezone);
   need(Array.isArray(a.windows) && a.windows.length <= 50, "Windows must be a list of up to 50");
-  for (const w of a.windows) {
-    need(Number.isInteger(w.weekday) && w.weekday >= 0 && w.weekday <= 6, "Weekday must be 0 (Sunday) to 6");
-    need(Number.isInteger(w.startMin) && Number.isInteger(w.endMin) && w.startMin >= 0 && w.endMin <= 1440 && w.startMin < w.endMin,
-      "Each window needs startMin before endMin, in minutes from 0 to 1440");
-  }
-  for (let d = 0; d <= 6; d++) noOverlap(a.windows.filter((w) => w.weekday === d));
+  checkSavedHours(a.windows);
   await db.batch([
     db.prepare("UPDATE users SET timezone = ? WHERE id = ?").bind(tz, user.id),
     db.prepare("DELETE FROM availability WHERE user_id = ? AND set_id IS ?").bind(user.id, setId),
@@ -545,11 +546,7 @@ export async function setDateOverride(db: D1Database, user: User, a: { date: str
   need(date <= isoDay(Date.now() + MAX_OVERRIDE_DAYS * DAY), "Date must be within five years");
   const windows = a.windows ?? [];
   need(Array.isArray(windows) && windows.length <= 10, "Windows must be a list of up to 10");
-  for (const w of windows) {
-    need(Number.isInteger(w.startMin) && Number.isInteger(w.endMin) && w.startMin >= 0 && w.endMin <= 1440 && w.startMin < w.endMin,
-      "Each window needs startMin before endMin, in minutes from 0 to 1440");
-  }
-  noOverlap(windows);
+  checkSavedHours(windows.map((w) => ({ weekday: 0, startMin: w.startMin, endMin: w.endMin })));
   // Which sets there are is asked inside the batch: one added while this is being saved gets the day too.
   const values = windows.length ? windows.map((w) => [w.startMin, w.endMin]) : [[null, null]];
   await db.batch([

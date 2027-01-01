@@ -299,6 +299,35 @@ pub fn shared_piece(minutes: i64, marks: &[i64]) -> i64 {
     marks.iter().fold(gcd(minutes, 15), |g, &m| gcd(g, m))
 }
 
+/// Why a host's hours can't be saved.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BadHours {
+    Weekday = 1,
+    Window = 2,
+    Overlap = 3,
+}
+
+/// The first reason these hours can't be saved, if any.
+///
+/// # Errors
+/// Returns the first bad window's weekday or range, or overlapping hours on one day.
+pub fn check_hours(windows: &[Window]) -> Result<(), BadHours> {
+    for w in windows {
+        if !(0..=6).contains(&w.weekday) {
+            return Err(BadHours::Weekday);
+        }
+        if w.start_min < 0 || w.start_min >= w.end_min || w.end_min > 1440 {
+            return Err(BadHours::Window);
+        }
+    }
+    let mut sorted: Vec<&Window> = windows.iter().collect();
+    sorted.sort_unstable_by_key(|w| (w.weekday, w.start_min));
+    if sorted.windows(2).any(|p| p[0].weekday == p[1].weekday && p[0].end_min > p[1].start_min) {
+        return Err(BadHours::Overlap);
+    }
+    Ok(())
+}
+
 /// The first host's starts at which every piece of the meeting is free for each of the others, whose hours can start at other
 /// minutes or be half an hour off in their timezone.
 #[must_use]

@@ -73,6 +73,7 @@ const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) 
   run_length(): number;
   shared_piece(): number;
   shared_starts(): number;
+  check_hours(): number;
 };
 const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
 
@@ -157,6 +158,19 @@ export function sharedPiece(minutes: number, marks: number[]): number {
   const n = send([minutes, marks.length, ...marks], wasm.shared_piece);
   if (n < 0) throw new Error(`the slot engine refused the request: ${REFUSED[-n] ?? "code " + n}`);
   return n;
+}
+
+/** Why these hours can't be saved, or null when they can (crates/slots/src/lib.rs). */
+export function checkHours(windows: Window[]): "weekday" | "window" | "overlap" | null {
+  // Anything that isn't a safe whole number is sent as -1 so the engine refuses it with today's sentence.
+  const whole = (x: number) => Number.isSafeInteger(x) ? x : -1;
+  const ask = [windows.length, ...windows.flatMap((w) => [whole(w.weekday), whole(w.startMin), whole(w.endMin)])];
+  const n = send(ask, wasm.check_hours);
+  if (n === -101) return "weekday";
+  if (n === -102) return "window";
+  if (n === -103) return "overlap";
+  if (n < 0) throw new Error(`the slot engine refused the request: ${REFUSED[-n] ?? "code " + n}`);
+  return null;
 }
 
 /** The first host's starts at which all the others are free for the whole meeting, given each one's open pieces. */
