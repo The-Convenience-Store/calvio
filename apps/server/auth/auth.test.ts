@@ -3306,3 +3306,57 @@ test("get_plan says a plan is on trial and when it ends, and copes with an answe
   const old = (await o.act("get_plan")).result;
   assert.deepEqual([old.plan, old.status, old.period_end], ["Medium", undefined, undefined]);
 });
+
+/** Signs in a new host whose trial failed to start, so the next read of the plan would ask again. */
+async function noTrialYet(during: (b: Awaited<ReturnType<typeof signIn>>["b"], asks: () => number) => Promise<void>) {
+  const { startTrial, allowance } = env.PLATFORM, real = console.error;
+  let asks = 0;
+  entitlement = () => Response.json({ plan: null, limits: {}, upgrade_url: null, trialAvailable: env.PLATFORM.trials.length === 0 });
+  env.PLATFORM.startTrial = async () => { asks++; throw new Error("down"); };
+  console.error = () => {};
+  const hold = setInterval(() => {}, 100); // the time limits' own timers don't keep the test runner alive
+  try {
+    const { b } = await signIn();
+    asks = 0;
+    await during(b, () => asks);
+  } finally { clearInterval(hold); console.error = real; Object.assign(env.PLATFORM, { startTrial, allowance }); }
+}
+const readPlanAt = async (b: Awaited<ReturnType<typeof signIn>>["b"]) => {
+  const from = performance.now();
+  const plan = (await (await b.call("POST", "/api/action", { json: { tool: "get_plan" } })).json() as any).result;
+  return { plan, ms: performance.now() - from };
+};
+
+test("a silent Platform holds the plan once, with no trial ask on top", () => noTrialYet(async (b, asks) => {
+  await readPlanAt(b); // an answer is kept, with the trial still open
+  const before = asks();
+  env.DB.raw.prepare("UPDATE users SET plan_at = 0").run();
+  env.PLATFORM.allowance = () => new Promise(() => {});
+  const first = await readPlanAt(b), next = await readPlanAt(b);
+  assert.ok(first.ms < 6_000, `${first.ms} ms`);
+  assert.ok(next.ms < 1_000, `${next.ms} ms`);
+  assert.equal(asks(), before);
+}));
+
+test("a trial that starts while the plan can't be read again holds the answer 2 seconds", () => noTrialYet(async (b) => {
+  const allowance = env.PLATFORM.allowance.bind(env.PLATFORM);
+  let reads = 0;
+  env.PLATFORM.startTrial = async () => ({}) as any;
+  env.PLATFORM.allowance = (sub: string) => (++reads > 2 ? new Promise(() => {}) : allowance(sub));
+  env.DB.raw.prepare("UPDATE users SET plan_at = 0").run();
+  const { plan, ms } = await readPlanAt(b);
+  assert.ok(ms < 3_000, `${ms} ms`);
+  assert.equal(plan.trial_available, true, "the last answer stands");
+}));
+
+test("a trial start that landed late is seen at the next read", () => noTrialYet(async (b) => {
+  await readPlanAt(b);
+  env.PLATFORM.trials.push("u_acc_1");
+  assert.equal((await readPlanAt(b)).plan.trial_available, false);
+}));
+
+test("an assistant reading the plan starts no trial", () => noTrialYet(async (_b, asks) => {
+  const { runTool } = await import("../assistant/mcp.ts");
+  await runTool(env, env.DB.raw.prepare("SELECT * FROM users").get() as any, "get_plan", {}, false);
+  assert.equal(asks(), 0);
+}));

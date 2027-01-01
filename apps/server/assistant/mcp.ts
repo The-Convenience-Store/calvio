@@ -45,7 +45,7 @@ import { isLang, LANGS, langsOn } from "../pages/words.ts";
 
 type Tool = {
   name: string; description: string; inputSchema: object;
-  run: (env: B.Env, owner: B.User, a: any) => Promise<unknown>;
+  run: (env: B.Env, owner: B.User, a: any, person?: boolean) => Promise<unknown>;
   /** The dashboard page for a tool that takes a password or key. An assistant gets that link instead, so secrets never pass through its chat. */
   byHand?: "hours" | "settings";
 };
@@ -292,7 +292,7 @@ export const tools: Tool[] = [
   {
     name: "get_plan", description: "Get the owner's plan on this server, what it allows, how much of each limit they use, where to upgrade, and a warning when this month's bookings are nearly or all used. status 'trialing' means a free trial, which ends at period_end. paused counts the event types over the limit, which take no new bookings until the plan allows more. refresh: true asks again now, for just after the plan changed. Self-hosted servers have no plans or limits.",
     inputSchema: { type: "object", properties: { refresh: { type: "boolean" } } },
-    run: (env, o, a) => planReport(env, o, a.refresh === true),
+    run: (env, o, a, person) => planReport(env, o, a.refresh === true, person),
   },
   {
     name: "get_profile", description: "Get the owner's name, link handle, email, welcome message, timezone, time format, photo address, branding (logo, button and open times colours, whether the app's name is hidden from guests) and reminder settings, whether this server sends emails and hears if they were delivered, guest_sender, the sender guests see on them, and colleague_guests, whether guests can add colleagues here at all.",
@@ -1034,7 +1034,7 @@ export async function runTool(env: B.Env, owner: B.User, name: string, args: Rec
   if (tool.byHand && !person) return { status: "Not connected. The owner types the password or key in the dashboard, never in a chat.", connect_at: `${env.origin ?? ""}/dashboard#${tool.byHand}` };
   // Far more changes than a person or their agent makes, so a script can't fill the database.
   if (!READS.test(name) && (await B.overLimit(env.DB, "act:" + owner.id, 120))) throw new B.UserError("Too many changes at once. Wait a minute and try again.", 429);
-  const about = await aboutTeam(env, owner, name, args), out = await tool.run(env, owner, person ? { ...args, confirm: true } : args);
+  const about = await aboutTeam(env, owner, name, args), out = await tool.run(env, owner, person ? { ...args, confirm: true } : args, person);
   // The change is already made, so failing to write it down mustn't look like it didn't happen.
   if (about) await logTeam(env, owner, name, about, out).catch((e) => console.error("team log not written", name, e));
   return out;

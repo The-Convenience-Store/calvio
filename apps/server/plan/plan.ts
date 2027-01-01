@@ -179,15 +179,22 @@ export async function limitWarning(env: Env, user: User) {
   return w && { ...w, key: `limit:${w.level}:${user.id}:${w.month}:${max}`, upgrade_url: plan!.upgrade_url };
 }
 
-/** The owner's plan with what they use, for Settings and the get_plan tool. */
-export async function planReport(env: Env, user: User, refresh = false) {
-  let plan = await planOf(env, user, refresh);
-  // A trial that never started is asked for again here, where only the owner reads their plan: never in front of a guest.
-  const sub = (user as { account_sub?: string | null }).account_sub;
-  if ((plan as Kept | null)?.trial_available && sub) {
+/** Asks again for a trial that never started, and gives the plan as it then stands. It holds the answer 2 seconds at most,
+ * and not at all while Platform isn't answering. */
+async function askForTrial(env: Env, user: User, plan: Plan | null) {
+  const sub = (user as { account_sub?: string | null }).account_sub, kept = plan as Kept | null;
+  if (!kept?.trial_available || kept.down || !sub) return plan;
+  return inTime((async () => {
     await offerTrial(env, sub, user.id, 2_000);
-    plan = await planOf(env, user, refresh); // asks Platform again only if the trial started
-  }
+    return planOf(env, user); // asks Platform again only if the trial started
+  })(), 2_000).catch(() => plan);
+}
+
+/** The owner's plan with what they use, for Settings and the get_plan tool. `onScreen`: the owner is reading it on the dashboard,
+ * the one place a missing trial is asked for: never in front of a guest, and not for an assistant's read-only tool. */
+export async function planReport(env: Env, user: User, refresh = false, onScreen = false) {
+  let plan = await planOf(env, user, refresh);
+  if (onScreen) plan = await askForTrial(env, user, plan);
   if (!plan) return { plan: null, note: "This server has no plans or limits." };
   const [used, own] = await Promise.all([usage(env, user), env.DB.prepare("SELECT COUNT(*) AS n FROM event_types WHERE user_id = ? AND active = 1 AND managed_id IS NULL").bind(user.id).first<{ n: number }>()]);
   return {
