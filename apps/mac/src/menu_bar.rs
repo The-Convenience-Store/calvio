@@ -6,6 +6,7 @@ use crate::meetings::{self, MINUTE, Meeting, Seen, Status};
 use crate::model::{self, Booking, Profile};
 use crate::server::{self, Fail, Session};
 use crate::signin;
+use crate::update::Ready;
 use crate::version::Standing;
 use serde_json::{Value, json};
 use std::fs;
@@ -40,6 +41,8 @@ pub struct Shown {
     pub setup: Option<First>,
     /// Where a newer version is, when there is one and it has a download page.
     pub update: Option<String>,
+    /// A newer version that only needs a restart. It stays through a sign-out.
+    pub ready: Option<Ready>,
 }
 
 impl Shown {
@@ -245,12 +248,16 @@ pub fn watch(id: &str, folder: &Path, shown: &Mutex<Shown>, inbox: &Receiver<Ask
 
 impl Watch<'_> {
     fn signed_in(&mut self, session: Session) {
-        *held(self.shown) = Shown { started: true, signed_in: true, ..Shown::default() };
+        let mut s = held(self.shown);
+        *s = Shown { started: true, signed_in: true, ready: s.ready.take(), ..Shown::default() };
+        drop(s);
         (self.session, self.seen, self.last, self.settled) = (Some(session), None, None, None);
     }
 
     fn signed_out(&mut self) {
-        *held(self.shown) = Shown { started: true, ..Shown::default() };
+        let mut s = held(self.shown);
+        *s = Shown { started: true, ready: s.ready.take(), ..Shown::default() };
+        drop(s);
         (self.session, self.seen, self.last, self.settled) = (None, None, None, None);
         let _ = fs::remove_file(self.folder.join("bookings.json"));
     }

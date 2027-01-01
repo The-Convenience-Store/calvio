@@ -20,6 +20,9 @@ use crate::{
 /// The mark: a C and the guest.
 pub const MARK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><g transform="translate(2 0)"><path d="M44.05 16.39A21 21 0 1 0 44.05 47.61" fill="none" stroke="#000" stroke-width="9.5" stroke-linecap="round"/><circle cx="51" cy="32" r="6.6" fill="#000"/></g></svg>"##;
 
+/// Puts a new version in, here and in the menu bar.
+pub const RESTART: &str = "Restart to update";
+
 /// What the window has to show.
 #[derive(Clone, Debug)]
 pub enum State {
@@ -37,8 +40,11 @@ pub enum State {
     SignedOut {
         failed: bool,
     },
-    /// The server no longer signs this version in. The page to update from, or empty.
-    TooOld(SharedString),
+    /// The server no longer signs this version in. The page to update from, or empty. `ready`: the new version is here.
+    TooOld {
+        page: SharedString,
+        ready: bool,
+    },
     Offline,
     /// The first setup: the link was just made.
     First {
@@ -127,6 +133,8 @@ pub enum Act {
     TryAgain,
     Connect,
     Download(SharedString),
+    /// Puts the new version in and starts it.
+    Update,
     /// A side bar entry.
     Go(Page),
     /// Close the open dialog, changing nothing.
@@ -267,12 +275,16 @@ pub fn render(state: &State, colours: Palette, on: &OnAct) -> AnyElement {
                 .children(failed.then(|| front::failed(colours)))
                 .into_any_element()
         }
-        State::TooOld(page) => notice(
+        State::TooOld { page, ready } => notice(
             MARK,
             "Update Calvio to keep using it",
             "This version is too old to sign in safely.",
-            (!page.is_empty())
-                .then(|| button("download", "Download the new version", Kind::Primary, true, None, colours, act(on, Act::Download(page.clone())))),
+            if *ready {
+                Some(button("update", RESTART, Kind::Primary, true, None, colours, act(on, Act::Update)))
+            } else {
+                (!page.is_empty())
+                    .then(|| button("download", "Download the new version", Kind::Primary, true, None, colours, act(on, Act::Download(page.clone()))))
+            },
             colours,
         )
         .into_any_element(),

@@ -17,6 +17,7 @@ use crate::{
     menu::CopyMyLink,
     menu_bar::{self, Panel},
     shell::{CloseWindow, NextControl, PreviousControl},
+    today::RESTART,
     ui::{
         parts::{Kind, VIDEO, button},
         theme::{self, Palette, SANS},
@@ -35,6 +36,7 @@ static CLOSED: Mutex<Option<Instant>> = Mutex::new(None);
 pub enum Press {
     SignIn,
     Open,
+    Update,
 }
 
 pub type OnPress = Rc<dyn Fn(Press, &mut App)>;
@@ -46,12 +48,20 @@ pub struct Content {
     pub join_link: Option<String>,
     pub link: Option<String>,
     pub update: Option<String>,
+    /// The newer version is here and only needs a restart.
+    pub ready: bool,
 }
 
 impl Content {
     pub fn of(shown: &menu_bar::Shown, name: &str, now: i64) -> Self {
         let words = menu_bar::panel(shown, name, now);
-        Self { join_link: words.join.as_deref().and_then(|id| shown.join_link(id)), link: shown.link.clone(), update: shown.update.clone(), words }
+        Self {
+            join_link: words.join.as_deref().and_then(|id| shown.join_link(id)),
+            link: shown.link.clone(),
+            update: shown.update.clone(),
+            ready: shown.ready.is_some(),
+            words,
+        }
     }
 }
 
@@ -271,20 +281,18 @@ impl Render for View {
             }))
         });
 
-        let newer = self.content.update.clone().map(|page| {
-            part(colours).gap(px(6.)).child("A new version is ready.").child(button(
-                "update",
-                "Download",
-                Kind::Primary,
-                false,
-                None,
-                colours,
-                move |_, window, cx| {
+        let newer = if self.content.ready {
+            let ask = asks(Press::Update);
+            Some(button("update", RESTART, Kind::Primary, false, None, colours, move |_, window, cx| ask(window, cx)))
+        } else {
+            self.content.update.clone().map(|page| {
+                button("update", "Download", Kind::Primary, false, None, colours, move |_, window, cx| {
                     window.remove_window();
                     cx.open_url(&page);
-                },
-            ))
-        });
+                })
+            })
+        };
+        let newer = newer.map(|button| part(colours).gap(px(6.)).child("A new version is ready.").child(button));
 
         let mine = words.signed_in.then(|| {
             let view = cx.entity();

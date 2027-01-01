@@ -195,12 +195,9 @@ impl Shell {
         if self.changing {
             return State::Setup { bad: self.bad_address };
         }
-        if let Some(page) = &self.too_old {
-            return State::TooOld(page.clone().into());
-        }
         let shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
-        if shown.too_old {
-            return State::TooOld(shown.update.clone().unwrap_or_default().into());
+        if let Some(page) = self.too_old.clone().or_else(|| shown.too_old.then(|| shown.update.clone().unwrap_or_default())) {
+            return State::TooOld { page: page.into(), ready: shown.ready.is_some() };
         }
         if !shown.started {
             return State::Loading;
@@ -237,6 +234,26 @@ impl Shell {
                 if this.messages == mine {
                     this.message = None;
                     cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Puts the new version in place and starts it. It's taken out first, so a second press finds nothing to do.
+    pub fn update(&mut self, cx: &mut Context<Self>) {
+        let taken = self.shown.lock().unwrap_or_else(PoisonError::into_inner).ready.take();
+        let Some(ready) = taken else { return };
+        self.say(format!("Updating. {NAME} opens again in a moment."), cx);
+        cx.spawn(async move |this, cx| {
+            let (done, ready) = cx.background_executor().spawn(async move { (ready.install(), ready) }).await;
+            this.update(cx, |this, cx| match done {
+                Ok(()) => cx.restart(),
+                Err(why) => {
+                    eprintln!("the update wasn't put in: {why}");
+                    this.shown.lock().unwrap_or_else(PoisonError::into_inner).ready = Some(ready);
+                    this.say("The update didn’t go in. Try again.", cx);
                 }
             })
             .ok();
@@ -387,6 +404,7 @@ impl Shell {
                     cx.open_url(&url);
                 }
             }
+            Act::Update => self.update(cx),
             Act::SeeAll => {
                 if let Some(server) = self.server() {
                     cx.open_url(&format!("{server}/dashboard#bookings"));

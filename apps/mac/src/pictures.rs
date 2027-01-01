@@ -24,6 +24,7 @@ use crate::{
     shell::{NAME, Shell},
     today::{self, NOW},
     ui::{input, select, theme},
+    update::Ready,
 };
 
 static TAKING: AtomicBool = AtomicBool::new(false);
@@ -198,14 +199,24 @@ pub fn take() {
             }
         });
 
-        let shown = day();
-        let window = cx
-            .open_window(size(px(300.), px(360.)), |_, cx| {
-                let content = panel::Content::of(&shown, NAME, NOW);
-                let view = panel::still(content, NAME.into(), cx);
-                cx.new(|_| view)
-            })
-            .expect("a window");
-        save(&mut cx, window.into(), &path("menu-bar"));
+        let mut old = signed_out();
+        (old.too_old, old.ready) = (true, Some(Ready::sample()));
+        screen(&mut cx, &folder, &path("too-old-update"), old, |_, _, _| {});
+        screen(&mut cx, &folder, &path("update-failed"), day(), |shell, _, cx| {
+            shell.say("The update didn’t go in. Try again.", cx);
+        });
+
+        for (name, ready) in [("menu-bar", None), ("menu-bar-update", Some(Ready::sample()))] {
+            let mut shown = day();
+            shown.ready = ready;
+            let window = cx
+                .open_window(size(px(300.), px(if name == "menu-bar" { 360. } else { 450. })), |_, cx| {
+                    let content = panel::Content::of(&shown, NAME, NOW);
+                    let view = panel::still(content, NAME.into(), cx);
+                    cx.new(|_| view)
+                })
+                .expect("a window");
+            save(&mut cx, window.into(), &path(name));
+        }
     }
 }

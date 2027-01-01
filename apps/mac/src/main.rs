@@ -30,6 +30,7 @@ mod settings;
 mod shell;
 mod signin;
 mod today;
+mod update;
 mod version;
 
 // The shared screen parts, a crate of their own.
@@ -54,6 +55,10 @@ use crate::{
 type Main = Rc<Cell<Option<WindowHandle<Shell>>>>;
 
 fn main() {
+    // An update has to answer this before it goes in, so every version has to. One that can't start doesn't.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        return println!("{}", server::VERSION);
+    }
     #[cfg(feature = "pictures")]
     if std::env::var_os("CALVIO_PICTURES").is_some() {
         return pictures::take();
@@ -80,6 +85,16 @@ fn main() {
                     Tell::SignedOut => Event::SessionEnded,
                     Tell::TooOld(page) => Event::TooOld(page),
                 });
+            });
+        });
+    }
+
+    {
+        let (folder, shown, events) = (folder.clone(), shown.clone(), events.clone());
+        std::thread::spawn(move || {
+            update::watch(&folder, |new| {
+                shown.lock().unwrap_or_else(PoisonError::into_inner).ready = Some(new);
+                let _ = events.unbounded_send(Event::Draw);
             });
         });
     }
@@ -186,8 +201,10 @@ fn main() {
                                 Rc::new(move |press, cx| {
                                     show(&main, &entity, None, cx);
                                     cx.activate(true);
-                                    if matches!(press, panel::Press::SignIn) {
-                                        entity.update(cx, shell::Shell::sign_in);
+                                    match press {
+                                        panel::Press::SignIn => entity.update(cx, shell::Shell::sign_in),
+                                        panel::Press::Update => entity.update(cx, shell::Shell::update),
+                                        panel::Press::Open => {}
                                     }
                                 })
                             };

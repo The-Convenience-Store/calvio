@@ -19,7 +19,7 @@ pub enum Standing {
 
 /// An answer the app can't read counts as current: a server from before this check, or one that is down, must not lock anyone out.
 pub fn standing(mine: &str, reply: &Value) -> Standing {
-    let is_older_than = |key: &str| matches!((parts(mine), reply[key].as_str().and_then(parts)), (Some(a), Some(b)) if a < b);
+    let is_older_than = |key: &str| reply[key].as_str().is_some_and(|other| older(mine, other));
     let page = reply["download"].as_str().filter(|u| web_link(u)).unwrap_or_default().to_string();
     if is_older_than("minimum") {
         Standing::TooOld(page)
@@ -28,6 +28,11 @@ pub fn standing(mine: &str, reply: &Value) -> Standing {
     } else {
         Standing::Current
     }
+}
+
+/// False too when either isn't a version.
+pub fn older(mine: &str, other: &str) -> bool {
+    matches!((parts(mine), parts(other)), (Some(a), Some(b)) if a < b)
 }
 
 fn parts(version: &str) -> Option<[u32; 3]> {
