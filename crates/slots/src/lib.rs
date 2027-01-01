@@ -7,6 +7,7 @@
 // Date maths reads best with y, m, d and friends.
 #![allow(clippy::many_single_char_names, clippy::similar_names)]
 
+pub mod answers;
 pub mod ics;
 pub mod series;
 mod wasm;

@@ -1,8 +1,9 @@
 #![allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, clippy::many_single_char_names)]
 
 use super::*;
+use crate::answers::{Ask as AnswerAsk, Bad, Kind, check as check_answer_rule};
 use crate::ics::{Zones, busy};
-use crate::wasm::{Refused, VERSION, read_ask};
+use crate::wasm::{Refused, VERSION, read_answer, read_ask};
 use std::collections::BTreeMap;
 
 /// A fixed offset, enough to check the arithmetic without a timezone database.
@@ -898,4 +899,170 @@ fn a_picked_length_is_the_first_offered_or_the_one_asked_for() {
     assert_eq!(pick_length(&[30, 60], Some(60)), Some(60));
     assert_eq!(pick_length(&[30, 60], Some(45)), None);
     assert_eq!(pick_length(&[], Some(45)), None);
+}
+
+fn answer_ask<'a>(kind: Kind, required: bool, longest: usize, given: Vec<&'a str>, options: Vec<&'a str>) -> AnswerAsk<'a> {
+    AnswerAsk { kind, required, longest, min: None, max: None, given, options }
+}
+fn text_ask(given: &str) -> AnswerAsk<'_> {
+    answer_ask(Kind::Text, true, 200, vec![given], vec![])
+}
+fn phone_ask(given: &str) -> AnswerAsk<'_> {
+    answer_ask(Kind::Phone, true, 200, vec![given], vec![])
+}
+fn number_ask(given: &str, min: Option<f64>, max: Option<f64>) -> AnswerAsk<'_> {
+    let mut a = answer_ask(Kind::Number, true, 30, vec![given], vec![]);
+    a.min = min;
+    a.max = max;
+    a
+}
+
+#[test]
+fn answers_trim_javascript_space_and_normalize_line_breaks() {
+    assert_eq!(check_answer_rule(&text_ask("\u{00A0}\u{FEFF}\u{3000}hi\u{2028}")), Ok("hi".to_owned()));
+    assert_eq!(check_answer_rule(&text_ask("\u{0085}hi")), Ok("\u{0085}hi".to_owned()));
+    assert_eq!(check_answer_rule(&text_ask("  \r\n a\r\nb\rc\r ")), Ok("a\nb\nc".to_owned()));
+}
+
+#[test]
+fn empty_answers_are_left_out_unless_required() {
+    assert_eq!(check_answer_rule(&text_ask(" \r\n ")), Err(Bad::Missing));
+    let mut optional = text_ask("\u{00A0}\r\n");
+    optional.required = false;
+    assert_eq!(check_answer_rule(&optional), Ok(String::new()));
+    let many = answer_ask(Kind::Many, true, 100, vec![], vec!["A", "B"]);
+    assert_eq!(check_answer_rule(&many), Err(Bad::Missing));
+    let optional_many = answer_ask(Kind::Many, false, 100, vec![], vec!["A", "B"]);
+    assert_eq!(check_answer_rule(&optional_many), Ok(String::new()));
+}
+
+#[test]
+fn answers_are_measured_in_utf16_units() {
+    let fits = "😀".repeat(100);
+    assert_eq!(check_answer_rule(&text_ask(&fits)), Ok(fits));
+    assert_eq!(check_answer_rule(&text_ask(&"😀".repeat(101))), Err(Bad::TooLong));
+}
+
+#[test]
+fn answers_refuse_control_characters_after_length() {
+    assert_eq!(check_answer_rule(&text_ask("a\tb\nc")), Ok("a\tb\nc".to_owned()));
+    for c in ['\u{0000}', '\u{0008}', '\u{000B}', '\u{001F}', '\u{007F}'] {
+        assert_eq!(check_answer_rule(&text_ask(&format!("a{c}b"))), Err(Bad::Characters), "{c:?}");
+    }
+    let too_long = format!("{}\u{0007}", "a".repeat(200));
+    assert_eq!(check_answer_rule(&text_ask(&too_long)), Err(Bad::TooLong));
+    let bad_phone = phone_ask("+1 2345\u{0007}");
+    assert_eq!(check_answer_rule(&bad_phone), Err(Bad::Characters));
+}
+
+#[test]
+fn phone_answers_need_five_digits_and_at_most_thirty_characters_after_plus() {
+    assert_eq!(check_answer_rule(&phone_ask("1234")), Err(Bad::Phone));
+    assert_eq!(check_answer_rule(&phone_ask("(1234)")), Err(Bad::Phone));
+    assert_eq!(check_answer_rule(&phone_ask("12345")), Ok("12345".to_owned()));
+    let thirty = format!("+{}", "1".repeat(30));
+    let thirty_one = format!("+{}", "1".repeat(31));
+    assert_eq!(check_answer_rule(&phone_ask(&thirty)), Ok(thirty));
+    assert_eq!(check_answer_rule(&phone_ask(&thirty_one)), Err(Bad::Phone));
+    assert_eq!(check_answer_rule(&phone_ask("+1\u{00A0}415 555 0123")), Ok("+1\u{00A0}415 555 0123".to_owned()));
+    assert_eq!(check_answer_rule(&phone_ask("+1\u{FEFF}2345")), Ok("+1\u{FEFF}2345".to_owned()));
+    assert_eq!(check_answer_rule(&phone_ask("+1\u{0085}2345")), Err(Bad::Phone));
+    assert_eq!(check_answer_rule(&phone_ask("٠١٢٣٤٥")), Err(Bad::Phone));
+    assert_eq!(check_answer_rule(&phone_ask("+1+2345")), Err(Bad::Phone));
+}
+
+#[test]
+fn choice_answers_must_equal_an_option_after_trim() {
+    let options = vec!["1", "2 to 10", "11+"];
+    let good = answer_ask(Kind::Choice, true, 100, vec![" 11+ "], options.clone());
+    assert_eq!(check_answer_rule(&good), Ok("11+".to_owned()));
+    let bad = answer_ask(Kind::Choice, true, 100, vec!["50"], options);
+    assert_eq!(check_answer_rule(&bad), Err(Bad::Choice));
+}
+
+#[test]
+fn number_answers_use_plain_decimal_notation() {
+    for good in ["-0.5", "007", "0", "-0", "1234567890.123"] {
+        assert_eq!(check_answer_rule(&number_ask(good, None, None)), Ok(good.to_owned()), "{good}");
+    }
+    for bad in ["1e3", "1.", ".5", "+1", "١", "-", "1..2", "1.2.3", "1 2", "1a"] {
+        assert_eq!(check_answer_rule(&number_ask(bad, None, None)), Err(Bad::Number), "{bad}");
+    }
+}
+
+#[test]
+fn number_answers_compare_with_fractional_bounds() {
+    assert_eq!(check_answer_rule(&number_ask("1.5", Some(1.5), Some(2.5))), Ok("1.5".to_owned()));
+    assert_eq!(check_answer_rule(&number_ask("2.5", Some(1.5), Some(2.5))), Ok("2.5".to_owned()));
+    assert_eq!(check_answer_rule(&number_ask("1.49", Some(1.5), Some(2.5))), Err(Bad::Range));
+    assert_eq!(check_answer_rule(&number_ask("2.51", Some(1.5), Some(2.5))), Err(Bad::Range));
+    assert_eq!(check_answer_rule(&number_ask("1.49", Some(1.5), None)), Err(Bad::Range));
+    assert_eq!(check_answer_rule(&number_ask("99", Some(1.5), None)), Ok("99".to_owned()));
+    assert_eq!(check_answer_rule(&number_ask("2.51", None, Some(2.5))), Err(Bad::Range));
+    assert_eq!(check_answer_rule(&number_ask("-99", None, Some(2.5))), Ok("-99".to_owned()));
+    assert_eq!(check_answer_rule(&number_ask("lots", Some(1.5), Some(2.5))), Err(Bad::Number));
+}
+
+#[test]
+fn many_answers_keep_offered_order_and_refuse_other_choices() {
+    let options = vec!["Design", "Code", "Hiring"];
+    let picked = answer_ask(Kind::Many, true, 100, vec!["Hiring", "Design", "Hiring"], options.clone());
+    assert_eq!(check_answer_rule(&picked), Ok("Design, Hiring".to_owned()));
+    let bad = answer_ask(Kind::Many, false, 100, vec!["Sales"], options);
+    assert_eq!(check_answer_rule(&bad), Err(Bad::Choice));
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn answer_numbers(kind: i64, required: bool, longest: i64, min: f64, max: f64, given: &[usize], options: &[usize]) -> Vec<f64> {
+    let mut v = vec![VERSION as f64, 0.0, kind as f64, if required { 1.0 } else { 0.0 }, longest as f64, min, max];
+    v.push(given.len() as f64);
+    v.extend(given.iter().map(|&n| n as f64));
+    v.push(options.len() as f64);
+    v.extend(options.iter().map(|&n| n as f64));
+    v[1] = v.len() as f64;
+    v
+}
+
+#[test]
+#[allow(clippy::float_cmp)]
+fn answer_layout_reads_texts_options_and_fractional_bounds() {
+    let buf = answer_numbers(2, true, 12, 1.5, 2.5, &[5], &[6, 5]);
+    let ask = read_answer(&buf, b"helloDesignOther").unwrap();
+    assert_eq!(ask.kind, Kind::Choice);
+    assert!(ask.required);
+    assert_eq!(ask.longest, 12);
+    assert_eq!((ask.min, ask.max), (Some(1.5), Some(2.5)));
+    assert_eq!(ask.given, vec!["hello"]);
+    assert_eq!(ask.options, vec!["Design", "Other"]);
+    let none = answer_numbers(3, false, 100, f64::NAN, f64::NAN, &[], &[2]);
+    let ask = read_answer(&none, b"AB").unwrap();
+    assert_eq!(ask.kind, Kind::Many);
+    assert!(!ask.required);
+    assert_eq!((ask.min, ask.max), (None, None));
+    assert_eq!(ask.options, vec!["AB"]);
+}
+
+#[test]
+fn answer_layout_refuses_bad_text_lengths_leftovers_and_cut_characters() {
+    let wrong = answer_numbers(0, true, 10, f64::NAN, f64::NAN, &[5], &[]);
+    assert_eq!(read_answer(&wrong, b"hi").unwrap_err(), Refused::Length);
+    let leftover = answer_numbers(0, true, 10, f64::NAN, f64::NAN, &[2], &[]);
+    assert_eq!(read_answer(&leftover, b"hi!").unwrap_err(), Refused::Length);
+    let cut = answer_numbers(0, true, 10, f64::NAN, f64::NAN, &[1], &[2]);
+    assert_eq!(read_answer(&cut, "éx".as_bytes()).unwrap_err(), Refused::Length);
+    let bad_utf8 = answer_numbers(0, true, 10, f64::NAN, f64::NAN, &[1], &[]);
+    assert_eq!(read_answer(&bad_utf8, &[0xFF]).unwrap_err(), Refused::Range);
+}
+
+#[test]
+fn answer_layout_needs_one_given_unless_many() {
+    let none = answer_numbers(0, true, 10, f64::NAN, f64::NAN, &[], &[]);
+    assert_eq!(read_answer(&none, b"").unwrap_err(), Refused::Range);
+    let two = answer_numbers(0, true, 10, f64::NAN, f64::NAN, &[1, 1], &[]);
+    assert_eq!(read_answer(&two, b"ab").unwrap_err(), Refused::Range);
+    let many = answer_numbers(3, true, 10, f64::NAN, f64::NAN, &[1, 1], &[1, 1]);
+    let ask = read_answer(&many, b"abAB").unwrap();
+    assert_eq!(ask.kind, Kind::Many);
+    assert_eq!(ask.given, vec!["a", "b"]);
+    assert_eq!(ask.options, vec!["A", "B"]);
 }

@@ -76,6 +76,7 @@ const wasm = new WebAssembly.Instance(engine, { host: { tz_offset: (ms: number) 
   check_hours(): number;
   check_lengths(): number;
   pick_length(): number;
+  check_answer(): number;
 };
 const inZone = <T>(tz: string, run: () => T): T => { zone = tz; return run(); };
 
@@ -195,6 +196,28 @@ export function pickLength(offered: number[], asked: number | null): number | nu
   return n;
 }
 
+export type AnswerAsk = { kind: "text" | "phone" | "choice" | "many" | "number"; required: boolean; longest: number; min?: number; max?: number; given: string[]; options?: string[] };
+const ANSWER_KINDS = { text: 0, phone: 1, choice: 2, many: 3, number: 4 } as const;
+const ANSWER_BAD = [undefined, "missing", "long", "characters", "phone", "choice", "number", "range"] as const;
+
+/** Cleans one guest answer, or names why it can't be saved (crates/slots/src/answers.rs). */
+export function checkAnswer(ask: AnswerAsk): { answer: string } | { bad: "missing" | "long" | "characters" | "phone" | "choice" | "number" | "range" } {
+  const options = ask.options ?? [];
+  const lengths = putTexts([...ask.given, ...options]);
+  const givenLens = lengths.slice(0, ask.given.length);
+  const optionLens = lengths.slice(ask.given.length);
+  const numbers = [ANSWER_KINDS[ask.kind], ask.required ? 1 : 0, ask.longest, ask.min ?? NaN, ask.max ?? NaN,
+    givenLens.length, ...givenLens, optionLens.length, ...optionLens];
+  const n = send(numbers, wasm.check_answer);
+  if (n >= 0) {
+    if (!n) return { answer: "" };
+    const at = wasm.text_buffer(n);
+    return { answer: names.decode(new Uint8Array(wasm.memory.buffer, at, n)) };
+  }
+  if (n <= -101 && n >= -107) return { bad: ANSWER_BAD[-n - 100]! };
+  throw new Error(`the slot engine refused the request: ${REFUSED[-n] ?? "code " + n}`);
+}
+
 /** The first host's starts at which all the others are free for the whole meeting, given each one's open pieces. */
 export const sharedStarts = (mine: number[], others: number[][], minutes: number, piece: number): number[] =>
   call([minutes, piece, mine.length, ...mine, others.length, ...others.flatMap((o) => [o.length, ...o])], wasm.shared_starts, "the slot engine refused the request").map(([s]) => s);
@@ -248,13 +271,27 @@ export const slots = (o: OpenAsk): number[] => openTimes(o).map((x) => x.start);
 
 const utf8 = new TextEncoder();
 
+/** Puts texts one after another in the text buffer and returns each one's byte length. */
+function putTexts(texts: string[]): number[] {
+  const parts = texts.map((t) => utf8.encode(t));
+  const total = parts.reduce((n, b) => n + b.length, 0);
+  const at = wasm.text_buffer(total);
+  if (total) {
+    const out = new Uint8Array(wasm.memory.buffer, at, total);
+    let pos = 0;
+    for (const b of parts) {
+      out.set(b, pos);
+      pos += b.length;
+    }
+  }
+  return parts.map((b) => b.length);
+}
+
 /** Busy ranges in calendar text that overlap fromMs to toMs. Repeats are expanded in the engine (crates/slots/src/ics.rs).
  * An event that can't be read exactly holds all the time it may cover; `held` says how many there were. */
 export function calendarBusy(icsData: string, ownerTz: string, fromMs: number, toMs: number): { busy: Busy[]; held: number } {
-  const bytes = utf8.encode(icsData);
+  putTexts([icsData]);
   return inZone(ownerTz, () => {
-    const at = wasm.text_buffer(bytes.length); // first, as in call(): making room can replace the old view of memory
-    new Uint8Array(wasm.memory.buffer, at, bytes.length).set(bytes);
     const busy = call([fromMs, toMs], wasm.busy_in, "the calendar couldn't be read").map(([start, end]) => ({ start, end }));
     return { busy, held: wasm.held_events() };
   });
