@@ -91,7 +91,6 @@ for (const cron of ["* * * * *", "*/5 * * * *"]) {
     for (let i = 0; i < 300; i++) w.mail(w.booking(now + 3 * DAY + i * HOUR));
     for (let i = 0; i < 100; i++) w.booking(now + 2 * HOUR + i * 5 * MIN);
     const used = await run(w, cron);
-    console.log(cron, "own calls", used.own, "sent", w.count("emails WHERE status = 'sent'"));
     assert.equal(w.count("emails WHERE status = 'sending' OR attempts > 0"), 0);
     assert.ok(w.count("emails WHERE status = 'sent'") >= 50, "a batch still goes");
   });
