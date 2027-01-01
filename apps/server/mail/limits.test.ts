@@ -2,6 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../index.ts";
+import { offerStands } from "../bookings/waitlist.ts";
+import { flush } from "./email.ts";
 import { seal } from "../shared/seal.ts";
 import { DAY, HOUR, MIN, setup } from "../test/owner.fake.ts";
 
@@ -76,8 +78,33 @@ for (const [via, over] of [["Resend", {}], ["the EMAIL binding", { EMAIL: {} }]]
     for (let i = 0; i < 40; i++) w.booking(now + 20 * DAY + i * HOUR, { calendar_retry_at: now - DAY, calendar_tries: 1 });
     await run(w);
     assert.ok(w.count("bookings WHERE status = 'declined'") > 0 && w.count("emails WHERE id LIKE 'remind%'") > 0, "the run gets past sending");
-    assert.equal(w.count("emails WHERE attempts > 0 OR status = 'failed'"), 0);
+    assert.equal(w.count("emails WHERE attempts > 0 OR status IN ('failed', 'sending')"), 0);
     assert.equal(w.count("bookings WHERE calendar_tries > 1"), 0, "no retry counted again");
     assert.equal(w.count("bookings b WHERE status = 'declined' AND NOT EXISTS (SELECT 1 FROM emails WHERE booking_id = b.id AND id LIKE 'declined:%')"), 0, "every declined guest is told");
   });
 }
+
+for (const cron of ["* * * * *", "*/5 * * * *"]) {
+  test(`${cron}: sending stops short of the 1,000 own calls, so no mail is left half sent`, async () => {
+    const w = await world({ EMAIL: {}, EMAIL_DAILY_CAP: "5000" }), now = Date.now();
+    for (let i = 0; i < 300; i++) w.mail(w.booking(now + 3 * DAY + i * HOUR));
+    for (let i = 0; i < 100; i++) w.booking(now + 2 * HOUR + i * 5 * MIN);
+    const used = await run(w, cron);
+    console.log(cron, "own calls", used.own, "sent", w.count("emails WHERE status = 'sent'"));
+    assert.equal(w.count("emails WHERE status = 'sending' OR attempts > 0"), 0);
+    assert.ok(w.count("emails WHERE status = 'sent'") >= 50, "a batch still goes");
+  });
+}
+
+test("a waitlist offer refused because the calls ran out has not had a try", async () => {
+  const w = await world(), real = globalThis.fetch, log = console.error;
+  const start = Math.ceil(Date.now() / DAY) * DAY + 2 * DAY + 10 * HOUR;
+  const et = (w.raw.prepare("SELECT id FROM event_types").get() as any).id;
+  w.raw.prepare("UPDATE event_types SET waitlist = 1").run();
+  w.insert("waitlist_entries", { id: "w1", user_id: "ava", event_type_id: et, name: "G", email: "w@example.com", timezone: "UTC", from_utc: start - DAY, to_utc: start + DAY, seen: "[]", offered_start: start, offered_at: Date.now(), origin: "https://book.test", created_at: 0 });
+  w.insert("emails", { id: `wait:w1:${start}`, booking_id: w.booking(start + DAY), to_addr: "w@example.com", mail: JSON.stringify({ to: "w@example.com", subject: "s", text: "t", html: "h" }), next_at: 0, created_at: 0 });
+  globalThis.fetch = (async () => { throw new Error("Too many subrequests."); }) as typeof fetch;
+  console.error = () => {};
+  try { await flush(w.env, undefined, 50, offerStands); } finally { globalThis.fetch = real; console.error = log; }
+  assert.deepEqual({ ...w.raw.prepare("SELECT status, attempts FROM emails").get() }, { status: "pending", attempts: 0 });
+});

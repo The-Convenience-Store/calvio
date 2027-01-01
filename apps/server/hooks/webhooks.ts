@@ -96,7 +96,7 @@ export async function payloadFor(env: Env, bookingId: string) {
 }
 
 /** Cloudflare stopped the run from making more calls. Nothing was tried, so it counts against nothing. */
-export const outOfCalls = (e: unknown) => /Too many (subrequests|API requests)/.test(String(e));
+export const outOfCalls = (e: unknown) => /Too many (subrequests|API requests)/.test(`${e} ${(e as { cause?: unknown } | null)?.cause}`);
 
 /** Queues a delivery to each of the owner's webhooks that wants this event, and to those of the host who had it before. Never fails what the guest or owner was doing. */
 export async function queueHooks(env: Env, event: Exclude<HookEvent, "guest_deleted" | "form_submitted">, bookingId: string, more: object = {}, before?: string) {

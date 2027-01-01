@@ -617,7 +617,7 @@ export async function openSlotsOf(db: D1Database, cal: Calendar, people: [User, 
       Promise.resolve(ready).then(() => cal.busy(user, lo, hi)).catch((e) => {
         if (e instanceof UserError) throw e;
         console.error(e);
-        throw new UserError("The calendar could not be checked. Try again in a moment.", 503);
+        throw Object.assign(new UserError("The calendar could not be checked. Try again in a moment.", 503), { cause: e });
       }),
     ]);
     const [windows, rows, [self = null], overrideRows] = all.slice(i * 4, i * 4 + 4).map((r) => r.results) as
