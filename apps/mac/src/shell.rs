@@ -484,7 +484,7 @@ impl Shell {
     /// opens at the new one.
     fn connect(&mut self, cx: &mut Context<Self>) {
         let typed = self.address.read(cx).text().to_string();
-        let to = server::address_for(&typed, server::built_in());
+        let to = server::address_for(&typed, server::back(&self.folder, server::built_in()));
         self.bad_address = to.is_none();
         cx.notify();
         let Some(to) = to else { return };

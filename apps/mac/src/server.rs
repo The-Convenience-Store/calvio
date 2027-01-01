@@ -98,9 +98,14 @@ pub fn typed(folder: &Path) -> Option<String> {
     remembered(folder).filter(|server| Some(server) != built_in().as_ref())
 }
 
-/// Where Connect goes. An empty field is the way back to the server the build was given.
-pub fn address_for(typed: &str, built_in: Option<String>) -> Option<String> {
-    if typed.trim().is_empty() { built_in } else { server_from(typed) }
+/// The way back to the build's own server, which there only is from one that was typed.
+pub fn back(folder: &Path, built_in: Option<String>) -> Option<String> {
+    remembered(folder).filter(|server| Some(server) != built_in.as_ref()).and(built_in)
+}
+
+/// Where Connect goes. An empty field takes the way back, when there is one.
+pub fn address_for(typed: &str, back: Option<String>) -> Option<String> {
+    if typed.trim().is_empty() { back } else { server_from(typed) }
 }
 
 /// Keeps a typed address. The build's own isn't written down, so a later build's address is the one used.
@@ -273,16 +278,17 @@ mod tests {
         let built = || Some("https://hosted.example".to_string());
         assert_eq!(pick(&folder, None), None);
         assert_eq!(pick(&folder, built()), built());
+        assert_eq!(address_for("", self::back(&folder, built())), None, "nothing typed yet, so an empty field is a slip");
         keep(&folder, "https://own.example", built().as_deref()).unwrap();
         assert_eq!(pick(&folder, built()).as_deref(), Some("https://own.example"));
         // Back: nothing typed means the build's own, and that isn't written down.
-        let back = address_for("  ", built()).unwrap();
+        let back = address_for("  ", self::back(&folder, built())).unwrap();
         assert_eq!(Some(&back), built().as_ref());
         keep(&folder, &back, built().as_deref()).unwrap();
         assert_eq!(remembered(&folder), None);
         assert_eq!(pick(&folder, built()), built());
-        assert_eq!(address_for("", None), None, "with no address of its own, an empty field is a slip");
-        assert_eq!(address_for("book.example", built()), None, "so is a bad one");
+        assert_eq!(self::back(&folder, None), None, "a build with no address has nowhere to go back to");
+        assert_eq!(address_for("book.example", built()), None, "a bad address is a slip");
         fs::remove_dir_all(folder).unwrap();
     }
 
