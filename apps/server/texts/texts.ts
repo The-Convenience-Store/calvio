@@ -18,6 +18,8 @@ const UNSUBSCRIBED = 21610;
 /** Texts sent in one run.
  * shortcut: 20 every 5 minutes, since each is a call to Twilio. Raise it when that many are due at once. */
 const MAX_RUN = 20;
+/** Reminders read at a time, until MAX_RUN is sent or there are no more. */
+const PAGE = 200;
 /** Texts are polite between 8 in the morning and 9 at night where the guest is. */
 const DAY_START = 8 * 60, DAY_END = 21 * 60;
 
@@ -223,49 +225,63 @@ async function tellCapped(env: Env, user: User, c: Conn, month: number) {
 }
 
 type Due = { w: string; body: string; offset_min: number; b: string; start_utc: number; scheduled_at: number; guest_tz: string | null; guest_lang: string | null; guest_name: string; guest_email: string; meet_url: string | null; location: string | null;
-  origin: string | null; title: string; phone: string; u: string };
+  origin: string | null; title: string; phone: string; u: string; at: number };
 
 /** Sends the text reminders that are due. The key holds the meeting time and when it was set, so each goes once per time and a move starts over. */
 export async function sendDue(env: Env, now = Date.now()) {
   if (!textsOn(env)) return;
   await settle(env, now).catch((e) => console.error("texts not settled", e));
-  // A reminder moved off the night can go up to 11 hours early, which the range allows for.
-  const due = (await env.DB.prepare(`SELECT w.id AS w, w.body, w.offset_min, b.id AS b, b.start_utc, b.scheduled_at, b.guest_tz, b.guest_lang, b.guest_name, b.guest_email, b.meet_url, b.location, b.origin, e.title, c.phone, w.user_id AS u
-      FROM workflows w JOIN sms_connections s ON s.user_id = w.user_id CROSS JOIN bookings b INDEXED BY bookings_user_time JOIN text_consents c ON c.booking_id = b.id JOIN event_types e ON e.id = b.event_type_id
-      WHERE w.active = 1 AND w.channel = 'text' AND b.user_id = w.user_id AND b.status = 'confirmed' AND b.erased_at IS NULL AND e.team_id IS NULL
-        AND b.start_utc > ?1 AND b.start_utc <= ?1 + w.offset_min * 60000 + ${12 * HOUR}
-        -- Someone who books later than the moment has only just read the details.
-        AND b.scheduled_at < b.start_utc - w.offset_min * 60000 AND b.start_utc - w.offset_min * 60000 >= w.since
-        AND (w.event_type_ids IS NULL OR b.event_type_id IN (SELECT value FROM json_each(w.event_type_ids)))
-        AND NOT EXISTS (SELECT 1 FROM text_messages m WHERE m.key = 'txt:' || w.id || ':' || b.id || ':' || b.start_utc || ':' || b.scheduled_at)
-        AND NOT EXISTS (SELECT 1 FROM sms_stops x WHERE x.user_id = w.user_id AND x.phone = c.phone)
-      ORDER BY b.start_utc LIMIT 200`).bind(now).all<Due>()).results;
   const users = new Map<string, { user: User; conn: Conn; month: number; ok: boolean } | null>();
-  let sent = 0;
-  for (const d of due) {
-    if (sent >= MAX_RUN) break;
-    if (!users.has(d.u)) {
-      const [user, conn] = await Promise.all([env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(d.u).first<User>(), connOf(env, d.u)]);
-      users.set(d.u, user && conn && (await inPlan(env, user)) ? { user, conn, month: monthStart(user.timezone, now), ok: true } : null);
+  /** Owners who can't send in this run: no account or plan, or the month is full. Later pages leave them out. */
+  const skip: string[] = [];
+  let sent = 0, after: [number, string, string] = [0, "", ""];
+  // Paged by the moment each is meant to go, so ones that can't go yet, or at all, never keep another owner's from being read.
+  while (sent < MAX_RUN) {
+    // A reminder moved off the night can go up to 11 hours early, which the range allows for.
+    const due = (await env.DB.prepare(`SELECT w.id AS w, w.body, w.offset_min, b.id AS b, b.start_utc, b.scheduled_at, b.guest_tz, b.guest_lang, b.guest_name, b.guest_email, b.meet_url, b.location, b.origin, e.title, c.phone, w.user_id AS u,
+          b.start_utc - w.offset_min * 60000 AS at
+        FROM workflows w JOIN sms_connections s ON s.user_id = w.user_id CROSS JOIN bookings b INDEXED BY bookings_user_time JOIN text_consents c ON c.booking_id = b.id JOIN event_types e ON e.id = b.event_type_id
+        WHERE w.active = 1 AND w.channel = 'text' AND b.user_id = w.user_id AND b.status = 'confirmed' AND b.erased_at IS NULL AND e.team_id IS NULL
+          AND b.start_utc > ?1 AND b.start_utc <= ?1 + w.offset_min * 60000 + ${12 * HOUR}
+          -- Someone who books later than the moment has only just read the details.
+          AND b.scheduled_at < b.start_utc - w.offset_min * 60000 AND b.start_utc - w.offset_min * 60000 >= w.since
+          AND (w.event_type_ids IS NULL OR b.event_type_id IN (SELECT value FROM json_each(w.event_type_ids)))
+          AND EXISTS (SELECT 1 FROM json_each(s.countries) k WHERE instr(c.phone, k.value) = 1)
+          AND NOT EXISTS (SELECT 1 FROM text_messages m WHERE m.key = 'txt:' || w.id || ':' || b.id || ':' || b.start_utc || ':' || b.scheduled_at)
+          AND NOT EXISTS (SELECT 1 FROM sms_stops x WHERE x.user_id = w.user_id AND x.phone = c.phone)
+          AND w.user_id NOT IN (SELECT value FROM json_each(?2))
+          AND (b.start_utc - w.offset_min * 60000, b.id, w.id) > (?3, ?4, ?5)
+        ORDER BY at, b.id, w.id LIMIT ${PAGE}`).bind(now, JSON.stringify(skip), ...after).all<Due>()).results;
+    for (const d of due) {
+      if (sent >= MAX_RUN) break;
+      if (!users.has(d.u)) {
+        const [user, conn] = await Promise.all([env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(d.u).first<User>(), connOf(env, d.u)]);
+        users.set(d.u, user && conn && (await inPlan(env, user)) ? { user, conn, month: monthStart(user.timezone, now), ok: true } : null);
+        if (!users.get(d.u)) skip.push(d.u);
+      }
+      const o = users.get(d.u);
+      if (!o?.ok) continue;
+      const tz = tzOr(d.guest_tz, o.user.timezone);
+      // politeAt only ever moves a text earlier, so one already due needs no working out.
+      if ((d.at > now && politeAt(d.at, tz) > now) || !polite(now, tz)) continue;
+      const key = `txt:${d.w}:${d.b}:${d.start_utc}:${d.scheduled_at}`, site = await guestSite(env, d.u, d.origin ?? "");
+      const b = { ...d, end_utc: d.start_utc, location: JSON.parse(d.location ?? "null"), site } as unknown as Booking & { site: string };
+      const body = inLang(d.guest_lang ?? "en", () => fillText(d.body, o.user, d.title, b, `${site}/manage/x`)).replace("/manage/x", "/manage/" + await manageToken(linkKey(env)!, d.b));
+      // Written down first, and only while the month has room. Whoever writes it sends it.
+      const mine = await env.DB.prepare(`INSERT OR IGNORE INTO text_messages (key, booking_id, user_id, workflow_id, to_phone, body, status, created_at, updated_at)
+          SELECT ?, ?, ?, ?, ?, ?, 'sending', ?, ? WHERE (SELECT COUNT(*) FROM text_messages WHERE user_id = ? AND created_at >= ? AND ${COUNTS}) < ?`)
+        .bind(key, d.b, d.u, d.w, d.phone, body, now, now, d.u, o.month, o.conn.monthly_cap).run();
+      if (mine.meta.changes !== 1) {
+        // Either another run has it, or the month is full.
+        if (!(await env.DB.prepare("SELECT 1 FROM text_messages WHERE key = ?").bind(key).first())) { o.ok = false; skip.push(d.u); await tellCapped(env, o.user, o.conn, o.month); }
+        continue;
+      }
+      sent++;
+      await hand(env, o.conn, { key, to_phone: d.phone, body, user_id: d.u }, d.origin ?? "");
     }
-    const o = users.get(d.u);
-    if (!o?.ok) continue;
-    const tz = tzOr(d.guest_tz, o.user.timezone);
-    if (politeAt(d.start_utc - d.offset_min * MIN, tz) > now || !polite(now, tz) || !(JSON.parse(o.conn.countries) as string[]).some((c) => d.phone.startsWith(c))) continue;
-    const key = `txt:${d.w}:${d.b}:${d.start_utc}:${d.scheduled_at}`, site = await guestSite(env, d.u, d.origin ?? "");
-    const b = { ...d, end_utc: d.start_utc, location: JSON.parse(d.location ?? "null"), site } as unknown as Booking & { site: string };
-    const body = inLang(d.guest_lang ?? "en", () => fillText(d.body, o.user, d.title, b, `${site}/manage/x`)).replace("/manage/x", "/manage/" + await manageToken(linkKey(env)!, d.b));
-    // Written down first, and only while the month has room. Whoever writes it sends it.
-    const mine = await env.DB.prepare(`INSERT OR IGNORE INTO text_messages (key, booking_id, user_id, workflow_id, to_phone, body, status, created_at, updated_at)
-        SELECT ?, ?, ?, ?, ?, ?, 'sending', ?, ? WHERE (SELECT COUNT(*) FROM text_messages WHERE user_id = ? AND created_at >= ? AND ${COUNTS}) < ?`)
-      .bind(key, d.b, d.u, d.w, d.phone, body, now, now, d.u, o.month, o.conn.monthly_cap).run();
-    if (mine.meta.changes !== 1) {
-      // Either another run has it, or the month is full.
-      if (!(await env.DB.prepare("SELECT 1 FROM text_messages WHERE key = ?").bind(key).first())) { o.ok = false; await tellCapped(env, o.user, o.conn, o.month); }
-      continue;
-    }
-    sent++;
-    await hand(env, o.conn, { key, to_phone: d.phone, body, user_id: d.u }, d.origin ?? "");
+    const last = due.at(-1);
+    if (due.length < PAGE || !last) return;
+    after = [last.at, last.b, last.w];
   }
 }
 

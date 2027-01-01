@@ -411,3 +411,51 @@ test("disconnecting asks first and stops texts, and closing the account takes ev
   await deleteAccount(d.env, d.ava);
   for (const t of ["sms_connections", "text_consents", "text_messages", "sms_stops"]) assert.deepEqual(d.rows(t), [], t);
 });
+
+/** Ava with 210 meetings that all start before Bob's one, whose 24 hour reminder is due. */
+async function crowd(ava: { offset_min: number; cap?: number; countries?: string[]; first: number; apart: number }) {
+  const d = await desk({}, false), now = START + 2 * HOUR;
+  const bob = d.owner("bob");
+  for (const [u, offset, cap, countries] of [[d.ava, ava.offset_min, ava.cap ?? 200, ava.countries ?? ["+1"]], [bob, 1440, 200, ["+1"]]] as const) {
+    await runTool(d.env, u, "connect_twilio", { account_sid: SID, auth_token: TOKEN, sender: FROM });
+    await d.call(u, "set_text_setup", { countries, monthly_cap: cap, confirm: true });
+    await d.call(u, "add_workflow", { channel: "text", trigger: "before_start", offset_min: offset, body: "For {owner_name}: {event}", confirm: true });
+  }
+  d.raw.exec("UPDATE workflows SET since = 0");
+  const meetings = (user: string, title: string, starts: number[]) => {
+    d.insert("event_types", { id: "et_" + user, user_id: user, slug: "t-" + user, title, minutes: 30 });
+    starts.forEach((start, i) => {
+      d.insert("bookings", { id: user + i, event_type_id: "et_" + user, user_id: user, start_utc: start, end_utc: start + 30 * MIN, guest_name: "Gia", guest_email: "gia@example.com", status: "confirmed", created_at: 0, scheduled_at: 0, origin: "https://book.test", manage_hash: user + i });
+      d.insert("text_consents", { booking_id: user + i, user_id: user, phone: "+14155550123", consent_at: 0, wording: "yes" });
+    });
+  };
+  meetings("ava", "Crowd", Array.from({ length: 210 }, (_, i) => now + ava.first + i * ava.apart));
+  meetings("bob", "Alone", [now + 23 * HOUR]);
+  d.at(now);
+  await d.run();
+  return d.texts.filter((t) => t.body.includes("Alone")).length;
+}
+
+test("another owner's texts that aren't due yet don't hold back one that is", async () => {
+  assert.equal(await crowd({ offset_min: 60, first: 65 * MIN, apart: 3 * MIN }), 1);
+});
+
+test("another owner's texts that can't go don't hold back one that can: a full month, or a country that's off", async () => {
+  assert.equal(await crowd({ offset_min: 1440, cap: 1, first: HOUR, apart: MIN }), 1);
+  assert.equal(await crowd({ offset_min: 1440, countries: ["+44"], first: HOUR, apart: MIN }), 1);
+});
+
+test("a text moved off the night goes in the evening, though 200 that aren't due come before it", async () => {
+  const d = await desk(), at = Date.UTC(2027, 5, 7, 20, 59);
+  d.raw.exec("UPDATE workflows SET since = 0, offset_min = 120");
+  const add = (id: string, start: number, tz: string) => {
+    d.insert("bookings", { id, event_type_id: d.et.id, user_id: "ava", start_utc: start, end_utc: start + 30 * MIN, guest_name: "Gia", guest_email: "gia@example.com", guest_tz: tz, status: "confirmed", created_at: 0, scheduled_at: 0, origin: "https://book.test", manage_hash: id });
+    d.insert("text_consents", { booking_id: id, user_id: "ava", phone: "+14155550123", consent_at: 0, wording: "yes" });
+  };
+  // Not due for a while, and sooner than the one below, whose two hours before falls in the night.
+  for (let i = 0; i < 210; i++) add("later" + i, at + 3 * HOUR + i * MIN, "Asia/Tokyo");
+  add("night", at + 9 * HOUR, "UTC");
+  d.at(at);
+  await d.run();
+  assert.equal(d.texts.length, 1);
+});
