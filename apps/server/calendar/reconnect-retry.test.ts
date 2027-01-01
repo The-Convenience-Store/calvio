@@ -5,7 +5,7 @@ import * as B from "../bookings/booking.ts";
 import { DAY, HOUR, setup } from "../test/owner.fake.ts";
 import { seal } from "../shared/seal.ts";
 import { ownerCalendar } from "./calendar.ts";
-import { save } from "./connections.ts";
+import { remove, save } from "./connections.ts";
 
 /** An owner with a Google calendar and one booking a month ahead. `google.broken` ends the sign-in; `google.wrote` lists the writes it took. */
 async function host(booking: Record<string, unknown> = {}) {
@@ -91,5 +91,50 @@ test("a retry that fails is tried again, even when its next time falls on the cl
     s.google.failing = true;
     await s.job(now);
     assert.deepEqual(s.row(), { tries: 2, at: now + 600_000 });
+  } finally { s.done(); }
+});
+
+/** Disconnects in Settings, and connects again later: a new row, with no old one to reconnect. */
+const disconnect = (s: Awaited<ReturnType<typeof host>>) => remove(s.env, "google", "ava", "c1");
+const connect = async (s: Awaited<ReturnType<typeof host>>, account = "ava@example.com") => {
+  await save(s.env, "google", "ava", undefined, ["account_email"], { account_email: account, refresh_token_enc: await seal(s.env, "r3"), access_token_enc: await seal(s.env, "a3"), access_expires: Date.now() + DAY });
+  await s.job(Date.now() + 10 * 60_000);
+};
+
+for (const what of ["move", "cancel"]) test(`a ${what} made with the calendar disconnected reaches it once connected again`, async () => {
+  const s = await host({ calendar_event_id: "primary/ev1", calendar_connection: "c1" });
+  try {
+    await disconnect(s);
+    const start = s.raw.prepare("SELECT start_utc FROM bookings WHERE id = 'bk_1'").get()!.start_utc as number;
+    if (what === "move") await s.call(s.ava, "reschedule_booking", { id: "bk_1", start: new Date(start + DAY).toISOString(), confirm: true });
+    else await s.call(s.ava, "cancel_booking", { id: "bk_1", confirm: true });
+    await connect(s);
+    assert.deepEqual(s.google.wrote, [what === "move" ? "PATCH" : "DELETE"]);
+  } finally { s.done(); }
+});
+
+test("a booking made with the calendar disconnected is added once it's connected again", async () => {
+  const s = await host({ calendar_event_id: "primary/ev1", calendar_connection: "c1" });
+  try {
+    await disconnect(s);
+    s.add("bk_new", "ava", { start_utc: Date.now() + 40 * DAY, end_utc: Date.now() + 40 * DAY + HOUR });
+    // Nothing to write for a guest whose details were deleted, or a meeting that's over.
+    s.add("bk_erased", "ava", { start_utc: Date.now() + 41 * DAY, end_utc: Date.now() + 41 * DAY + HOUR, erased_at: 1 });
+    s.add("bk_old", "ava", { start_utc: 0, end_utc: 1 });
+    await connect(s);
+    assert.deepEqual(s.google.wrote, ["POST"]);
+    assert.ok(s.raw.prepare("SELECT calendar_event_id AS e FROM bookings WHERE id = 'bk_new'").get()!.e);
+  } finally { s.done(); }
+});
+
+test("a first calendar, or a second one, doesn't invite guests who booked without it", async () => {
+  const s = await host();
+  try {
+    await disconnect(s);
+    await connect(s);
+    assert.deepEqual(s.google.wrote, [], "never had an entry");
+    s.add("bk_had", "ava", { calendar_event_id: "primary/ev1", start_utc: Date.now() + 40 * DAY, end_utc: Date.now() + 40 * DAY + HOUR });
+    await connect(s, "other@example.com");
+    assert.deepEqual(s.google.wrote, [], "the account that was there still is");
   } finally { s.done(); }
 });
