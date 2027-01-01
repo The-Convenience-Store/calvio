@@ -58,6 +58,10 @@ export async function save(env: Env, kind: Kind, userId: string, old: { id: stri
     ON CONFLICT (user_id, ${key.join(", ")}) DO UPDATE SET ${cols.map((c) => `${c} = excluded.${c}`).join(", ")}, broken_at = NULL`)
     .bind(userId, Date.now(), ...vals, userId, userId, userId, room?.max ?? MAX_ACCOUNTS).run();
   if (!res.meta.changes) throw room?.full ?? tooMany();
+  await retryGivenUp(env.DB, userId);
+  // The only account of someone who had one: what was booked with none connected has no entry yet. Never for a first calendar, which would invite earlier guests.
+  await env.DB.prepare(`UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ?1 WHERE user_id = ?2 AND status = 'confirmed' AND end_utc > ?1 AND calendar_event_id IS NULL AND calendar_retry_at IS NULL
+    AND erased_at IS NULL AND EXISTS (SELECT 1 FROM bookings WHERE user_id = ?2 AND calendar_event_id IS NOT NULL) AND ${COUNT.replaceAll("?", "?2")} = 1`).bind(Date.now(), userId).run();
 }
 
 export const tooMany = () => new UserError(`You can connect up to ${MAX_ACCOUNTS} calendar accounts. Disconnect one first.`, 409);

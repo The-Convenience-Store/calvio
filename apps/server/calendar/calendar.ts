@@ -53,13 +53,14 @@ export async function guestsSee(env: Env, user: User, et: EventType) {
 export function ownerCalendar(env: Env): Calendar {
   // Accounts read ahead for several people, each used once.
   const read = new Map<string, Conn[]>();
-  const holder = async (user: User, eventId: string, connection?: string | null) => {
+  const holder = async (user: User, eventId: string, connection?: string | null, need = true) => {
     const kind: Kind = eventId.startsWith(CALDAV) ? "caldav" : eventId.startsWith(OUTLOOK) ? "outlook" : "google";
     const [found, b] = await Promise.all([rows<{ id: string }>(env, kind, user.id),
       connection ? { id: connection } : env.DB.prepare("SELECT calendar_connection AS id FROM bookings WHERE user_id = ? AND calendar_event_id = ? AND calendar_connection IS NOT NULL LIMIT 1").bind(user.id, eventId).first<{ id: string }>()]);
     // An only account is tried whatever the booking says, as it may be the same one connected again. A booking that names none is from when there was one of each.
     const row = found.find((r) => r.id === b?.id) ?? (found.length === 1 || !b ? found[0] : undefined);
-    if (!row && found.length) throw new Error("The account holding this event isn't connected any more");
+    // With no account at all the change is still to be made: failing keeps it noted for a later connect.
+    if (!row && (found.length || need)) throw new Error("The account holding this event isn't connected any more");
     return row && account(env, { kind, row } as Conn);
   };
   return {
@@ -102,7 +103,7 @@ export function ownerCalendar(env: Env): Calendar {
     // CalDAV events carry no guest list: only a shared entry's words change there.
     // No account holds it any more: the entry is out of reach, as good as gone.
     async setGuests(user, id, guests, quiet, hide, shared) {
-      const account = await holder(user, id);
+      const account = await holder(user, id, undefined, false);
       return account ? account.setGuests?.(user, id, guests, quiet, hide, shared) : "gone";
     },
     tellLink: (ids, mark) => mailLink(env, ids, mark),
