@@ -999,7 +999,8 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
     // Claimed for 10 minutes, so two runs never do the same one, and one that is cut off is tried again.
     const claim = now + 600_000, was = (row as Booking & { calendar_retry_at: number }).calendar_retry_at;
     if ((await db.prepare("UPDATE bookings SET calendar_retry_at = ? WHERE id = ? AND calendar_retry_at = ?").bind(claim, row.id, was).run()).meta.changes !== 1) continue;
-    const settled = (tries = "calendar_tries") => db.prepare(`UPDATE bookings SET calendar_retry_at = NULL, calendar_tries = ${tries} WHERE id = ? AND calendar_retry_at = ?`).bind(row.id, claim).run();
+    // The count too: a failed try's next time can fall on the claim's own.
+    const settled = (tries = "calendar_tries") => db.prepare(`UPDATE bookings SET calendar_retry_at = NULL, calendar_tries = ${tries} WHERE id = ? AND calendar_retry_at = ? AND calendar_tries = ?`).bind(row.id, claim, (row as Booking & { calendar_tries: number }).calendar_tries).run();
     const b = parsed(row);
     const [et, user] = await Promise.all([
       db.prepare("SELECT * FROM event_types WHERE id = ?").bind(b.event_type_id).first<EventType>(),
