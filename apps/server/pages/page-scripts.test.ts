@@ -36,11 +36,14 @@ test("no guest page script uses a name that isn't defined", () => {
     assert.equal(more.length, 3);
     found.push(...more, EMBED_JS);
     // As served, with the words in front. `turnstile` comes from the robot check's own script.
-    const files = found.map((js, i) => { const f = join(dir, `page${i}.js`); writeFileSync(f, `export {};\n/** @type {any} */ var FILLED, turnstile;\n${scriptWords(js)}${js}`); return f; });
-    const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, "../../node_modules/typescript/bin/tsc"), "--noEmit", "--allowJs", "--checkJs", "--strict", "false", "--target", "esnext", "--lib", "esnext,dom,dom.iterable", "--ignoreConfig", ...files], { encoding: "utf8" });
+    // The last one is ours, with a name nobody defines: if the compiler never runs, its error is missing and the test fails.
+    const files = [...found, "nobodyDefinesThis();"].map((js, i) => { const f = join(dir, `page${i}.js`); writeFileSync(f, `export {};\n/** @type {any} */ var FILLED, turnstile;\n${scriptWords(js)}${js}`); return f; });
+    const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, "../../../node_modules/typescript/bin/tsc"), "--noEmit", "--allowJs", "--checkJs", "--strict", "false", "--target", "esnext", "--lib", "esnext,dom,dom.iterable", "--ignoreConfig", ...files], { encoding: "utf8" });
     // Unknown names (258x and 259x are ones TypeScript knows from elsewhere, such as `$` or `process`; 18004 is `{ name }` with no such name), broken syntax, or the check itself refusing to run.
     const missing = stdout.split("\n").filter((l) => /^error|error TS(2304|2552|25[89]\d|18004|1\d{3}):/.test(l));
-    assert.deepEqual(missing, []);
+    const canary = missing.findIndex((l) => l.includes("nobodyDefinesThis"));
+    assert.notEqual(canary, -1, "the compiler did not check the scripts");
+    assert.deepEqual(missing.toSpliced(canary, 1), []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
