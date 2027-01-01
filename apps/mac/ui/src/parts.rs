@@ -34,6 +34,7 @@ pub const WARNING: &str =
 
 pub const CHECK: &str = line_icon!(r#"<path d="M20 6 9 17l-5-5"/>"#);
 pub const CHEVRON: &str = line_icon!(r#"<path d="m6 9 6 6 6-6"/>"#);
+pub const FORWARD: &str = line_icon!(r#"<path d="m9 18 6-6-6-6"/>"#);
 pub const CALENDAR: &str = line_icon!(r#"<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>"#);
 pub const CLOCK: &str = line_icon!(r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#);
 pub const LINK: &str = line_icon!(

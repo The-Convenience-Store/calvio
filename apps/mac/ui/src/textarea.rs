@@ -6,7 +6,6 @@ use gpui::{Context, EntityInputHandler, Pixels, SharedString, Window, point};
 use super::input::{Down, Newline, TextInput, Up};
 
 impl TextInput {
-    #[allow(dead_code, reason = "Event types")]
     pub fn area(label: impl Into<SharedString>, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         let mut field = Self::new(label, placeholder, cx);
         field.many = true;

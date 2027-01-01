@@ -14,6 +14,7 @@ use gpui::{AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, Pix
 
 use crate::{
     dialogs::Dialog,
+    events::{self, Section},
     first::{Calendar, First},
     hours, meetings,
     menu_bar::Shown,
@@ -146,6 +147,32 @@ pub fn take() {
                 view.update(cx, |view, cx| view.show(what, window, cx));
             });
         }
+        for (name, section) in [
+            ("event-edit", None),
+            ("event-edit-link", Some(Section::Link)),
+            ("event-edit-description", Some(Section::Description)),
+            ("event-edit-limits", Some(Section::Limits)),
+            ("event-edit-late", Some(Section::Late)),
+            ("event-edit-repeats", Some(Section::Repeats)),
+            ("event-edit-waitlist", Some(Section::Waitlist)),
+            ("event-edit-hours", Some(Section::Hours)),
+            ("event-edit-questions", Some(Section::Questions)),
+            ("event-edit-confirm", Some(Section::Confirm)),
+            ("event-edit-after", Some(Section::After)),
+            ("event-edit-who", Some(Section::Who)),
+            ("event-edit-calendar", Some(Section::Calendar)),
+        ] {
+            screen(&mut cx, &folder, &path(name), day(), |shell, window, cx| {
+                shell.go(Page::Events, window, cx);
+                let view = shell.screen_view().and_then(|view| view.downcast::<events::View>().ok()).expect("the Event types screen");
+                view.update(cx, |view, cx| view.open_first(section, window, cx));
+            });
+        }
+        screen(&mut cx, &folder, &path("event-new"), day(), |shell, window, cx| {
+            shell.go(Page::Events, window, cx);
+            let view = shell.screen_view().and_then(|view| view.downcast::<events::View>().ok()).expect("the Event types screen");
+            view.update(cx, |view, cx| view.edit(None, window, cx));
+        });
         for (name, calendar) in [("first", Calendar::Ready), ("first-connected", Calendar::Connected), ("first-own-server", Calendar::Unknown)] {
             let mut new = day();
             new.setup = Some(First { made: Some("Guests can book a 30 minute meeting, Monday to Friday, 9 to 5, Kolkata time.".into()), calendar });
