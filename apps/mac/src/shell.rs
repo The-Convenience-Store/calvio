@@ -430,7 +430,7 @@ impl Shell {
                 // Now, not after the old server has answered: a sign-in waiting in the browser must not finish.
                 signin::cancel();
                 if let Some(to) = server::back(&self.folder, self.built_in.clone()) {
-                    self.switch_to(to, false, cx);
+                    Self::switch_to(to, false, cx);
                 }
             }
             Act::Go(page) => self.go(page, window, cx),
@@ -512,11 +512,11 @@ impl Shell {
             self.changing = false;
             return;
         }
-        self.switch_to(to, true, cx);
+        Self::switch_to(to, true, cx);
     }
 
     /// Moves to another server, signing out of the one in use first.
-    fn switch_to(&mut self, to: String, then_sign_in: bool, cx: &mut Context<Self>) {
+    fn switch_to(to: String, then_sign_in: bool, cx: &mut Context<Self>) {
         let entity = cx.entity();
         // After this update: for the same server `done` runs at once, and it updates the window.
         cx.defer(move |cx| {
@@ -835,7 +835,8 @@ impl Render for Shell {
     }
 }
 
-#[cfg(test)]
+// The window needs gpui's test support, which comes with the pictures feature.
+#[cfg(all(test, feature = "pictures"))]
 mod tests {
     use gpui::TestAppContext;
 
