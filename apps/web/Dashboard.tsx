@@ -31,7 +31,7 @@ const screens = {
 const Home = lazy(screens.home), CopyPage = lazy(() => import("./bookings/Home").then((m) => ({ default: m.CopyPage })));
 const EventTypes = lazy(screens.events), Availability = lazy(screens.hours), Bookings = lazy(screens.bookings), SettingsSection = lazy(screens.settings);
 const About = lazy(screens.about), Forms = lazy(screens.forms), Insights = lazy(screens.insights), Teams = lazy(screens.team);
-const LimitNotice = lazy(() => import("./account/PlanCard").then((m) => ({ default: m.LimitNotice })));
+const PlanNotices = lazy(() => import("./account/PlanCard").then((m) => ({ default: m.PlanNotices })));
 const Welcome = lazy(() => import("./auth/Welcome").then((m) => ({ default: m.Welcome })));
 
 // Same section names and hashes as before, so old links like /dashboard#bookings keep working.
@@ -102,7 +102,7 @@ export function Dashboard() {
           <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
             {failed && section !== "about" && <LoadFailed onRetry={loadMe} label="Try again" />}
             {!me && !failed && section !== "about" && <Skeleton className="h-96 rounded-xl" />}
-            {me && (section === "home" || section === "bookings") && <LimitNotice key={section} />}
+            {me && (section === "home" || section === "bookings") && <PlanNotices key={section} today={section === "home"} timeZone={me.timezone || undefined} />}
             {me && section === "home" && <Home me={me} onWaiting={setWaiting} />}
             {me && section === "events" && <EventTypes me={me} />}
             {me && section === "hours" && <Availability me={me} />}

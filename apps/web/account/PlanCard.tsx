@@ -3,8 +3,9 @@ import { ExternalLink } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
 import { act } from "../api";
+import { trialEnds } from "./trial";
 
-type Report = { plan: string | null; warning?: { title: string; text: string } | null; upgrade_url?: string | null; meters?: { meter: string; label: string; used: number; limit: number | null; paused?: number }[] };
+type Report = { plan: string | null; status?: string; period_end?: string; warning?: { title: string; text: string } | null; upgrade_url?: string | null; meters?: { meter: string; label: string; used: number; limit: number | null; paused?: number }[] };
 
 /** The owner's plan. Once they've gone to see plans, it's asked for again each time they come back to this window, then `onBack` runs. */
 export function usePlan(onBack?: () => void) {
@@ -24,18 +25,39 @@ export function SeePlans({ url, onLeave, size }: { url?: string | null; onLeave:
   return url ? <Button variant="outline" size={size} asChild><a href={url} target="_blank" rel="noreferrer" onClick={onLeave}>See plans<ExternalLink /></a></Button> : null;
 }
 
-/** Tells the owner when this month's bookings are nearly or all used. */
-export function LimitNotice() {
+/** What the owner should know about their plan, from one asking: this month's bookings nearly or all used and, on Today, the last days of a free trial. */
+export function PlanNotices({ today, timeZone }: { today: boolean; timeZone?: string }) {
   const { r, leave } = usePlan();
-  if (!r?.warning) return null;
+  const when = today ? trialEnds(r, timeZone) : null;
+  // The account service's plan page takes the plan and the period from the link.
+  const buy = (period: string) => ({ href: `${r?.upgrade_url}&plan=pro${period}`, target: "_blank", rel: "noreferrer", onClick: leave });
   return (
-    <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl bg-accent px-5 py-4 text-accent-foreground">
-      <div className="grid gap-0.5">
-        <p className="font-medium">{r.warning.title}</p>
-        <p className="text-sm">{r.warning.text}</p>
-      </div>
-      <SeePlans url={r.upgrade_url} onLeave={leave} size="sm" />
-    </div>
+    <>
+      {r?.warning && (
+        <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl bg-accent px-5 py-4 text-accent-foreground">
+          <div className="grid gap-0.5">
+            <p className="font-medium">{r.warning.title}</p>
+            <p className="text-sm">{r.warning.text}</p>
+          </div>
+          <SeePlans url={r.upgrade_url} onLeave={leave} size="sm" />
+        </div>
+      )}
+      {when && r?.upgrade_url && (
+        // Today's own columns, so the card is as wide as the next meeting's below it.
+        <div className="mb-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-x-10">
+          <div role="status" className="grid gap-4 rounded-xl bg-accent p-5 text-accent-foreground">
+            <div className="grid gap-1">
+              <p className="font-medium">Your free trial ends {when}</p>
+              <p className="text-sm">After that your page stays up but takes no new bookings. Meetings already booked stay.</p>
+            </div>
+            <div className="grid gap-2">
+              <Button className="h-auto min-h-11 whitespace-normal" asChild><a {...buy("")}>Keep it for $5 a month</a></Button>
+              <Button className="h-auto min-h-11 whitespace-normal border-input bg-transparent dark:bg-transparent" variant="outline" asChild><a {...buy("&period=year")}>$55 a year</a></Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
