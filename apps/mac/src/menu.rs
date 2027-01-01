@@ -198,10 +198,7 @@ fn leave(id: &str) -> bool {
 
 fn set(name: &str, now: Now, cx: &mut App) {
     let mut own = vec![MenuItem::action("Copy My Link", CopyMyLink).disabled(!now.link), MenuItem::action("Open at Login", OpenAtLogin).checked(now.at_login)];
-    // A build with its server in it asks nobody for one.
-    if server::built_in().is_none() {
-        own.push(MenuItem::action("Change Server Address", ChangeServer));
-    }
+    own.push(MenuItem::action("Change Server Address", ChangeServer));
     own.push(MenuItem::separator());
     if now.signed_in {
         own.extend([MenuItem::action("Sign Out", SignOut), MenuItem::separator()]);

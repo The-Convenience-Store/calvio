@@ -84,12 +84,35 @@ pub fn folder(id: &str) -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| Path::new(&home).join("Library/Application Support").join(id))
 }
 
-/// The server to sign in to: the one the build was given, else the one typed before. None: ask for it.
+/// The server to sign in to: the one typed before, else the one the build was given. None: ask for it.
 pub fn chosen(folder: &Path) -> Option<String> {
-    built_in().or_else(|| remembered(folder))
+    pick(folder, built_in())
 }
 
-/// The server this build was given. Then nobody is asked, and there is no address to change.
+fn pick(folder: &Path, built_in: Option<String>) -> Option<String> {
+    remembered(folder).or(built_in)
+}
+
+/// The owner's own server, when one was typed. The build's own address is never shown.
+pub fn typed(folder: &Path) -> Option<String> {
+    remembered(folder).filter(|server| Some(server) != built_in().as_ref())
+}
+
+/// Where Connect goes. An empty field is the way back to the server the build was given.
+pub fn address_for(typed: &str, built_in: Option<String>) -> Option<String> {
+    if typed.trim().is_empty() { built_in } else { server_from(typed) }
+}
+
+/// Keeps a typed address. The build's own isn't written down, so a later build's address is the one used.
+pub fn keep(folder: &Path, server: &str, built_in: Option<&str>) -> io::Result<()> {
+    if built_in == Some(server) {
+        forget_server(folder);
+        return Ok(());
+    }
+    remember(folder, server)
+}
+
+/// The server this build was given.
 pub fn built_in() -> Option<String> {
     option_env!("APP_SERVER").and_then(server_from)
 }
@@ -241,6 +264,25 @@ mod tests {
         remember(&folder, "https://book.example").unwrap();
         forget_server(&folder);
         assert_eq!(remembered(&folder), None);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_typed_address_wins_over_the_builds_own_and_there_is_a_way_back() {
+        let folder = std::env::temp_dir().join(format!("calvio-own-{}", std::process::id()));
+        let built = || Some("https://hosted.example".to_string());
+        assert_eq!(pick(&folder, None), None);
+        assert_eq!(pick(&folder, built()), built());
+        keep(&folder, "https://own.example", built().as_deref()).unwrap();
+        assert_eq!(pick(&folder, built()).as_deref(), Some("https://own.example"));
+        // Back: nothing typed means the build's own, and that isn't written down.
+        let back = address_for("  ", built()).unwrap();
+        assert_eq!(Some(&back), built().as_ref());
+        keep(&folder, &back, built().as_deref()).unwrap();
+        assert_eq!(remembered(&folder), None);
+        assert_eq!(pick(&folder, built()), built());
+        assert_eq!(address_for("", None), None, "with no address of its own, an empty field is a slip");
+        assert_eq!(address_for("book.example", built()), None, "so is a bad one");
         fs::remove_dir_all(folder).unwrap();
     }
 

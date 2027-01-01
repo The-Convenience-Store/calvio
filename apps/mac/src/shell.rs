@@ -142,7 +142,7 @@ impl Shell {
 
     /// Opens the address screen and nothing else: nobody is signed out by the click.
     pub fn change_server(&mut self, cx: &mut Context<Self>) {
-        let current = self.server().unwrap_or_default();
+        let current = server::typed(&self.folder).unwrap_or_default();
         self.address.update(cx, |field, cx| field.set_text(&current, cx));
         (self.changing, self.bad_address, self.dialog) = (true, false, None);
         cx.notify();
@@ -414,6 +414,7 @@ impl Shell {
             Act::Decline(id) => self.open_dialog(&id, false, window, cx),
             Act::Move(id) => self.open_dialog(&id, true, window, cx),
             Act::SignIn => self.sign_in(cx),
+            Act::OwnServer => self.change_server(cx),
             Act::Go(page) => self.go(page, window, cx),
             Act::TryAgain => {
                 let _ = self.ask.send(Ask::Again);
@@ -483,26 +484,25 @@ impl Shell {
     /// opens at the new one.
     fn connect(&mut self, cx: &mut Context<Self>) {
         let typed = self.address.read(cx).text().to_string();
-        self.bad_address = server::server_from(&typed).is_none();
+        let to = server::address_for(&typed, server::built_in());
+        self.bad_address = to.is_none();
         cx.notify();
-        if self.bad_address {
-            return;
-        }
+        let Some(to) = to else { return };
         // The same server while signed in: just go back.
         let signed_in = self.shown.lock().unwrap_or_else(PoisonError::into_inner).signed_in;
-        if signed_in && server::server_from(&typed) == self.server() {
+        if signed_in && Some(&to) == self.server().as_ref() {
             self.changing = false;
             return;
         }
         let entity = cx.entity();
         // After this update: for the same server `done` runs at once, and it updates the window.
         cx.defer(move |cx| {
-            let address = typed.clone();
+            let address = to.clone();
             menu::server_confirmed(
-                &typed,
+                &to,
                 move |_, cx| {
                     entity.update(cx, |this, cx| {
-                        if let Err(e) = server::remember(&this.folder, &address) {
+                        if let Err(e) = server::keep(&this.folder, &address, server::built_in().as_deref()) {
                             eprintln!("the server's address wasn't kept: {e}");
                         }
                         (this.changing, this.ended, this.too_old) = (false, false, None);
@@ -780,5 +780,29 @@ impl Render for Shell {
                     .text_color(rgb(colours.foreground))
                     .child(words)
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    #[gpui::test]
+    fn use_your_own_server_opens_an_empty_field_and_cancel_goes_back(cx: &mut TestAppContext) {
+        let (ask, _inbox) = std::sync::mpsc::channel();
+        let (events, _sent) = futures::channel::mpsc::unbounded();
+        let folder = std::env::temp_dir().join("calvio-link-test");
+        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(folder, Arc::default(), ask, events, cx));
+        cx.update(|window, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.perform(Act::OwnServer, window, cx);
+                assert!(matches!(shell.state(), State::Setup { bad: false }));
+                assert_eq!(shell.address.read(cx).text(), "");
+                shell.perform(Act::Dismiss, window, cx);
+                assert!(!shell.changing);
+            });
+        });
     }
 }
