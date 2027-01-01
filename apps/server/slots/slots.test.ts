@@ -162,3 +162,9 @@ test("a timezone spelt in endless ways doesn't fill the memory", () => {
     assert.equal(again(), 1, "and let go once there are too many");
   } finally { Intl.DateTimeFormat = Real; }
 });
+
+test("the same zone and day asked again and again is looked up once", (t) => {
+  const get = t.mock.method(Map.prototype, "get");
+  for (let half = 0; half < 48; half++) tzOffset(Date.UTC(2031, 8, 1) + half * 1_800_000, "Europe/Madrid");
+  assert.ok(get.mock.callCount() < 5, `${get.mock.callCount()} lookups`);
+});
