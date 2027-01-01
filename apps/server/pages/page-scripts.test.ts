@@ -29,7 +29,7 @@ test("no guest page script uses a name that isn't defined", () => {
   const dir = mkdtempSync(join(tmpdir(), "page-scripts-"));
   try {
     const read = (file: string) => readFileSync(join(import.meta.dirname, file), "utf8");
-    const found = scripts(read("page.ts"));
+    const found = ["layout", "profile", "manage", "poll", "join", "form", "book", "legal"].flatMap((f) => scripts(read(f + ".ts")));
     assert.ok(found.length >= 7, `${found.length} scripts`);
     // The framed pages' script, the robot check's page and what stands in for it on an owner's own address, and the script owners paste.
     const shim = read("bot-check.ts").match(/const shim = `([\s\S]*?)`;/)![1], more = [read("embed.ts"), read("../index.ts"), `<script>\n${shim}</script>`].flatMap(scripts);
