@@ -29,7 +29,7 @@ Dashboard actions go to `/api/action`, which runs the same tools as MCP, so a pe
 
 | File | What it owns |
 | --- | --- |
-| `apps/server/index.ts` | Routes and the two timers |
+| `apps/server/index.ts` | Routes; the two timers are in `timers.ts` beside it |
 | `apps/server/hosted.ts` | The entry for the store's hosted copy |
 | `apps/server/bookings/booking.ts` | Event types, hours, open times, booking, moving and cancelling |
 | `apps/server/slots/slots.ts` | Passes numbers to the slot engine and back |
