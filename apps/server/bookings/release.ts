@@ -16,12 +16,14 @@ export async function releaseUnconfirmed(env: B.Env, until = Date.now() + MIN) {
   if (!emailOn(env) || env.EMAIL) return;
   for (let done = 0; done < MAX;) {
     const now = Date.now();
+    // The + keeps it on the deadline index. A deadline is at most 70 hours before its start, which is still ahead, so older
+    // ones are left behind: cancelled and freed bookings keep theirs.
     const rows = (await env.DB.prepare(`SELECT b.id, b.user_id, b.start_utc, b.release_at,
         EXISTS (SELECT 1 FROM emails m WHERE m.id = ${B.NOTICE_MAIL}) AS noticed, ${B.RELEASABLE} AS ok,
         EXISTS (SELECT 1 FROM emails m WHERE m.id = ${B.CONFIRM_MAIL} AND (m.status = 'failed' OR m.delivery IN ('bounced', 'blocked'))) AS told
-      FROM bookings b WHERE b.release_at <= ? AND +b.status = 'confirmed' AND b.confirmed_for IS NOT b.start_utc AND +b.start_utc > ?
+      FROM bookings b WHERE b.release_at <= ? AND b.release_at > ? AND +b.status = 'confirmed' AND b.confirmed_for IS NOT b.start_utc AND +b.start_utc > ?
         AND (b.release_at <= ? OR NOT EXISTS (SELECT 1 FROM emails m WHERE m.id = ${B.NOTICE_MAIL}))
-      ORDER BY b.release_at LIMIT ${PAGE}`).bind(now + NOTICE, now, now).all<{ id: string; user_id: string; start_utc: number; release_at: number; noticed: number; ok: number; told: number }>()).results;
+      ORDER BY b.release_at LIMIT ${PAGE}`).bind(now + NOTICE, now - 72 * HOUR, now, now).all<{ id: string; user_id: string; start_utc: number; release_at: number; noticed: number; ok: number; told: number }>()).results;
     for (const r of rows) {
       if (Date.now() > until) return;
       const late = now > r.release_at + LATE;

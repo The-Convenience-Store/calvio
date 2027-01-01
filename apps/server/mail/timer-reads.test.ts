@@ -16,5 +16,7 @@ test("the queries for missed emails, unconfirmed bookings and Zoom links don't s
   const plans = asked.filter((q) => /(FROM|JOIN) bookings b\b/.test(q)).map((q) =>
     (s.raw.prepare("EXPLAIN QUERY PLAN " + q).all(...Array(Math.max(0, ...[...q.matchAll(/\?(\d+)/g)].map((m) => Number(m[1]))) || q.split("?").length - 1).fill(0)) as { detail: string }[]).map((r) => r.detail).join("; "));
   assert.equal(plans.length, 3);
+  // Cancelled and freed bookings keep their deadline, so the passed ones must be left behind too.
+  assert.match(plans[1], /bookings_release \(release_at>\? AND release_at<\?\)/);
   for (const p of plans) assert.doesNotMatch(p, /bookings_status_time|SCAN b\b/);
 });
