@@ -236,13 +236,13 @@ export async function finishLogin(req: Request, env: Env): Promise<{ user: User;
  * Starts the free trial where Platform says there is one to give: someone with a team seat would use theirs up.
  * Asked at every sign-in, so a failed ask is made good at the next one.
  */
-export async function offerTrial(env: Env, sub: string, userId: string) {
+export async function offerTrial(env: Env, sub: string, userId: string, ms = 5_000) {
   try {
     await inTime((async () => {
       if ((await env.PLATFORM!.allowance(sub)).trialAvailable !== true) return;
       await env.PLATFORM!.startTrial(sub);
       await env.DB.prepare("UPDATE users SET plan_at = 0 WHERE id = ?").bind(userId).run();
-    })(), 5_000);
+    })(), ms);
   } catch (e) {
     console.error("trial start failed", e);
   }
