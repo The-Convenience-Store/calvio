@@ -992,18 +992,20 @@ export const retryGivenUp = (db: D1Database, userId: string) =>
   db.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ?1 WHERE user_id = ?2 AND calendar_tries > ?3 AND calendar_retry_at IS NULL AND end_utc > ?1").bind(Date.now(), userId, CALENDAR_TRIES).run();
 
 /** Brings the calendar in line with each booking whose last change failed: added, moved or removed, going by how the booking stands now.
- * shortcut: a failed removal from a team host who handed a booking over isn't noted, and a failed Zoom change is only logged. */
+ * shortcut: a failed removal from a team host who handed a booking over isn't noted, and a failed Zoom move is only logged. */
 export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.now()) {
   const due = (await db.prepare("SELECT * FROM bookings WHERE calendar_retry_at <= ? ORDER BY calendar_retry_at LIMIT 10").bind(now).all<Booking>()).results;
   for (const row of due) {
-    // Claimed, so two runs never do the same one.
-    if ((await db.prepare("UPDATE bookings SET calendar_retry_at = NULL WHERE id = ? AND calendar_retry_at = ?").bind(row.id, (row as Booking & { calendar_retry_at: number }).calendar_retry_at).run()).meta.changes !== 1) continue;
+    // Claimed for 10 minutes, so two runs never do the same one, and one that is cut off is tried again.
+    const claim = now + 600_000, was = (row as Booking & { calendar_retry_at: number }).calendar_retry_at;
+    if ((await db.prepare("UPDATE bookings SET calendar_retry_at = ? WHERE id = ? AND calendar_retry_at = ?").bind(claim, row.id, was).run()).meta.changes !== 1) continue;
+    const settled = (tries = "calendar_tries") => db.prepare(`UPDATE bookings SET calendar_retry_at = NULL, calendar_tries = ${tries} WHERE id = ? AND calendar_retry_at = ?`).bind(row.id, claim).run();
     const b = parsed(row);
     const [et, user] = await Promise.all([
       db.prepare("SELECT * FROM event_types WHERE id = ?").bind(b.event_type_id).first<EventType>(),
       db.prepare("SELECT * FROM users WHERE id = ?").bind(b.user_id).first<User>(),
     ]);
-    if (!et || !user) continue;
+    if (!et || !user) { await settled(); continue; }
     const event = b.calendar_event_id, zoomId = b.location?.meeting_id;
     // Before the calendar, and on its own: a Zoom that fails mustn't hold the calendar back.
     if (zoomId && cal.zoom && b.status === "confirmed" && b.end_utc > now) {
@@ -1017,16 +1019,22 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
           await cal.moveEvent(user, event, b.start_utc, b.end_utc, movesUsed(b) ? b : undefined);
           await shareGuests(db, cal, user, event);
         }
-      } else if (event && (b.status === "cancelled" || b.status === "declined")) {
-        const others = await db.prepare("SELECT 1 FROM bookings WHERE status = 'confirmed' AND user_id = ? AND calendar_event_id = ?").bind(user.id, event).first();
-        if (others) await shareGuests(db, cal, user, event);
-        else await cal.deleteEvent(user, event, false, b.calendar_connection);
-      } else if (!event && (b.status === "cancelled" || b.status === "declined")) {
-        // Its add failed, or worked and the answer was lost.
-        await cal.forgetEvent?.(user, parsed(et), b);
+      } else if (b.status === "cancelled" || b.status === "declined") {
+        const shared = (what: string, value: string) => db.prepare(`SELECT 1 FROM bookings WHERE status = 'confirmed' AND user_id = ? AND ${what} = ?`).bind(user.id, value).first();
+        // Each on its own, so one that fails doesn't keep the other.
+        const done = await Promise.allSettled([
+          (async () => {
+            // Its add failed, or worked and the answer was lost.
+            if (!event) await cal.forgetEvent?.(user, parsed(et), b);
+            else if (await shared("calendar_event_id", event)) await shareGuests(db, cal, user, event);
+            else await cal.deleteEvent(user, event, false, b.calendar_connection);
+          })(),
+          (async () => { if (zoomId && cal.zoom && !await shared("json_extract(location, '$.meeting_id')", zoomId)) await cal.zoom.remove(user, zoomId); })(),
+        ]);
+        for (const d of done) if (d.status === "rejected") throw d.reason;
       }
-      // Not one given up just now: adding notes its own failure, and the count is how a reconnect finds it.
-      await db.prepare("UPDATE bookings SET calendar_tries = 0 WHERE id = ? AND calendar_retry_at IS NULL AND calendar_tries <= ?").bind(b.id, CALENDAR_TRIES).run();
+      // Only while the claim stands: adding notes its own failure, and the count is how a reconnect finds one given up.
+      await settled("0");
       // A move or cancel that landed while this was writing: the calendar may hold what it left.
       await calendarLater(db, b.id, b.start_utc, b.status);
     } catch (e) {
@@ -1208,12 +1216,14 @@ export async function clearMeeting(db: D1Database, cal: Calendar, user: User, id
     if (b.calendar_event_id) await shareGuests(db, cal, user, b.calendar_event_id);
     return { id, status: "cancelled" };
   }
+  let failed = false;
   if (b.calendar_event_id) {
-    try { await cal.deleteEvent(user, b.calendar_event_id, quiet); } catch (e) { console.error("calendar event not deleted", id, e); await calendarLater(db, id); }
+    try { await cal.deleteEvent(user, b.calendar_event_id, quiet); } catch (e) { console.error("calendar event not deleted", id, e); failed = true; }
   }
   if (zoomId && cal.zoom) {
-    try { await cal.zoom.remove(user, zoomId); } catch (e) { console.error("zoom meeting not deleted", id, e); }
+    try { await cal.zoom.remove(user, zoomId); } catch (e) { console.error("zoom meeting not deleted", id, e); failed = true; }
   }
+  if (failed) await calendarLater(db, id);
   return { id, status: "cancelled" };
 }
 

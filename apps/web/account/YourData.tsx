@@ -28,8 +28,9 @@ export function YourData({ me }: { me: Profile }) {
   };
   const remove = async () => {
     setBusy(true);
-    try { await act("delete_account"); location.href = "/login?out"; }
-    catch (e: any) { toast.error(e.message); setBusy(false); }
+    let started = false;
+    try { while (!(await act<{ deleted: boolean }>("delete_account")).deleted) started = true; location.href = "/login?out"; }
+    catch (e: any) { toast.error(started ? "Your account is only partly deleted. Press Delete account again to finish." : e.message); setBusy(false); }
   };
 
   return (

@@ -1014,7 +1014,7 @@ export const tools: Tool[] = [
   },
   {
     name: "delete_account",
-    description: `Delete the owner's account for good. Upcoming bookings are cancelled and guests are told, Google Calendar is disconnected, every token and session stops working, and all data is removed. The handle stays held for ${HOLD_DAYS} days. Refused while other people are in a team the owner has. Suggest export_data first. Ask the user to confirm first.`,
+    description: `Delete the owner's account for good. Upcoming bookings are cancelled and guests are told, Google Calendar is disconnected, every token and session stops working, and all data is removed. The handle stays held for ${HOLD_DAYS} days. Refused while other people are in a team the owner has. If the result's remaining is over 0, call again until deleted is true. If left_behind is over 0, tell the user that many meetings may still be in their calendar or Zoom. Suggest export_data first. Ask the user to confirm first.`,
     inputSchema: { type: "object", properties: { confirm: { type: "boolean" } } },
     run: async (env, o, a) => (a.confirm === true ? deleteAccount(env, o)
       : { status: NEEDS_OK, delete_account: o.handle, upcoming_bookings_cancelled: (await B.listBookings(env.DB, o)).length, cannot_be_undone: true }),

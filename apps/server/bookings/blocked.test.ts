@@ -34,7 +34,7 @@ test("a blocked address or domain can't book, is told nothing about it, and can 
   await s.run("unblock_guest", { value: "robin@example.com" });
   assert.equal((await s.book("robin@example.com")).status, 201);
   await assert.rejects(s.run("block_guest", { value: "not an address" }), /email address or a domain/);
-  await deleteAccount(s.env, s.ava);
+  while (!(await deleteAccount(s.env, s.ava)).deleted);
   assert.equal(s.raw.prepare("SELECT COUNT(*) AS n FROM blocked_guests").get()!.n, 0);
 });
 
