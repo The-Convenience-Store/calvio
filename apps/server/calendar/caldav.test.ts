@@ -85,3 +85,15 @@ for (const [where, on, refused, ok] of [["the hosted app", { ...env, ACCOUNT_URL
     try { await assert.rejects(connectCaldav(on, user, { ...login, server_url: ok }), (e) => !/calendar server|calendars/.test((e as Error).message)); } finally { globalThis.fetch = real; }
     assert.ok(seen.length >= 3 && seen.every((u) => u.startsWith(ok)), seen.join(" "));
   });
+
+test("choosing calendars can't go past the limit on how many are checked for busy times", async () => {
+  const { setup } = await import("../test/owner.fake.ts");
+  const { setCaldavCalendars } = await import("./caldav.ts");
+  const s = setup(), ava = s.owner("ava");
+  const urls = Array.from({ length: 20 }, (_, i) => `https://dav.example.com/c${i}/`);
+  const account = (id: string, busy: string[]) => s.insert("caldav_connections", { id, user_id: "ava", server_url: "https://dav.example.com/", username: id, password_enc: "x", calendars: JSON.stringify([{ url: urls[0], name: "Work" }, { url: urls[1], name: "Home" }]), busy_urls: JSON.stringify(busy), created_at: 0 });
+  account("full", urls.slice(0, 19));
+  account("mine", urls.slice(0, 1));
+  await assert.rejects(setCaldavCalendars(s.env, ava, { connection_id: "mine", busy_calendars: urls.slice(0, 2) }), /Up to 20 calendars/);
+  assert.deepEqual(JSON.parse((s.raw.prepare("SELECT busy_urls FROM caldav_connections WHERE id = 'mine'").get() as { busy_urls: string }).busy_urls), urls.slice(0, 1));
+});

@@ -413,3 +413,12 @@ test("a handle that's already the ending of one of the owner's links is refused,
   await t.call(t.ava, "delete_event_type", { id: et.id, confirm: true });
   await t.call(t.ava, "update_profile", { handle: "coaching" });
 });
+
+test("an address Cloudflare wouldn't take down isn't forgotten here", async () => {
+  const t = town();
+  await t.live(t.ava, "book.ava.example");
+  const cloudflare = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => (init?.method === "DELETE" ? Response.json({ success: false }, { status: 500 }) : cloudflare(input, init))) as typeof fetch;
+  await assert.rejects(t.call(t.ava, "remove_custom_domain", { confirm: true }), /couldn't remove/);
+  assert.equal(t.row(t.ava).hostname, "book.ava.example");
+});

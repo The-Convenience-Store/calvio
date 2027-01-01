@@ -168,3 +168,13 @@ test("the app in apps/zapier works against this server", async () => {
   await assert.rejects(run(app.triggers.event_types.operation.perform, { authData: { server: "http://book.test", key: "k" } }), /https/);
   assert.deepEqual(Object.keys(app.creates), ["single_use_link"], "nothing that books, moves or cancels");
 });
+
+test("one Zapier key makes only so many calls a minute", async () => {
+  const s = await start(), real = Date.now, now = real();
+  // Held still: a new minute starts a new count.
+  Date.now = () => now;
+  try {
+    for (let i = 0; i < 120; i++) assert.equal((await s.go("/api/zapier/me")).status, 200, String(i));
+    assert.equal((await s.go("/api/zapier/me")).status, 429);
+  } finally { Date.now = real; }
+});

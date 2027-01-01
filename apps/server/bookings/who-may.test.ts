@@ -42,3 +42,13 @@ test("cancelling the rest of a run leaves a meeting that is past its cutoff", as
   assert.equal(c.status, 200, c.text);
   assert.deepEqual(ids.map((id) => (s.raw.prepare("SELECT status FROM bookings WHERE id = ?").get(id) as { status: string }).status), ["cancelled", "confirmed", "cancelled"]);
 });
+
+test("a single-use link to a removed event type opens nothing", async () => {
+  const s = await setup();
+  const et = await s.call(s.ava, "create_event_type", { slug: "one", title: "One", minutes: 30 });
+  const { url } = await s.call(s.ava, "create_single_use_link", { event_type_id: et.id });
+  const path = new URL(url).pathname;
+  assert.equal((await s.web(path)).status, 200);
+  s.raw.exec("UPDATE event_types SET active = 0");
+  assert.equal((await s.web(path)).status, 404);
+});
