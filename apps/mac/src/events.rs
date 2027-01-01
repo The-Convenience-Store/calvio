@@ -1,5 +1,8 @@
 // The Event types screen, with the tools and words of apps/web/events/EventTypes.tsx.
-// New and edit open the web. Titles, team names and needs are other people's words.
+// A team's own ones are edited on the web. Titles, team names and needs are other people's words.
+
+mod draft;
+mod editor;
 
 use std::sync::PoisonError;
 
@@ -10,12 +13,18 @@ use crate::{
     today::{MARK, muted},
     ui::{
         badge::{Badge, badge},
-        parts::{COPY, Kind, button, display, notice},
+        parts::{COPY, Kind, PLUS, button, display, notice},
         switch::switch,
         theme::{self, Palette},
     },
 };
-use gpui::{AnyElement, ClickEvent, ClipboardItem, Context, Div, FocusHandle, IntoElement, Render, Role, SharedString, Window, div, prelude::*, px, rgb, rgba};
+use editor::Editor;
+#[cfg(feature = "pictures")]
+pub use editor::Section;
+use gpui::{
+    AnyElement, ClickEvent, ClipboardItem, Context, Div, Entity, FocusHandle, IntoElement, Render, Role, SharedString, Stateful, Window, div, prelude::*, px,
+    rgb, rgba,
+};
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +38,8 @@ pub struct EventType {
     pub paused: bool,
     pub team: Option<String>,
     pub needs: Vec<String>,
+    /// As the server sent it, for the editor.
+    pub row: Value,
 }
 
 impl EventType {
@@ -92,7 +103,18 @@ fn event_type(row: &Value) -> Option<EventType> {
         return None;
     }
     let (team, needs) = managed(row);
-    Some(EventType { id, slug, title, length: length(row), facts: facts(row), hidden: flag(row, "hidden"), paused: flag(row, "paused"), team, needs })
+    Some(EventType {
+        id,
+        slug,
+        title,
+        length: length(row),
+        facts: facts(row),
+        hidden: flag(row, "hidden"),
+        paused: flag(row, "paused"),
+        team,
+        needs,
+        row: row.clone(),
+    })
 }
 
 fn managed(row: &Value) -> (Option<String>, Vec<String>) {
@@ -266,6 +288,10 @@ pub struct View {
     list: Option<Result<Vec<EventType>, ()>>,
     /// The id the delete dialog asks about.
     deleting: Option<String>,
+    /// The event type being made or changed, in place of the list.
+    editor: Option<Entity<Editor>>,
+    /// Asking whether to lose what was changed.
+    discarding: bool,
     /// The look at the server the list was read after, so a change anywhere reads it again.
     seen: Option<i64>,
 }
@@ -287,35 +313,85 @@ impl Screen for View {
             })
             .detach();
         }
-        let mut view = Self { seen: checked(&host), host, focus: cx.focus_handle(), list: None, deleting: None };
+        let mut view = Self { seen: checked(&host), host, focus: cx.focus_handle(), list: None, deleting: None, editor: None, discarding: false };
         view.load(cx);
         view
     }
 
     fn dialog(&mut self, colours: Palette, cx: &mut Context<Self>) -> Option<Dialog> {
+        if self.discarding {
+            let keep = button("keep-editing", "Keep editing", Kind::Ghost, false, None, colours, cx.listener(|this, _, _, cx| this.dismiss(cx)));
+            let lose = button("discard", "Discard changes", Kind::Destructive, false, None, colours, cx.listener(|this, _, _, cx| this.close(cx)));
+            return Some(self.ask("Discard changes?".into(), "You have changes that aren't saved. They will be lost.", [keep, lose], colours));
+        }
         let id = self.deleting.as_ref()?;
         let Some(Ok(list)) = &self.list else { return None };
         // Gone if it was deleted elsewhere while the dialog was open.
         let (title, line) = list.iter().find(|e| &e.id == id)?.delete_question();
-        let foot = div()
-            .flex()
-            .justify_end()
-            .gap(px(8.))
-            .child(button("keep", "Keep it", Kind::Ghost, false, None, colours, cx.listener(|this, _, _, cx| this.dismiss(cx))))
-            .child(button("delete-go", "Delete event type", Kind::Destructive, false, None, colours, cx.listener(|this, _, _, cx| this.send_delete(cx))));
-        let panel = dialogs::frame(title.clone(), line.to_string(), colours).child(foot);
-        let body = div().size_full().occlude().flex().items_center().justify_center().bg(rgba(0x0000_0059)).child(panel);
-        Some(Dialog { title: title.into(), focus: self.focus.clone(), body: body.into_any_element() })
+        let keep = button("keep", "Keep it", Kind::Ghost, false, None, colours, cx.listener(|this, _, _, cx| this.dismiss(cx)));
+        let go = button("delete-go", "Delete event type", Kind::Destructive, false, None, colours, cx.listener(|this, _, _, cx| this.send_delete(cx)));
+        Some(self.ask(title, line, [keep, go], colours))
     }
 
     fn dismiss(&mut self, cx: &mut Context<Self>) {
-        if self.deleting.take().is_some() {
+        if self.deleting.take().is_some() || std::mem::take(&mut self.discarding) {
             cx.notify();
         }
     }
 }
 
 impl View {
+    /// A question over the whole window, with its two answers.
+    fn ask(&self, title: String, line: &str, answers: [Stateful<Div>; 2], colours: Palette) -> Dialog {
+        let foot = div().flex().justify_end().gap(px(8.)).children(answers);
+        let panel = dialogs::frame(title.clone(), line.to_string(), colours).child(foot);
+        let body = div().size_full().occlude().flex().items_center().justify_center().bg(rgba(0x0000_0059)).child(panel);
+        Dialog { title: title.into(), focus: self.focus.clone(), body: body.into_any_element() }
+    }
+
+    /// None: a new one.
+    pub(crate) fn edit(&mut self, row: Option<&Value>, window: &mut Window, cx: &mut Context<Self>) {
+        let (host, view) = (self.host.clone(), cx.weak_entity());
+        self.editor = Some(cx.new(|cx| Editor::new(host, view, row, window, cx)));
+        cx.notify();
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        (self.editor, self.discarding) = (None, false);
+        cx.notify();
+    }
+
+    fn saved(&mut self, cx: &mut Context<Self>) {
+        self.close(cx);
+        self.load(cx);
+    }
+
+    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.as_ref().is_some_and(|editor| editor.read(cx).dirty()) {
+            self.discarding = true;
+            window.focus(&self.focus, cx);
+            cx.notify();
+        } else {
+            self.close(cx);
+        }
+    }
+
+    fn ask_delete(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.deleting = Some(id);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    #[cfg(feature = "pictures")]
+    pub fn open_first(&mut self, section: Option<Section>, window: &mut Window, cx: &mut Context<Self>) {
+        let row = json!({ "id": "1", "slug": "design-review", "title": "Design review", "minutes": 30, "lengths": [{ "minutes": 30 }, { "minutes": 60 }],
+            "places": [{ "kind": "google_meet" }, { "kind": "phone", "caller": "owner" }] });
+        self.edit(Some(&row), window, cx);
+        if let (Some(section), Some(editor)) = (section, &self.editor) {
+            editor.update(cx, |editor, cx| editor.open(section, cx));
+        }
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
         // A picture run draws made-up rows.
         #[cfg(feature = "pictures")]
@@ -369,6 +445,8 @@ impl View {
 
     fn send_delete(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.deleting.take() else { return };
+        // shortcut: if the server refuses, what was typed is gone with the editor. Keep it open until the answer once that bothers someone.
+        self.editor = None;
         self.send(move |session| delete(session, &id).map(|words| (words, None)), cx);
         cx.notify();
     }
@@ -409,19 +487,17 @@ impl View {
             buttons =
                 buttons.child(button(("copy", i), "Copy link", Kind::Outline, false, Some(COPY), colours, copy).aria_label(format!("Copy link to {title}")));
         }
-        let folder = self.host.folder.clone();
-        let edit = move |_: &ClickEvent, _: &mut Window, cx: &mut gpui::App| {
-            if let Some(server) = server::chosen(&folder) {
-                cx.open_url(&format!("{server}/dashboard#events"));
-            }
-        };
-        buttons = buttons.child(button(("edit", i), "Edit", Kind::Ghost, false, None, colours, edit).aria_label(format!("Edit {title} on the web")));
+        buttons = buttons.child(if e.team.is_some() {
+            button(("edit", i), "Edit", Kind::Ghost, false, None, colours, self.open_web()).aria_label(format!("Edit {title} on the web"))
+        } else {
+            let row = e.row.clone();
+            let edit = cx.listener(move |this, _: &ClickEvent, window, cx| this.edit(Some(&row), window, cx));
+            button(("edit", i), "Edit", Kind::Ghost, false, None, colours, edit).aria_label(format!("Edit {title}"))
+        });
         if e.can_delete() {
             let id = e.id.clone();
             let ask = cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.deleting = Some(id.clone());
-                window.focus(&this.focus, cx);
-                cx.notify();
+                this.ask_delete(id.clone(), window, cx);
             });
             buttons = buttons.child(
                 button(("delete", i), "Delete", Kind::Ghost, false, None, colours, ask)
@@ -460,6 +536,11 @@ impl View {
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colours = theme::palette(window);
+        if let Some(editor) = &self.editor {
+            return div().child(editor.clone());
+        }
+        let make = cx.listener(|this, _: &ClickEvent, window, cx| this.edit(None, window, cx));
+        let some = matches!(&self.list, Some(Ok(list)) if !list.is_empty());
         let link = self.host.shown.lock().unwrap_or_else(PoisonError::into_inner).link.clone();
         let body: AnyElement = match &self.list {
             None => muted(SharedString::from("Loading"), 12., colours).into_any_element(),
@@ -480,7 +561,7 @@ impl Render for View {
                 notice(MARK, "We can’t reach Calvio", "Your guests can still book you.", Some(again), colours).h(px(360.)).into_any_element()
             }
             Some(Ok(list)) if list.is_empty() => {
-                let new = button("new", "New event type", Kind::Primary, true, None, colours, self.open_web());
+                let new = button("new", "New event type", Kind::Primary, true, None, colours, cx.listener(|this, _, window, cx| this.edit(None, window, cx)));
                 let line = "An event type is a kind of meeting people can book, like a 30 minute intro call.";
                 notice(MARK, "Create your first event type", line, Some(new), colours).h(px(360.)).into_any_element()
             }
@@ -501,7 +582,14 @@ impl Render for View {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(div().id("title").role(Role::Heading).aria_label("Event types").child(display("Event types", 28.)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().id("title").role(Role::Heading).aria_label("Event types").child(display("Event types", 28.)))
+                    .children(some.then(|| button("new", "New event type", Kind::Primary, false, Some(PLUS), colours, make))),
+            )
             .child(body)
     }
 }
