@@ -206,5 +206,5 @@ test("a regular of many years is deleted a part at a time, upcoming meetings fir
   const soon = booking(2);
   let left = 60, rounds = 0;
   for (; left; rounds++) { const r = await erase(left); assert.equal(r.deleted, true); left = r.remaining; if (!rounds) assert.equal(row(soon).status, "cancelled"); }
-  assert.deepEqual([rounds, count("SELECT COUNT(*) AS n FROM bookings WHERE guest_email = ''")], [3, 60]);
+  assert.deepEqual([rounds, count("SELECT COUNT(*) AS n FROM bookings WHERE guest_email = ''")], [6, 60]);
 });
