@@ -34,7 +34,7 @@ export async function serve(args, cwd, url) {
 
 /** Stops what was started and removes the folder. */
 async function stop() {
-  for (const s of servers) if (s.pid && s.exitCode === null) { process.kill(-s.pid, "SIGTERM"); await new Promise((r) => s.once("exit", r)); }
+  for (const s of servers) if (s.pid && s.exitCode === null && s.signalCode === null) { process.kill(-s.pid, "SIGTERM"); await new Promise((r) => s.once("exit", r)); }
   rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 }
 // The servers are detached, so they'd outlive a run that's cut off.
