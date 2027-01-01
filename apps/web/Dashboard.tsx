@@ -13,7 +13,7 @@ import { act, config, inDesktop } from "./api";
 import { LoadFailed } from "./ui/ErrorBoundary";
 import { loadOwner, waitsForYou, type Profile } from "./format";
 import { Skeleton } from "@/ui/skeleton";
-import { SetupButton } from "./auth/Setup";
+import type { Calendars } from "./calendar/use-setup";
 import { dueReminders, groupKey, keepSent, sentKey, type Upcoming } from "./ui/reminders";
 
 // Each screen is its own file, fetched when first shown; the rest are fetched once the first is up, so switching stays instant.
@@ -75,7 +75,7 @@ export function Dashboard() {
   const title = SECTIONS.find((s) => s.id === section)!.title;
   useEffect(() => { document.title = `${title} · ${config.appName}`; }, [title]);
 
-  if (me && (me.setup_step ?? 2) < 2) return <Suspense><Welcome me={me} onDone={() => { setMe({ ...me, setup_step: 2 }); location.hash = "home"; }} /></Suspense>;
+  if (me && (me.setup_step ?? 2) < 2) return <Suspense><Welcome me={me} onDone={(to) => { setMe({ ...me, setup_step: 2 }); location.hash = to; }} /></Suspense>;
 
   return (
     <SidebarProvider>
@@ -96,7 +96,7 @@ export function Dashboard() {
         <header className="relative mx-auto flex w-full max-w-7xl shrink-0 flex-wrap items-center gap-2 px-4 pt-4 md:px-12 md:pt-8">
           <SidebarTrigger className="md:absolute md:left-3" />
           <h1 ref={heading} tabIndex={-1} className={section === "home" ? "text-sm font-normal text-muted-foreground outline-none" : "font-serif text-3xl tracking-tight outline-none"}>{section === "home" && me ? new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", timeZone: me.timezone || undefined }).format(new Date()) : title}</h1>
-          <div className="ml-auto flex items-center gap-2">{me && <SetupButton me={me} />}<UpdateReady />{me && section === "home" && <Suspense><CopyPage me={me} /></Suspense>}</div>
+          <div className="ml-auto flex items-center gap-2">{me && <CalendarTrouble />}<UpdateReady />{me && section === "home" && <Suspense><CopyPage me={me} /></Suspense>}</div>
         </header>
         <div className="mx-auto w-full max-w-7xl flex-1 p-4 pt-6 md:px-12 md:pb-12">
           <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
@@ -119,6 +119,13 @@ export function Dashboard() {
       <Toaster position="bottom-center" mobileOffset={{ bottom: 84 }} />
     </SidebarProvider>
   );
+}
+
+/** A calendar that stopped working lets guests book over other meetings, so every screen says so. */
+function CalendarTrouble() {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => { act<Calendars>("list_calendars").then(({ calendars }) => setBroken(calendars.some((c) => c.needs_reconnect)), () => {}); }, []);
+  return broken && <Button asChild variant="outline"><a href="#hours">Reconnect your calendar</a></Button>;
 }
 
 /** Shows a reload button once the server has a newer dashboard than this page. Never reloads by itself, so nothing being edited is lost. */

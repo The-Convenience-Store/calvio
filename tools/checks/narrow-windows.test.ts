@@ -29,6 +29,5 @@ test("a narrow window keeps its content inside: one column, words and footer but
   const dialog = read("ui/dialog.tsx");
   for (const c of ["grid-cols-1", "@max-[15.625rem]:*:wrap-anywhere", "@max-[15.625rem]:**:[form]:grid-cols-1", "@max-[15.625rem]:**:[input]:min-w-0", "@max-[15.625rem]:**:data-[slot=dialog-footer]:*:whitespace-normal!"]) assert.ok(dialog.includes(c), c);
   assert.ok(read("ui/alert-dialog.tsx").includes("@max-[15.625rem]:*:wrap-anywhere"));
-  assert.ok(read("auth/Setup.tsx").includes("grid-cols-[1.25rem_minmax(0,1fr)]"));
   for (const c of ["@max-[15.625rem]:flex-wrap", "grid-cols-1", "@max-[15.625rem]:whitespace-normal"]) assert.ok(read("events/EmbedDialog.tsx").includes(c), c);
 });

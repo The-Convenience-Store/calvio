@@ -4,7 +4,7 @@ Calvio gives you a page where people pick a time to meet you. You set what can b
 
 Open your dashboard in a browser or in the desktop app, and sign in with your email, Google or GitHub. On a server you host yourself, the first visit makes your account with an email and a password. It asks for the server's setup code too, unless the server runs on your own computer. After that, sign in with your email and password or another way you've added.
 
-The first time you sign in, check the suggested link and the timezone from your device, then choose **Make my link**. You get a 30 minute meeting, open Monday to Friday 9 to 5, and a link to copy straight away. You can connect Google Calendar next, or skip it. The steps below change any of this later. If your page is already set up in another tool, see [moving from another booking tool](moving.md).
+The first time you sign in, your link is ready to copy. Guests can book a 30 minute meeting, Monday to Friday 9 to 5, in the timezone of your device. Choose **Change** to set other hours. You can connect Google Calendar on the same page, or go straight to **Today**. The steps below change any of this later. If your page is already set up in another tool, see [moving from another booking tool](moving.md).
 
 ## 1. Set up your profile
 
