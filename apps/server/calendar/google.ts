@@ -222,13 +222,15 @@ export function googleAccount(env: Env, r: GoogleRow): Account {
           ...(had?.description ? { description: dropMoveWords(had.description, noMoves!.guest_lang) } : {}) }),
       });
     },
-    async setGuests(_user: User, eventId: string, guests: { name: string; email: string }[], quiet = false, hide = false, shared?: Shared) {
+    async setGuests(_user: User, eventId: string, guests: { name: string; email: string }[] | undefined, quiet = false, hide = false, shared?: Shared) {
       // A shared entry is written whole each time: it may have been made for one guest alone, before the event took more.
-      const text = shared ? { summary: shared.title, description: shared.notes, ...(shared.where === undefined ? {} : { location: shared.where }) } : {};
-      await api(env, r, `${eventPath(eventId)}?sendUpdates=${quiet ? "none" : "all"}`, {
+      const text = shared ? { summary: shared.title, description: shared.notes, location: shared.where } : {};
+      const res = await api(env, r, `${eventPath(eventId)}?sendUpdates=${quiet ? "none" : "all"}`, {
         method: "PATCH",
-        body: JSON.stringify({ attendees: guests.map((g) => ({ email: g.email, displayName: g.name })), ...(hide ? { guestsCanSeeOtherGuests: false } : {}), ...text }),
-      });
+        body: JSON.stringify({ attendees: guests?.map((g) => ({ email: g.email, displayName: g.name })), ...(hide ? { guestsCanSeeOtherGuests: false } : {}), ...text }),
+      }).catch((e) => { if (guests || !String(e).includes("error 404")) throw e; });
+      // A deleted entry answers 404 or 410, or comes back marked cancelled.
+      if (!res || res.status === 410 || ((await res.json().catch(() => ({}))) as { status?: string }).status === "cancelled") return "gone";
     },
     async forgetEvent(b: Booking, calendar: string) {
       await api(env, r, `/calendar/v3/calendars/${encodeURIComponent(calendar)}/events/${ownId(b)}?sendUpdates=all`, { method: "DELETE" })

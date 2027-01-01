@@ -438,7 +438,10 @@ export async function notify(env: Env, kind: Kind, bookingId: string, extra: { b
 const tellHooks = (env: Env, kind: Kind, bookingId: string, extra: Parameters<typeof notify>[3] = {}) =>
   timed(kind) || kind === "kept" ? null : queueHooks(env, kind === "moved" ? "rescheduled" : kind as "booked", bookingId, {}, extra.from?.user.id);
 
-async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parameters<typeof notify>[3] = {}) {
+/** The "booked" mail once more, to the guest only and under its own key: for a join link made after they were told. */
+export const mailLink = (env: Env, bookingId: string) => queueMails(env, "booked", bookingId, {}, true);
+
+async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parameters<typeof notify>[3] = {}, linkOnly = false) {
   try {
     // Kept even while emails are off, so reminders sent after they're turned on have full links.
     const keep = extra.origin ? [env.DB.prepare("UPDATE bookings SET origin = ? WHERE id = ? AND origin IS NULL").bind(extra.origin, bookingId)] : [];
@@ -457,13 +460,15 @@ async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parame
     const b = found.results[0] as (Ctx["b"] & { answers: unknown; location: unknown; scheduled_at?: number | null; erased_at: number | null }) | undefined;
     // A deleted guest has nobody to write to.
     if (!b || b.erased_at) return;
+    // Cancelled while the link was being made: no "booked" after the cancellation.
+    if (linkOnly && (b as { status?: string }).status !== "confirmed") return;
     // The reminder was due for a time this booking has since moved from.
     if (extra.scheduled !== undefined && b.scheduled_at !== extra.scheduled) return;
     const user = owners.results[0] as User | undefined, et = types.results[0] as EventType | undefined;
     if (!user || !et) return;
     const booking = { ...b, answers: JSON.parse(String(b.answers ?? "[]")), location: JSON.parse(String(b.location ?? "null")) };
     // Each move bumps ics_seq and sets scheduled_at, so moving back to an earlier time still mails and reminds again.
-    const key = kind === "moved" || kind === "email_failed" || kind === "kept" ? `${kind}:${b.id}:${b.ics_seq}` : timed(kind) ? `${kind}:${b.id}:${b.start_utc}:${b.scheduled_at}${kind === "release" ? ":" + b.release_at : ""}` : `${kind}:${b.id}`;
+    const key = kind === "moved" || kind === "email_failed" || kind === "kept" ? `${kind}:${b.id}:${b.ics_seq}` : timed(kind) ? `${kind}:${b.id}:${b.start_utc}:${b.scheduled_at}${kind === "release" ? ":" + b.release_at : ""}` : linkOnly ? `${kind}:${b.id}:link` : `${kind}:${b.id}`;
     const now = Date.now();
     const mates = et.mode === "collective" ? await matesOf(env.DB, b.id) : [];
     const { from, actor, run: ids, ...rest } = extra, did = actor ?? user, doer = (u: User) => did.id === u.id ? undefined : did.name;
@@ -476,13 +481,15 @@ async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parame
     const mails = [...(from ? [...buildMails(kind, own).filter((m) => !theirs(m)), ...buildMails("booked", own).filter(theirs)] : buildMails(kind, own)).map((m) => ({ ...m, id: m.who === "with" ? `${key}:with:${m.to}` : `${key}:${m.who}` })),
       ...(from ? buildMails("handed", { ...ctx, user: from.user, lead: user.name, b: { ...booking, calendar_event_id: from.event } }).filter(theirs).map((m) => ({ ...m, id: `${key}:${from.user.id}:owner` })) : []),
       ...(kind === "booked" || kind === "requested" || kind === "moved" || kind === "cancelled" || kind === "declined" ? mates.flatMap((u) => buildMails(kind, { ...ctx, user: u, lead: user.name, doer: doer(u) }).filter((m) => m.who === "owner").map((m) => ({ ...m, id: `${key}:${u.id}:owner` }))) : [])];
-    await env.DB.batch(mails.map(({ who, id, ...m }) =>
+    await env.DB.batch(mails.filter((m) => !linkOnly || m.who === "guest").map(({ who, id, ...m }) =>
       env.DB.prepare("INSERT OR IGNORE INTO emails (id, booking_id, to_addr, mail, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(id, b.id, m.to, JSON.stringify(m), now, now)));
     if (kind === "booked" || kind === "requested" || from) await warnLimit(env, user, b.id, b.origin ?? "");
     env.waitUntil?.(flush(env));
   } catch (e) {
     console.error("emails not queued", kind, bookingId, e);
+    // A booking's own mails are queued again by queueMissed; a link mail has nobody to do that, so its caller hears of it.
+    if (linkOnly) throw e;
   }
 }
 

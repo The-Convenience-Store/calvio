@@ -5,6 +5,7 @@ import { MAX_ACCOUNTS, Refused, rows, TABLES, type Account, type Kind } from "./
 import { googleAccount, googleConfigured, googleInfo, googleWritable, meetReady, type GoogleRow } from "./google.ts";
 import { PREFIX as OUTLOOK, canTeams, outlookAccount, outlookConfigured, outlookInfo, outlookWritable, teamsReady, type OutlookRow } from "./outlook.ts";
 import { zoomMeetings, zoomReady } from "./zoom.ts";
+import { mailLink } from "../mail/email.ts";
 
 type Conn = { kind: "google"; row: GoogleRow } | { kind: "outlook"; row: OutlookRow } | { kind: "caldav"; row: CaldavRow };
 
@@ -99,7 +100,11 @@ export function ownerCalendar(env: Env): Calendar {
     moveEvent: async (user, id, startMs, endMs, noMoves) => { await (await holder(user, id))?.moveEvent(user, id, startMs, endMs, noMoves); },
     deleteEvent: async (user, id, quiet, connection) => { await (await holder(user, id, connection))?.deleteEvent(user, id, quiet); },
     // CalDAV events carry no guest list: only a shared entry's words change there.
-    setGuests: async (user, id, guests, quiet, hide, shared) => { await (await holder(user, id))?.setGuests?.(user, id, guests, quiet, hide, shared); },
+    setGuests: async (user, id, guests, quiet, hide, shared) => (await holder(user, id))?.setGuests?.(user, id, guests, quiet, hide, shared),
+    async tellLink(bookingId) {
+      const had = await env.DB.prepare("SELECT 1 FROM bookings b JOIN emails e ON e.to_addr = b.guest_email AND instr(e.mail, json_extract(b.location, '$.join_url')) WHERE b.id = ?").bind(bookingId).first();
+      if (!had) await mailLink(env, bookingId);
+    },
   };
 }
 
