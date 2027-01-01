@@ -565,7 +565,8 @@ export async function flush(env: Env, send: Sender = mailer(env), limit = 20, st
     .bind(now + 10 * 60_000, now, limit).all<{ id: string; booking_id: string; mail: string; attempts: number; turn: number }>()).results
     // The database gives claimed rows back in any order, and the cap can stop a run halfway.
     .sort((a, b) => a.turn - b.turn);
-  let sent = 0;
+  // Rows dealt with, refused ones too: the timer asks for another batch after a full one. Those held back for later don't count.
+  let done = rows.length;
   for (const [i, r] of rows.entries()) {
     try {
       // A reminder is for one meeting time; skip it if the booking was cancelled or moved after it was queued.
@@ -600,7 +601,6 @@ export async function flush(env: Env, send: Sender = mailer(env), limit = 20, st
       }
       // shortcut: the EMAIL binding takes no key against double sends, so a run that dies after send() and before the row is marked sends this again.
       const providerId = await send(m, r.id);
-      sent++;
       // It went out: a failed mark leaves the row claimed, never pending, and a later retry reuses the key so the provider drops it.
       await env.DB.batch([env.DB.prepare("UPDATE emails SET status = 'sent', sent_at = ?, error = NULL, provider_id = ? WHERE id = ?").bind(Date.now(), providerId ?? null, r.id), cleanUp(env, r.id)])
         .catch((e) => console.error("email sent but not marked", logged(r.id), e));
@@ -610,9 +610,11 @@ export async function flush(env: Env, send: Sender = mailer(env), limit = 20, st
         // The rest would be refused too, so they all go back for the next run.
         await env.DB.prepare("UPDATE emails SET status = 'pending', next_at = ? WHERE status = 'sending' AND id IN (SELECT value FROM json_each(?))")
           .bind(now, JSON.stringify(rows.slice(i).map((x) => x.id))).run();
+        done -= rows.length - i;
         break;
       }
       if (e instanceof Held) {
+        done--;
         await env.DB.prepare("UPDATE emails SET status = 'pending', next_at = ?, error = ? WHERE id = ?").bind(e.until, e.message, r.id).run();
         continue;
       }
@@ -624,7 +626,7 @@ export async function flush(env: Env, send: Sender = mailer(env), limit = 20, st
     }
     await cleanUp(env, r.id).run();
   }
-  return sent;
+  return done;
 }
 
 const PAGE = 25;
