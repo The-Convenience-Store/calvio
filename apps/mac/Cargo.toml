@@ -18,6 +18,10 @@ base64 = "0.22.1"
 getrandom = "0.4.2"
 # The window hears the look at the server, and the menu bar.
 futures = "0.3"
+# An update counts only with our signature.
+minisign-verify = "0.2.5"
+# Two folders change places in one step.
+libc = "0.2"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 notify-rust = "4.18.2"
 tray-icon = { version = "=0.24.2", default-features = false }
@@ -34,6 +38,9 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "053d91cb14b5fd138
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "053d91cb14b5fd138f221ec02bd76efb15e7b2af", features = ["font-kit"] }
 serde_json = "1"
 ui = { path = "ui" }
+
+[dev-dependencies]
+minisign = "0.10.0"
 
 [features]
 # `cargo run --features pictures` saves Today with made-up rows, light and dark. Never in a shipped build.

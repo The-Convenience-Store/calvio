@@ -64,9 +64,9 @@ pub fn token_ok(t: &str) -> bool {
     (20..=128).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Whether a sign-in may go to this server: over https, or plain http to this computer only. Anywhere else, others on
-/// the network could read the code and the session.
-fn private(server: &Url) -> bool {
+/// Whether a sign-in may go to this server, or an update come from it: over https, or plain http to this computer only.
+/// Anywhere else, others on the network could read the code and the session.
+pub fn private(server: &Url) -> bool {
     match server.scheme() {
         "https" => true,
         "http" => matches!(server.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")),

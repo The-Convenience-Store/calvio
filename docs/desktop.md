@@ -115,3 +115,11 @@ sh package.sh
 ```
 
 The last line makes `Calvio Next.app` in `apps/mac/target/release`, signed for that Mac only.
+
+### Its updates
+
+A released build looks for a new version once a day, downloads it and checks it. You choose **Restart to update** in the menu bar when it suits you. Until then nothing changes, and if the update fails on the way, the version you have stays.
+
+It takes a version only if it's newer, if it's signed with the release's own update key for that exact version and kind of Mac, if macOS finds the same app from the same developer in it, and if it starts on your Mac.
+
+A build you make yourself has no update address, so it never looks. To give yours one, build it with `APP_UPDATES` (the `https://` address of your `latest.json`) and `APP_UPDATE_KEY` (your public key), and sign it with your own Developer ID. [`release.sh`](../apps/mac/release.sh) then makes the download, the update and `latest.json`. The app doesn't follow redirects, so host the update and `latest.json` at those addresses themselves.
