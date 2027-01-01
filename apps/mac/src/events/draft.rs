@@ -50,6 +50,34 @@ impl Draft {
         }
     }
 
+    pub fn group(&self) -> bool {
+        self.more["seats"].as_i64().is_some_and(|n| n > 1)
+    }
+
+    /// All of a run is booked at once for one guest, and guests can't move a request or a shared time.
+    pub fn can_repeat(&self) -> bool {
+        !self.group() && self.more["requires_approval"] != true
+    }
+
+    /// Hours before the start an unconfirmed booking is cancelled, while the time it's asked at still allows it.
+    pub fn frees(&self) -> Option<i64> {
+        let hours = self.more["release_hours"].as_i64()?;
+        self.more["confirm_hours"].as_i64().filter(|confirm| hours <= confirm - 2).map(|_| hours)
+    }
+
+    /// The settings without those that another one rules out, as the web sends them.
+    fn settled(&self) -> Map<String, Value> {
+        let mut more = self.more.clone();
+        if !self.can_repeat() {
+            (more["repeats"], more["max_moves"]) = (Value::Null, Value::Null);
+        }
+        if self.group() {
+            more["waitlist"] = false.into();
+        }
+        more["release_hours"] = self.frees().into();
+        more
+    }
+
     pub fn place(&self, kind: &str) -> Option<&Value> {
         self.places.iter().find(|p| p["kind"] == kind)
     }
@@ -107,7 +135,7 @@ impl Draft {
         }
         // A new one starts as the server would make it, so only what differs is sent for it too.
         let before = was.map_or_else(plain, |w| w.more.clone());
-        args.extend(self.more.iter().filter(|(key, value)| before[*key] != **value).map(|(key, value)| (key.clone(), value.clone())));
+        args.extend(self.settled().into_iter().filter(|(key, value)| before[key] != *value));
         Ok(args)
     }
 }
@@ -141,6 +169,21 @@ mod tests {
         now.tick_length(30, false);
         now.more["buffer_after"] = json!(0);
         assert_eq!(Value::from(now.args(Some(&was)).unwrap()), json!({ "title": "Review", "buffer_after": 0, "minutes": 60, "lengths": [{ "minutes": 60 }] }));
+    }
+
+    #[test]
+    fn what_another_setting_rules_out_is_turned_off() {
+        let mut was = Draft::of(&row());
+        was.more["repeats"] = json!({ "every": [1], "max": 4 });
+        was.more["waitlist"] = json!(true);
+        let mut now = was.clone();
+        now.more["seats"] = json!(5);
+        assert_eq!(Value::from(now.args(Some(&was)).unwrap()), json!({ "repeats": null, "seats": 5, "waitlist": false }));
+        let mut asks = was.clone();
+        (asks.more["confirm_hours"], asks.more["release_hours"]) = (json!(24), json!(12));
+        assert_eq!(asks.frees(), Some(12));
+        asks.more["confirm_hours"] = json!(4);
+        assert_eq!(Value::from(asks.args(Some(&was)).unwrap()), json!({ "confirm_hours": 4 }));
     }
 
     #[test]

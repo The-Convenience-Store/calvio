@@ -42,7 +42,7 @@ const fn number(key: &'static str, name: &'static str, hint: &'static str, empty
     Number { key, name, hint, empty, least, most }
 }
 
-pub const NUMBERS: [Number; 10] = [
+pub const NUMBERS: [Number; 11] = [
     number("min_notice", "Minimum notice", "How soon before a meeting people can still book.", "0", 0, 43_200),
     number("buffer_before", "Free time before", "Minutes kept clear before each meeting.", "0", 0, 240),
     number("buffer_after", "Free time after", "Minutes kept clear after each meeting.", "0", 0, 240),
@@ -53,13 +53,21 @@ pub const NUMBERS: [Number; 10] = [
     number("change_hours", "Hours before", "After that, only you can.", "", 1, 720),
     number("max_moves", "Number of times", "", "", 1, 10),
     number("most", "Most meetings in one go", "From 2 to 26.", "", 2, 26),
+    number("seats", "Guests per time", "For workshops and classes. Leave empty for one guest. Guests share one calendar event and meeting.", "1", 0, 100),
 ];
 
 /// The settings these lines change, each as the server keeps it when nobody has set it.
 pub fn plain() -> Map<String, Value> {
     let none = ["min_notice", "buffer_before", "buffer_after", "max_days_ahead", "daily_cap", "week_cap", "month_cap"].map(|key| (key, json!(0)));
-    let any = ["start_every", "change_hours", "max_moves", "repeats"].map(|key| (key, Value::Null));
-    none.into_iter().chain(any).chain([("waitlist", json!(false)), ("hours_id", json!("first"))]).map(|(key, value)| (key.to_string(), value)).collect()
+    let any = ["start_every", "change_hours", "max_moves", "repeats", "confirm_hours", "release_hours", "after_booking", "write_calendar"]
+        .map(|key| (key, Value::Null));
+    let no = ["waitlist", "requires_approval", "hidden", "guests_off", "hide_guests"].map(|key| (key, json!(false)));
+    none.into_iter()
+        .chain(any)
+        .chain(no)
+        .chain([("hours_id", json!("first")), ("seats", json!(1)), ("questions", json!([]))])
+        .map(|(key, value)| (key.to_string(), value))
+        .collect()
 }
 
 /// The same settings of an event type the server sent.
@@ -74,6 +82,10 @@ pub fn kept(row: &Value) -> Map<String, Value> {
             (Value::Null, got) if got == 0 => continue,
             (_, got) => got.clone(),
         };
+    }
+    // The server adds an example of where a guest goes, which isn't a setting.
+    if let Some(after) = all["after_booking"].as_object_mut() {
+        after.remove("sends_to");
     }
     all
 }
@@ -97,6 +109,7 @@ impl Editor {
         let value = if key == "most" { &self.draft.more["repeats"]["max"] } else { &self.draft.more[key] };
         match value.as_i64() {
             None | Some(0) => String::new(),
+            Some(1) if key == "seats" => String::new(),
             Some(n) if key == "min_notice" && self.notice_hours => (n / 60).to_string(),
             Some(n) => n.to_string(),
         }
@@ -119,6 +132,8 @@ impl Editor {
                 self.wrong = Some(format!("{} can be {} to {}.", n.name, n.least, n.most / unit));
                 continue;
             };
+            // Nobody set is one guest.
+            let value = if n.key == "seats" { value.max(1) } else { value };
             if n.key == "most" {
                 self.draft.more["repeats"]["max"] = value.into();
             } else {
@@ -135,13 +150,13 @@ impl Editor {
         self.field(key).clone().update(cx, |field, cx| field.set_text(text, cx));
     }
 
-    fn number(&self, key: &str, colours: Palette) -> Div {
+    pub(super) fn number(&self, key: &str, colours: Palette) -> Div {
         let n = NUMBERS.iter().find(|n| n.key == key).expect("a number");
         group(n.name).child(self.field(key).clone()).children((!n.hint.is_empty()).then(|| muted(n.hint.into(), 12., colours)))
     }
 
     /// A dropdown. `done` carries out the choice.
-    fn pick(
+    pub(super) fn pick(
         &self,
         id: &'static str,
         name: &'static str,
@@ -149,7 +164,7 @@ impl Editor {
         chosen: usize,
         colours: Palette,
         cx: &mut Context<Self>,
-        done: fn(&mut Self, usize, &mut Context<Self>),
+        done: impl Fn(&mut Self, usize, &mut Context<Self>) + 'static,
     ) -> Div {
         let open = cx.listener(move |this, open: &bool, _, cx| {
             this.picking = open.then_some(id);
@@ -200,12 +215,12 @@ impl Editor {
             .gap(px(20.))
             .child(group("Guests can cancel or move until").child(until))
             .children(hours.then(|| self.number("change_hours", colours)))
-            .children(self.can_repeat.then(|| group("Guests can move a booking").child(often)))
-            .children((self.can_repeat && moves).then(|| self.number("max_moves", colours)))
+            .children(self.can_repeat().then(|| group("Guests can move a booking").child(often)))
+            .children((self.can_repeat() && moves).then(|| self.number("max_moves", colours)))
     }
 
     fn repeats(&self, colours: Palette, cx: &mut Context<Self>) -> Div {
-        if !self.can_repeat {
+        if !self.can_repeat() {
             return div().child(muted("Guests can't repeat a meeting you approve or one that several guests share.".into(), 14., colours));
         }
         let every = self.every();
@@ -245,7 +260,7 @@ impl Editor {
     fn waitlist(&self, colours: Palette, cx: &mut Context<Self>) -> Div {
         let on = self.draft.more["waitlist"] == true;
         let emails = self.host.me().is_some_and(|me| me.emails);
-        let hint = if self.group {
+        let hint = if self.group() {
             "This only works with one guest per time."
         } else if emails {
             "Guests who find no time leave their email and the days that work. They're told one at a time, 30 minutes apart, and the time isn't held."
@@ -253,7 +268,7 @@ impl Editor {
             "Guests are told by email, and email isn't ready yet."
         };
         // It can always be turned off.
-        let change = ((emails && !self.group) || on).then(|| {
+        let change = ((emails && !self.group()) || on).then(|| {
             let change = cx.listener(|this, on: &bool, _, cx| {
                 this.draft.more["waitlist"] = (*on).into();
                 cx.notify();
@@ -288,12 +303,26 @@ impl Editor {
                 Some(1) => "1 hour before".into(),
                 Some(n) => format!("{n} hours before"),
             },
-            Section::Repeats => match more["repeats"]["max"].as_i64().filter(|_| self.can_repeat) {
+            Section::Repeats => match more["repeats"]["max"].as_i64().filter(|_| self.can_repeat()) {
                 Some(n) => format!("Up to {n} meetings in one go"),
                 None => "One meeting at a time".into(),
             },
-            Section::Waitlist => if more["waitlist"] == true && !self.group { "On" } else { "Off" }.into(),
+            Section::Waitlist => if more["waitlist"] == true && !self.group() { "On" } else { "Off" }.into(),
             Section::Hours => self.sets[self.set_now()].1.clone(),
+            Section::Questions => match self.questions.len() {
+                0 => "Name and email only".into(),
+                1 => "1 question".into(),
+                n => format!("{n} questions"),
+            },
+            Section::Confirm => more["confirm_hours"].as_i64().map_or_else(|| "Not asked".into(), |n| format!("{n} hours before")),
+            Section::After => match more["after_booking"]["kind"].as_str() {
+                Some("message") => "Your own message",
+                Some("redirect") => "Your own page",
+                _ => "Usual confirmation",
+            }
+            .into(),
+            Section::Who => self.who_line(),
+            Section::Calendar => self.calendar_name(),
         }
     }
 
@@ -310,6 +339,11 @@ impl Editor {
             Section::Repeats => self.repeats(colours, cx),
             Section::Waitlist => self.waitlist(colours, cx),
             Section::Hours => self.hours(colours, cx),
+            Section::Questions => self.questions(colours, cx),
+            Section::Confirm => self.confirm(colours, cx),
+            Section::After => self.after(colours, cx),
+            Section::Who => self.who(colours, cx),
+            Section::Calendar => self.calendar(colours, cx),
         }
     }
 
@@ -326,22 +360,34 @@ impl Editor {
     /// Hours only matter with two sets or more.
     pub(super) fn all_lines(&self, colours: Palette, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let hours = (self.sets.len() > 1).then_some(Section::Hours);
-        [Section::Link, Section::Description, Section::Limits, Section::Late, Section::Repeats, Section::Waitlist]
-            .into_iter()
-            .chain(hours)
-            .map(|section| {
-                let open = cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.section = Some(section);
-                    match section {
-                        Section::Link => window.focus(&this.slug.focus_handle(cx), cx),
-                        Section::Description => window.focus(&this.description.focus_handle(cx), cx),
-                        _ => {}
-                    }
-                    cx.notify();
-                });
-                setting(section.name(), section.name(), self.summary(section), colours, open)
-            })
-            .collect()
+        [
+            Section::Link,
+            Section::Description,
+            Section::Questions,
+            Section::Limits,
+            Section::Late,
+            Section::Repeats,
+            Section::Waitlist,
+            Section::Confirm,
+            Section::After,
+            Section::Who,
+        ]
+        .into_iter()
+        .chain(hours)
+        .chain(self.has_calendars().then_some(Section::Calendar))
+        .map(|section| {
+            let open = cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.section = Some(section);
+                match section {
+                    Section::Link => window.focus(&this.slug.focus_handle(cx), cx),
+                    Section::Description => window.focus(&this.description.focus_handle(cx), cx),
+                    _ => {}
+                }
+                cx.notify();
+            });
+            setting(section.name(), section.name(), self.summary(section), colours, open)
+        })
+        .collect()
     }
 
     pub(super) fn done(colours: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -372,6 +418,8 @@ mod tests {
         assert_eq!((&set["waitlist"], &set["buffer_after"], &set["change_hours"], &set["hours_id"]), (&json!(true), &json!(10), &json!(24), &json!("b")));
         assert_eq!(set["repeats"]["max"], 4);
         assert!(!set.contains_key("title"));
+        let page = json!({ "kind": "redirect", "url": "https://example.com", "pass": [], "sends_to": "https://example.com/?x=1" });
+        assert_eq!(kept(&json!({ "after_booking": page }))["after_booking"], json!({ "kind": "redirect", "url": "https://example.com", "pass": [] }));
     }
 
     #[test]

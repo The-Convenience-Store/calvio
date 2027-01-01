@@ -156,6 +156,11 @@ pub fn take() {
             ("event-edit-repeats", Some(Section::Repeats)),
             ("event-edit-waitlist", Some(Section::Waitlist)),
             ("event-edit-hours", Some(Section::Hours)),
+            ("event-edit-questions", Some(Section::Questions)),
+            ("event-edit-confirm", Some(Section::Confirm)),
+            ("event-edit-after", Some(Section::After)),
+            ("event-edit-who", Some(Section::Who)),
+            ("event-edit-calendar", Some(Section::Calendar)),
         ] {
             screen(&mut cx, &folder, &path(name), day(), |shell, window, cx| {
                 shell.go(Page::Events, window, cx);

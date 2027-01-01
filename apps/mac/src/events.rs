@@ -292,6 +292,8 @@ pub struct View {
     editor: Option<Entity<Editor>>,
     /// Asking whether to lose what was changed.
     discarding: bool,
+    /// Asking whether unconfirmed bookings really are cancelled this many hours before.
+    freeing: Option<i64>,
     /// The look at the server the list was read after, so a change anywhere reads it again.
     seen: Option<i64>,
 }
@@ -313,7 +315,8 @@ impl Screen for View {
             })
             .detach();
         }
-        let mut view = Self { seen: checked(&host), host, focus: cx.focus_handle(), list: None, deleting: None, editor: None, discarding: false };
+        let mut view =
+            Self { seen: checked(&host), host, focus: cx.focus_handle(), list: None, deleting: None, editor: None, discarding: false, freeing: None };
         view.load(cx);
         view
     }
@@ -323,6 +326,20 @@ impl Screen for View {
             let keep = button("keep-editing", "Keep editing", Kind::Ghost, false, None, colours, cx.listener(|this, _, _, cx| this.dismiss(cx)));
             let lose = button("discard", "Discard changes", Kind::Destructive, false, None, colours, cx.listener(|this, _, _, cx| this.close(cx)));
             return Some(self.ask("Discard changes?".into(), "You have changes that aren't saved. They will be lost.", [keep, lose], colours));
+        }
+        if let Some(hours) = self.freeing {
+            let line = format!(
+                "If a guest hasn't confirmed {hours} hours before, their meeting is cancelled and the time opens up. Someone who missed our emails could lose their meeting. This applies to new bookings only, and you can turn it off any time."
+            );
+            let back = button("go-back", "Go back", Kind::Ghost, false, None, colours, cx.listener(|this, _, _, cx| this.dismiss(cx)));
+            let on = cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.dismiss(cx);
+                if let Some(editor) = this.editor.clone() {
+                    editor.update(cx, Editor::save_warned);
+                }
+            });
+            let on = button("free-times", "Turn it on", Kind::Primary, false, None, colours, on);
+            return Some(self.ask("Cancel meetings automatically?".into(), &line, [back, on], colours));
         }
         let id = self.deleting.as_ref()?;
         let Some(Ok(list)) = &self.list else { return None };
@@ -334,7 +351,7 @@ impl Screen for View {
     }
 
     fn dismiss(&mut self, cx: &mut Context<Self>) {
-        if self.deleting.take().is_some() || std::mem::take(&mut self.discarding) {
+        if self.deleting.take().is_some() || std::mem::take(&mut self.discarding) || self.freeing.take().is_some() {
             cx.notify();
         }
     }
@@ -376,6 +393,11 @@ impl View {
         }
     }
 
+    fn warn(&mut self, hours: i64, cx: &mut Context<Self>) {
+        self.freeing = Some(hours);
+        cx.notify();
+    }
+
     fn ask_delete(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.deleting = Some(id);
         window.focus(&self.focus, cx);
@@ -386,7 +408,9 @@ impl View {
     pub fn open_first(&mut self, section: Option<Section>, window: &mut Window, cx: &mut Context<Self>) {
         let row = json!({ "id": "1", "slug": "design-review", "title": "Design review", "minutes": 30, "lengths": [{ "minutes": 30 }, { "minutes": 60 }],
             "places": [{ "kind": "google_meet" }, { "kind": "phone", "caller": "owner" }], "buffer_after": 10, "min_notice": 240,
-            "change_hours": 24, "repeats": { "every": [1, 2], "max": 8 } });
+            "change_hours": 24, "repeats": { "every": [1, 2], "max": 8 }, "confirm_hours": 24, "release_hours": 4,
+            "questions": [{ "id": "q_1", "kind": "short", "label": "What should we cover?", "required": true }, { "id": "q_2", "kind": "choice", "label": "Which topic?", "required": false, "options": ["Design", "Code"] }],
+            "after_booking": { "kind": "message", "text": "Please fill in the short form before we meet.", "links": [{ "label": "Intake form", "url": "https://example.com/form" }] } });
         self.edit(Some(&row), window, cx);
         if let (Some(section), Some(editor)) = (section, &self.editor) {
             editor.update(cx, |editor, cx| editor.open(section, cx));

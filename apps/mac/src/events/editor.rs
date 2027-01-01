@@ -1,5 +1,6 @@
-//! Making or changing an event type, in place of the list. What isn't here yet opens on the web.
+//! Making or changing an event type, in place of the list.
 
+mod guests;
 pub(super) mod lines;
 
 use std::collections::{BTreeSet, HashMap};
@@ -12,19 +13,18 @@ use serde_json::{Map, Value, json};
 use super::{
     View,
     draft::{Draft, MOST, PLACES, minutes, slug_of},
-    flag,
 };
 use crate::{
     actions,
     screen::Host,
-    server::{self, Fail, Session, call},
+    server::{Fail, Session, call},
     today::muted,
     ui::{
         checkbox::chip,
         input::TextInput,
         parts::{Kind, PLUS, button, disabled_button, display},
         radio::radio,
-        row::{setting, settings},
+        row::settings,
         theme::{self, Palette},
     },
 };
@@ -48,6 +48,11 @@ pub enum Section {
     Repeats,
     Waitlist,
     Hours,
+    Questions,
+    Confirm,
+    After,
+    Who,
+    Calendar,
 }
 
 impl Section {
@@ -60,6 +65,11 @@ impl Section {
             Section::Repeats => "Repeat bookings",
             Section::Waitlist => "Waitlist",
             Section::Hours => "Hours",
+            Section::Questions => "Booking questions",
+            Section::Confirm => "Ask guests to confirm",
+            Section::After => "After booking",
+            Section::Who => "Who can book",
+            Section::Calendar => "Add new bookings to",
         }
     }
 }
@@ -71,8 +81,6 @@ pub struct Editor {
     pub id: Option<String>,
     was: Draft,
     draft: Draft,
-    /// The server takes several lengths or places only with one guest per time.
-    group: bool,
     ready: Ready,
     section: Option<Section>,
     title: Entity<TextInput>,
@@ -88,8 +96,16 @@ pub struct Editor {
     wrong: Option<String>,
     /// The open dropdown.
     picking: Option<&'static str>,
-    /// Only one guest at a time and no approval can repeat, or be moved by the guest.
-    can_repeat: bool,
+    questions: Vec<guests::Question>,
+    after: Option<guests::After>,
+    /// The connected calendar accounts, once the server said.
+    accounts: Option<Vec<Value>>,
+    /// Guests can bring others on this server.
+    colleagues: bool,
+    /// The server hears whether its emails arrived, so it can free a time.
+    hears: bool,
+    /// The owner agreed to what freeing a time means.
+    warned: bool,
     /// The sets of hours: id and name.
     sets: Vec<(String, String)>,
     /// Places unticked, with what was typed in them.
@@ -103,28 +119,14 @@ pub struct Editor {
 impl Editor {
     pub fn new(host: Host, view: WeakEntity<View>, row: Option<&Value>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let draft = row.map_or_else(Draft::new, Draft::of);
-        let field = |label: &'static str, placeholder: &'static str, text: &str, cx: &mut Context<Self>| {
-            let input = cx.new(|cx| {
-                let mut input = TextInput::new(label, placeholder, cx);
-                input.set_text(text, cx);
-                input
-            });
-            cx.observe(&input, |this: &mut Self, _, cx| this.typed(cx)).detach();
-            input
-        };
-        let title = field("Title", "Intro call", &draft.title, cx);
-        let slug = field("Link", "intro-call", &draft.slug, cx);
-        let description = cx.new(|cx| {
-            let mut input = TextInput::area("Description", "", cx);
-            input.set_text(&draft.description, cx);
-            input
-        });
-        cx.observe(&description, |this: &mut Self, _, cx| this.typed(cx)).detach();
+        let title = field("Title", "Intro call", &draft.title, false, cx);
+        let slug = field("Link", "intro-call", &draft.slug, false, cx);
+        let description = field("Description", "", &draft.description, true, cx);
         let details =
             [("phone", "number", "Your phone number"), ("in_person", "area", "Area"), ("in_person", "address", "Address"), ("link", "url", "Meeting link")]
                 .map(|(kind, key, label)| {
                     let text = draft.place(kind).and_then(|p| p[key].as_str()).unwrap_or_default().to_string();
-                    (kind, key, field(label, "", &text, cx))
+                    (kind, key, field(label, "", &text, false, cx))
                 })
                 .into();
         window.focus(&title.focus_handle(cx), cx);
@@ -133,7 +135,6 @@ impl Editor {
             view,
             id: row.and_then(|r| r["id"].as_str()).map(Into::into),
             was: draft.clone(),
-            group: row.and_then(|r| r["seats"].as_i64()).unwrap_or(1) > 1,
             ready: Ready { meet: true, zoom: true, teams: Some(true) },
             section: None,
             title,
@@ -144,7 +145,12 @@ impl Editor {
             notice_hours: draft.more["min_notice"].as_i64().is_some_and(|n| n != 0 && n % 60 == 0),
             wrong: None,
             picking: None,
-            can_repeat: row.is_none_or(|r| r["seats"].as_i64().unwrap_or(1) < 2 && !flag(r, "requires_approval")),
+            questions: Vec::new(),
+            after: None,
+            accounts: None,
+            colleagues: false,
+            hears: false,
+            warned: false,
             sets: Vec::new(),
             unticked: HashMap::new(),
             offered: [15, 30, 45, 60].into_iter().chain(draft.lengths.iter().copied()).collect(),
@@ -152,7 +158,9 @@ impl Editor {
             other: None,
             saving: false,
         };
-        editor.numbers = lines::NUMBERS.iter().map(|n| (n.key, field(n.name(), n.empty(), &editor.number_text(n.key), cx))).collect();
+        editor.numbers = lines::NUMBERS.iter().map(|n| (n.key, field(n.name(), n.empty(), &editor.number_text(n.key), false, cx))).collect();
+        editor.after = Some(guests::After::new(&editor.draft.more["after_booking"], cx));
+        editor.load_questions(cx);
         editor.ask_ready(cx);
         editor
     }
@@ -163,18 +171,27 @@ impl Editor {
         if crate::pictures::taking() {
             (self.ready.zoom, self.ready.teams) = (false, Some(false));
             self.sets = [("first", "Working hours"), ("evenings", "Evenings")].map(|(id, name)| (id.into(), name.into())).into();
+            (self.colleagues, self.hears) = (true, true);
+            self.accounts = Some(vec![
+                json!({ "connection_id": "a", "provider": "google", "account": "sam@example.com", "gets_new_bookings": true, "new_events_calendar": "1",
+                "calendars": [{ "id": "1", "name": "Work", "can_edit": true }, { "id": "2", "name": "Clients", "can_edit": true }] }),
+            ]);
             self.start_with_meet();
             return;
         }
         let Some(session) = self.host.session() else { return };
         let work = cx.background_executor().spawn(async move {
             let ask = |tool| call(&session, tool, &json!({})).ok().map(|mut reply| reply["result"].take());
-            (ask("list_calendars"), ask("zoom_status"), ask("list_hours"))
+            (ask("list_calendars"), ask("zoom_status"), ask("list_hours"), ask("get_profile"))
         });
         cx.spawn(async move |this, cx| {
-            let (calendars, zoom, hours) = work.await;
+            let (calendars, zoom, hours, me) = work.await;
             this.update(cx, |this, cx| {
+                if let Some(me) = me {
+                    (this.colleagues, this.hears) = (me["colleague_guests"] == "on", me["email_results"] == "on");
+                }
                 if let Some(c) = calendars {
+                    this.accounts = c["calendars"].as_array().cloned();
                     this.ready.meet = c["meet_ready"] == true;
                     this.ready.teams = (c["can_connect"]["outlook"] == true).then_some(c["teams_ready"] == true);
                     this.start_with_meet();
@@ -221,6 +238,7 @@ impl Editor {
             }
         }
         self.read_numbers(cx);
+        self.read_guests(cx);
         cx.notify();
     }
 
@@ -260,6 +278,11 @@ impl Editor {
             Ok(args) => args,
             Err(words) => return self.host.say(words, cx),
         };
+        // Cancelling a guest's meeting by itself is asked about first, each time it's turned on.
+        if let Some(hours) = self.draft.frees().filter(|_| !std::mem::take(&mut self.warned) && self.was.more["release_hours"].is_null()) {
+            self.view.update(cx, |view, cx| view.warn(hours, cx)).ok();
+            return;
+        }
         let Some(session) = self.host.session() else { return self.host.say(actions::NOT_READ, cx) };
         self.saving = true;
         let id = self.id.clone();
@@ -292,7 +315,7 @@ impl Editor {
     }
 
     fn lengths(&self, colours: Palette, cx: &mut Context<Self>) -> Div {
-        let full = self.draft.lengths.len() >= MOST || (self.group && !self.draft.lengths.is_empty());
+        let full = self.draft.lengths.len() >= MOST || (self.group() && !self.draft.lengths.is_empty());
         let chips = self.offered.iter().map(|&n| {
             let on = self.draft.lengths.contains(&n);
             let tick = cx.listener(move |this, on: &bool, _, cx| {
@@ -325,11 +348,11 @@ impl Editor {
             .child(div().flex().flex_wrap().gap(px(8.)).children(chips))
             .child(div().flex().child(another))
             .child(muted("Tick every length you offer. Guests pick one when they book.".into(), 12., colours))
-            .children(self.group.then(|| muted("This only works with one guest per time.".into(), 12., colours)))
+            .children(self.group().then(|| muted("This only works with one guest per time.".into(), 12., colours)))
     }
 
     fn places(&self, colours: Palette, cx: &mut Context<Self>) -> Div {
-        let shut = self.group && !self.draft.places.is_empty();
+        let shut = self.group() && !self.draft.places.is_empty();
         let ready = |kind: &str| match kind {
             "google_meet" => self.ready.meet,
             "zoom" => self.ready.zoom,
@@ -380,16 +403,35 @@ impl Editor {
             .child(div().flex().flex_col().children(missing))
     }
 
-    fn lines(&self, colours: Palette, cx: &mut Context<Self>) -> Div {
-        let folder = self.host.folder.clone();
-        let web = move |_: &ClickEvent, _: &mut Window, cx: &mut gpui::App| {
-            if let Some(server) = server::chosen(&folder) {
-                cx.open_url(&format!("{server}/dashboard#events"));
-            }
-        };
-        let more = self.id.is_some().then(|| setting("more", "More settings", "On the web", colours, web));
-        settings(colours, self.all_lines(colours, cx).into_iter().chain(more))
+    /// Several guests share a time.
+    fn group(&self) -> bool {
+        self.draft.group()
     }
+
+    fn approves(&self) -> bool {
+        self.draft.more["requires_approval"] == true
+    }
+
+    fn can_repeat(&self) -> bool {
+        self.draft.can_repeat()
+    }
+
+    /// The owner read what freeing a time means, and said yes.
+    pub(super) fn save_warned(&mut self, cx: &mut Context<Self>) {
+        self.warned = true;
+        self.save(cx);
+    }
+}
+
+/// A field whose every change is read.
+fn field(label: &'static str, placeholder: &'static str, text: &str, many: bool, cx: &mut Context<Editor>) -> Entity<TextInput> {
+    let input = cx.new(|cx| {
+        let mut input = if many { TextInput::area(label, placeholder, cx) } else { TextInput::new(label, placeholder, cx) };
+        input.set_text(text, cx);
+        input
+    });
+    cx.observe(&input, |this: &mut Editor, _, cx| this.typed(cx)).detach();
+    input
 }
 
 /// Makes it or saves the changes, and only counts the server's yes.
@@ -433,7 +475,7 @@ impl Render for Editor {
                 .flex_col()
                 .gap(px(20.))
                 .child(head(div().child(Self::done(colours, cx))))
-                .children((!matches!(section, Section::Link | Section::Description | Section::Hours)).then(|| {
+                .children((!matches!(section, Section::Link | Section::Description | Section::Hours | Section::Calendar)).then(|| {
                     div()
                         .id("section")
                         .role(Role::Heading)
@@ -472,7 +514,13 @@ impl Render for Editor {
             .child(self.lengths(colours, cx))
             .child(self.places(colours, cx));
         // A narrow window puts the lines under the rest.
-        let columns = div().flex().flex_wrap().items_start().gap(px(28.)).child(left).child(div().flex_1().min_w(px(320.)).child(self.lines(colours, cx)));
+        let columns = div()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .gap(px(28.))
+            .child(left)
+            .child(div().flex_1().min_w(px(320.)).child(settings(colours, self.all_lines(colours, cx))));
         div().flex().flex_col().gap(px(20.)).child(head(buttons)).child(columns)
     }
 }
@@ -512,15 +560,37 @@ mod typing {
 
     use super::*;
 
-    #[gpui::test]
-    fn the_link_follows_the_title_until_it_is_typed_and_a_bad_number_is_named(cx: &mut TestAppContext) {
-        let host = Host {
+    fn host() -> Host {
+        Host {
             folder: std::env::temp_dir().join("calvio-no-server"),
             shown: std::sync::Arc::default(),
             ask: std::sync::mpsc::channel().0,
             shell: WeakEntity::new_invalid(),
-        };
-        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(host, WeakEntity::new_invalid(), None, window, cx));
+        }
+    }
+
+    #[gpui::test]
+    fn reading_every_field_changes_nothing(cx: &mut TestAppContext) {
+        let row = json!({ "id": "1", "title": "Review", "slug": "review", "minutes": 30, "min_notice": 120, "buffer_after": 10, "change_hours": 24, "seats": 1,
+            "repeats": { "every": [1], "max": 4 }, "confirm_hours": 24, "release_hours": 4, "location": { "kind": "phone", "caller": "guest", "number": "+1 555 0100" },
+            "questions": [{ "id": "q", "kind": "choice", "label": "Topic", "required": true, "options": ["A", "B"] }],
+            "after_booking": { "kind": "redirect", "url": "https://example.com", "pass": ["start"], "sends_to": "https://example.com/?start=1" } });
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(host(), WeakEntity::new_invalid(), Some(&row), window, cx));
+        editor.update(cx, Editor::typed);
+        editor.read_with(cx, |e, _| {
+            assert_eq!(e.draft, e.was);
+            assert!(!e.dirty());
+        });
+        editor.update(cx, |e, cx| {
+            e.questions[0].label.update(cx, |field, cx| field.set_text("Subject", cx));
+        });
+        cx.run_until_parked();
+        editor.read_with(cx, |e, _| assert_eq!((e.dirty(), e.draft.more["questions"][0]["label"].as_str()), (true, Some("Subject"))));
+    }
+
+    #[gpui::test]
+    fn the_link_follows_the_title_until_it_is_typed_and_a_bad_number_is_named(cx: &mut TestAppContext) {
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(host(), WeakEntity::new_invalid(), None, window, cx));
         let slug = |cx: &mut VisualTestContext| editor.read_with(cx, |e, _| e.draft.slug.clone());
         editor.read_with(cx, |e, _| assert!(!e.dirty(), "nothing typed yet"));
         cx.simulate_input("Team Sync");
