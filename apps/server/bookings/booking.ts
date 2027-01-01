@@ -77,20 +77,33 @@ export async function checkGuest(db: D1Database, user: User, et: EventType, a: G
   return { name, email, answers, own, guestTz, location };
 }
 
+/** How long after a booking the same guest asking again counts as the same press, its answer lost. */
+const PRESSED_AGAIN_MS = 10 * 60_000;
+
 /** guest: they book for themselves, rather than the owner for them. */
 /** mates: the others who join, for a team event type everyone hosts. They have to be free too. */
 /** room: the plan's monthly booking limit, checked in the insert so parallel requests can't pass it. */
 export async function book(db: D1Database, cal: Calendar, user: User, et: EventType, a: GuestInput, linkKey = "", guest = false, room?: Room, from?: FromForm | null, mates: User[] = []) {
   const start = typeof a.start === "number" ? a.start : Date.parse(a.start);
   const { name, email, answers, own, guestTz, location } = await checkGuest(db, user, et, a, guest, from, 1, mates);
-  await checkTime(db, cal, user, et, start, "", mates);
-  // After the time is known to be open, so a try that fails doesn't count against a colleague.
-  const others = guest ? await colleagues(db, [user, ...mates], et, location, email, a.guests) : [];
   const b: Booking = {
     id: "bk_" + crypto.randomUUID(), event_type_id: et.id, user_id: user.id, start_utc: start, end_utc: start + et.minutes * 60_000,
     guest_name: name, guest_email: email, status: et.requires_approval ? "pending" : "confirmed", created_at: Date.now(), answers,
     location, meet_url: location?.kind === "link" ? location.url : null, guest_lang: keepLang(user, a.guest_lang),
   };
+  // A seat in a group is taken once by one guest. Asking again gets no manage link: a name and an email don't prove who is asking.
+  const group = guest && et.seats > 1, mine = [et.id, b.start_utc, email, name, b.created_at - PRESSED_AGAIN_MS] as const;
+  const MINE = "event_type_id = ? AND start_utc = ? AND guest_email = ? AND guest_name = ? AND created_at > ? AND made_by IS 'guest' AND status IN ('confirmed', 'pending')";
+  const seated = async () => {
+    const had = group ? await db.prepare(`SELECT id, status, meet_url FROM bookings WHERE ${MINE}`).bind(...mine).first<Pick<Booking, "id" | "status" | "meet_url">>() : null;
+    return had && { ...b, ...had, manage_token: "" };
+  };
+  // Before the time is checked: their own seat may have been the last.
+  const had = group ? await seated() : null;
+  if (had) return had;
+  await checkTime(db, cal, user, et, start, "", mates);
+  // After the time is known to be open, so a try that fails doesn't count against a colleague.
+  const others = guest ? await colleagues(db, [user, ...mates], et, location, email, a.guests) : [];
   // Derived from the access key, so later emails can carry the link while only its hash is stored.
   const token = linkKey ? await manageToken(linkKey, b.id) : newToken();
   // One statement, so two people racing can't both win. It re-checks the overlap, each booking padded by its own buffers, with everything but this time's own
@@ -109,14 +122,14 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
        AND ${caps.sql}
        AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
        AND (? = 0 OR (SELECT COUNT(*) FROM bookings WHERE user_id = ? AND guest_email = ? AND status = 'pending' AND start_utc > ?) < ?)
-       AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?)`,
+       AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?)${group ? ` AND NOT EXISTS (SELECT 1 FROM bookings WHERE ${MINE})` : ""}`,
   ).bind(b.id, b.event_type_id, b.user_id, b.start_utc, b.end_utc, b.guest_name, b.guest_email, ...answered.binds, JSON.stringify(location), b.meet_url, await hashToken(token), guestTz, b.created_at, b.status, b.created_at, guest ? "guest" : "owner", b.guest_lang ?? null, et.change_hours ?? null, et.max_moves ?? null, et.id, et.id, b.start_utc,
     // Only a group session shares its time. For a team, someone else may hold a meeting at the same start that one of these people joins.
     ...takes(busy, b.start_utc, b.end_utc), b.end_utc + et.buffer_after * 60_000, b.start_utc - et.buffer_before * 60_000, et.team_id ? "" : et.id, b.start_utc,
     et.id, user.id, b.start_utc, et.seats,
     ...caps.binds, et.id,
     hold, user.id, email, b.created_at, HOLDS_PER_GUEST,
-    room?.max ?? null, user.id, since, room?.max ?? null),
+    room?.max ?? null, user.id, since, room?.max ?? null, ...(group ? mine : [])),
     ...(from ? [db.prepare("UPDATE form_responses SET booking_id = ?1 WHERE id = ?2 AND user_id = ?3 AND booking_id IS NULL AND EXISTS (SELECT 1 FROM bookings WHERE id = ?1)").bind(b.id, from.id, user.id)] : []),
     ...mates.map((m) => db.prepare("INSERT INTO booking_hosts (booking_id, user_id) SELECT id, ? FROM bookings WHERE id = ?").bind(m.id, b.id)),
     ...others.map((e) => db.prepare("INSERT INTO booking_guests (booking_id, email) SELECT id, ? FROM bookings WHERE id = ?").bind(e, b.id)),
@@ -124,6 +137,9 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
     // For the calendar entry, read here rather than on a trip of its own.
     db.prepare(`SELECT ${timeHidden()} AS hidden`).bind(et.id, et.id, b.start_utc)]);
   const res = done[0], hidden = (done.at(-1)!.results[0] as { hidden: number }).hidden === 1;
+  // Both presses were on their way at once.
+  const twin = res.meta.changes !== 1 ? await seated() : null;
+  if (twin) return twin;
   if (res.meta.changes !== 1 && hold) {
     const held = await db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND guest_email = ? AND status = 'pending' AND start_utc > ?")
       .bind(user.id, email, b.created_at).first<{ n: number }>();

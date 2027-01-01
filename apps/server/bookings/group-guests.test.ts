@@ -252,3 +252,26 @@ test("the privacy page says a host can hide guests from each other", async () =>
   const w = await world();
   assert.ok((await text(w, "/privacy")).includes("When a meeting has more than one guest, they can see each other's name and email there, unless the host has hidden them."));
 });
+
+test("pressing Book again after a lost answer takes one seat, and gives no second link or mail", async () => {
+  const w = await world();
+  await w.type(false);
+  const press = async (name: string, email: string) => {
+    const res = await w.req("/api/book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "ava", slug: "group", start: w.start, name, email, timezone: "UTC" }) });
+    return { status: res.status, ...(await res.json()) as { id: string; manage_url?: string; error?: string } };
+  };
+  const rows = () => (w.raw.prepare("SELECT COUNT(*) AS n FROM bookings").get() as { n: number }).n;
+  const mails = () => (w.raw.prepare("SELECT COUNT(*) AS n FROM emails").get() as { n: number }).n;
+  // Both on their way at once.
+  const both = await Promise.all([press("Gia", "gia@example.com"), press("Gia", "gia@example.com")]);
+  assert.deepEqual([both.map((r) => r.status), rows(), both[0].id === both[1].id, both.filter((r) => r.manage_url).length], [[201, 201], 1, true, 1]);
+  // Someone else on the same address gets a seat of their own.
+  assert.equal((await press("Gia's son", "gia@example.com")).status, 201);
+  assert.equal((await press("Hal", "hal@example.com")).status, 201);
+  // The session is full now, and a guest already on it still hears they are booked.
+  const sent = mails(), again = await press("Gia", "GIA@example.com");
+  assert.deepEqual([again.status, again.id, again.manage_url, rows(), mails()], [201, both[0].id, undefined, 3, sent]);
+  // Long after, it isn't a lost answer any more.
+  w.raw.exec("UPDATE bookings SET created_at = created_at - 3600000");
+  assert.equal((await press("Gia", "gia@example.com")).status, 400);
+});
