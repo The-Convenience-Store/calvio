@@ -19,9 +19,9 @@ export async function linkZoomMeetings(db: D1Database, cal: Calendar, now = Date
   if (!cal.zoom) return;
   // One a session, whatever its size. Not one the calendar retry will make, nor one whose request may still be at it.
   const due = (await db.prepare(`SELECT b.*, 'zoom:' || b.event_type_id || ':' || CASE WHEN e.seats > 1 THEN b.start_utc ELSE b.id END AS lock, e.seats AS seats
-    FROM bookings b JOIN event_types e ON e.id = b.event_type_id JOIN zoom_connections z ON z.user_id = b.user_id AND z.broken_at IS NULL
+    FROM zoom_connections z CROSS JOIN bookings b ON b.user_id = z.user_id JOIN event_types e ON e.id = b.event_type_id
     LEFT JOIN meeting_locks l ON l.key = 'zoom:' || b.event_type_id || ':' || CASE WHEN e.seats > 1 THEN b.start_utc ELSE b.id END
-    WHERE b.status = 'confirmed' AND json_extract(b.location, '$.kind') = 'zoom' AND json_extract(b.location, '$.meeting_id') IS NULL
+    WHERE z.broken_at IS NULL AND +b.status = 'confirmed' AND json_extract(b.location, '$.kind') = 'zoom' AND json_extract(b.location, '$.meeting_id') IS NULL
       AND b.start_utc > ?1 - ${DAY} AND b.end_utc > ?1 AND b.calendar_retry_at IS NULL AND b.scheduled_at <= ?2 AND (l.at IS NULL OR l.at <= ?3)
     GROUP BY lock ORDER BY l.at IS NOT NULL, l.at, b.start_utc LIMIT ${A_RUN}`).bind(now, now - 10 * MIN, now - APART).all<Booking & { lock: string; seats: number }>()).results;
   let failed: unknown;
