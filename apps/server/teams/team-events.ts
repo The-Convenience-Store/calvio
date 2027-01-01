@@ -87,9 +87,9 @@ export async function openTypes(env: Env, t: TeamPage) {
   return types.filter((e) => !e.hidden && (!live || live.has(e.id)));
 }
 
-/** A team event type from its link, with who hosts it. */
-export async function findTeamEvent(env: Env, handle: string, slug: string) {
-  const team = await findTeam(env, handle), et = team && (await typesOf(env, team.team_id)).find((e) => e.slug === slug);
+/** A team event type from its link, with who hosts it. known is its team, when it is already read. */
+export async function findTeamEvent(env: Env, handle: string, slug: string, known?: TeamPage) {
+  const team = known ?? await findTeam(env, handle), et = team && (await typesOf(env, team.team_id)).find((e) => e.slug === slug);
   need(team && et, "No such event", 404);
   return { team, et, hosts: await hostsOf(env, team, et.id) };
 }
