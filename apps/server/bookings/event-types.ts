@@ -110,7 +110,7 @@ export async function uniqueSlug<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** An ending that opens another page on an owner's own web address (onOwnAddress in index.ts). A SlugTaken, so a member's copy gets a number instead. Leave out handle when it's no one's link yet. */
+/** An ending that opens another page on an owner's own web address (onOwnAddress in domains/own-address.ts). A SlugTaken, so a member's copy gets a number instead. Leave out handle when it's no one's link yet. */
 function needOpens(slug: string, handle?: string) {
   if (slug === "privacy" || slug === "terms" || slug === handle) throw new SlugTaken("Pick another ending for this link, because privacy, terms and your own handle open other pages.");
 }
@@ -124,8 +124,8 @@ export async function needPlace(db: D1Database, teamId: string, to: Location | n
   need(!places || (to && places.includes(to.kind)), `Your team only allows ${nameList((places ?? []).map((k) => PLACES[k]), "or")} as the meeting place`);
 }
 
-/** meetReady: Google Calendar is connected, so Google Meet can be the location. It's also the default then. zoomReady: the same for Zoom. */
-/** room: the plan's event type limit, checked in the insert so parallel requests can't pass it. */
+/** meetReady: Google Calendar is connected, so Google Meet can be the location. It's also the default then. zoomReady: the same for Zoom.
+ * room: the plan's event type limit, checked in the insert so parallel requests can't pass it. */
 export async function createEventType(db: D1Database, user: User, a: EventInput, meetReady = false, zoomReady = false, teamsReady = false, room?: Room, team: string | null = null, managed: string | null = null) {
   need(Boolean(team) === (a.mode != null), "mode is only for a team's event types");
   const location = a.location === undefined ? (meetReady ? { kind: "google_meet" as const } : null) : checkPlaces(a.location, meetReady, zoomReady, teamsReady);

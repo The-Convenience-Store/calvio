@@ -80,9 +80,9 @@ export async function checkGuest(db: D1Database, user: User, et: EventType, a: G
 /** How long after a booking the same guest asking again counts as the same press, its answer lost. */
 const PRESSED_AGAIN_MS = 10 * 60_000;
 
-/** guest: they book for themselves, rather than the owner for them. */
-/** mates: the others who join, for a team event type everyone hosts. They have to be free too. */
-/** room: the plan's monthly booking limit, checked in the insert so parallel requests can't pass it. */
+/** guest: they book for themselves, rather than the owner for them.
+ * mates: the others who join, for a team event type everyone hosts. They have to be free too.
+ * room: the plan's monthly booking limit, checked in the insert so parallel requests can't pass it. */
 export async function book(db: D1Database, cal: Calendar, user: User, et: EventType, a: GuestInput, linkKey = "", guest = false, room?: Room, from?: FromForm | null, mates: User[] = []) {
   const start = typeof a.start === "number" ? a.start : Date.parse(a.start);
   const { name, email, answers, own, guestTz, location } = await checkGuest(db, user, et, a, guest, from, 1, mates);

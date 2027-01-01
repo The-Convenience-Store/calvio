@@ -3,7 +3,7 @@ import { type User } from "../bookings/booking.ts";
 import { THEME, brandStyle, esc, marks, tabIcon } from "./theme.ts";
 import { LANGS, now, say, scriptWords } from "./words.ts";
 
-/** Loads the bot check. On an owner's own web address index.ts swaps it for a frame from this server's address. */
+/** Loads the bot check. On an owner's own web address pages/bot-check.ts swaps it for a frame from this server's address. */
 export const BOT_CHECK_SCRIPT = `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`;
 /** Title and social preview tags, so a shared link shows a clean card. unlisted: a page only one guest has, never for search engines. */
 export function shareTags(origin: string, path: string, title: string, description: string, user: User, unlisted = false) {

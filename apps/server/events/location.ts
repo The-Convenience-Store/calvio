@@ -1,5 +1,5 @@
 // Where a meeting happens. Stored as JSON on the event type and copied onto each booking.
-import { UserError } from "../bookings/booking.ts";
+import { UserError } from "../bookings/base.ts";
 import { say } from "../pages/words.ts";
 
 export type Location =

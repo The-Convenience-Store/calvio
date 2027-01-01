@@ -20,8 +20,8 @@ async function joinMeeting(db: D1Database, cal: Calendar, user: User, et: EventT
   return !!b.calendar_event_id;
 }
 
-/** A confirmed booking's Zoom meeting and calendar event. It stands even if these fail: the guest has their time and the owner sees it. */
-/** hidden: already read with the booking. A shared time reads it again, after waiting its turn. */
+/** A confirmed booking's Zoom meeting and calendar event. It stands even if these fail: the guest has their time and the owner sees it.
+ * hidden: already read with the booking. A shared time reads it again, after waiting its turn. */
 export async function addMeeting(db: D1Database, cal: Calendar, user: User, et: EventType, b: Booking, hidden?: boolean) {
   if (et.seats <= 1) return makeMeeting(db, cal, user, et, b, hidden);
   // Two guests confirmed at once into a new session: one makes the meeting while the other waits, then joins it.

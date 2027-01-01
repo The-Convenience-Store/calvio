@@ -133,8 +133,8 @@ export async function keepLive(env: Env, user: User, id: unknown) {
   return { live: !after || after.has(String(id)), now_paused: titles };
 }
 
-/** Refuses one more of `meter` when the plan is full. */
-/** Returns the room left, for the insert to check again, since parallel requests can all pass this count. */
+/** Refuses one more of `meter` when the plan is full.
+ * Returns the room left, for the insert to check again, since parallel requests can all pass this count. */
 export async function needRoom(env: Env, user: User, meter: Meter, { guest = false } = {}): Promise<Room | undefined> {
   const plan = await planOf(env, user);
   const max = plan?.limits[meter];

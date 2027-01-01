@@ -106,7 +106,7 @@ export async function updateProfile(env: Env, user: User, a: { name?: unknown; h
     const taken = await env.DB.prepare(`SELECT 1 FROM users WHERE handle = ?1 AND id != ?2 UNION SELECT 1 FROM old_handles WHERE handle = ?1 AND user_id != ?2
       UNION SELECT 1 FROM held_handles WHERE handle = ?1 AND until > ?3`).bind(handle, user.id, Date.now()).first();
     need(!taken, "That handle is taken. Pick another.");
-    // On the owner's own web address it would open their front page instead (needOpens in booking.ts).
+    // On the owner's own web address it would open their front page instead (needOpens in bookings/event-types.ts).
     need(!await env.DB.prepare("SELECT 1 FROM event_types WHERE user_id = ? AND slug = ? AND active = 1").bind(user.id, handle).first(),
       "One of your booking links ends in that. Pick another handle, or change that link first.");
     // Refused rather than dropping the oldest: a dropped handle's links would break, and someone else could take it.

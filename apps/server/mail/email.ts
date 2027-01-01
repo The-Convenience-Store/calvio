@@ -554,8 +554,8 @@ const OLDEST = 3 * DAY_MS;
 const turn = (now: number) => `CASE WHEN emails.id LIKE 'moved:%' THEN created_at ELSE COALESCE((SELECT MIN(CASE WHEN b.start_utc > ${now} THEN b.start_utc ELSE emails.created_at + ${OLDEST} END, emails.created_at + ${OLDEST})
   FROM bookings b WHERE b.id = emails.booking_id), created_at) END`;
 
-/** Sends what's due. Rows are claimed first, so two runs at once never send the same email. */
-/** stands: offerStands from waitlist.ts, which the scheduled run passes in. Offers are left waiting without it, since they're checked right before they go. */
+/** Sends what's due. Rows are claimed first, so two runs at once never send the same email.
+ * stands: offerStands from waitlist.ts, which the scheduled run passes in. Offers are left waiting without it, since they're checked right before they go. */
 export async function flush(env: Env, send: Sender = mailer(env), limit = 20, stands?: (env: Env, id: string, start: number) => Promise<boolean>) {
   const key = linkKey(env);
   if (!emailOn(env) || !key) return 0;
