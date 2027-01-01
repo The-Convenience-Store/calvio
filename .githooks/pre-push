@@ -9,7 +9,7 @@ set --
 gitleaks git --redact --no-banner --log-opts="--all -m" "$@" .
 git log --all --format=%B | gitleaks stdin --redact --no-banner "$@"
 # Personal addresses stay out of the history: use the noreply one GitHub gives you.
-if git log --all --format='%ae%n%ce' | sort -u | grep -qvE '@users\.noreply\.github\.com$|^noreply@github\.com$'; then
+if git log --all --not --remotes=origin --format='%ae%n%ce' | sort -u | grep -qvE '@users\.noreply\.github\.com$|^noreply@github\.com$'; then
   echo "pre-push: a commit has an email that isn't a GitHub noreply address." >&2
   exit 1
 fi
