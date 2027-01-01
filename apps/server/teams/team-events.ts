@@ -132,12 +132,24 @@ export async function bookTeam(env: Env, found: Found, a: Parameters<typeof B.bo
   need(!live || live.has(et.id), `${team.name} can't take new bookings right now. Try again later.`, 402);
   const take = async (h: User, mates: User[] = []) => ({ host: h, mates, b: await B.book(env.DB, cal, h, et, a, key, guest, await needRoom(env, h, "bookings_per_month", { guest: true }), null, mates) });
   if (et.mode === "collective") return take(hosts[0], hosts.slice(1));
-  let why: unknown;
-  for (const h of await inTurn(env, found)) {
-    try { return await take(h); } catch (e) {
+  const order = await inTurn(env, found), free = new Set<string>();
+  let why: UserError | undefined, asked = false;
+  for (let i = 0; i < order.length; i++) {
+    // The busy are only tried to find something better to say than a full plan.
+    if (asked && why!.status !== 402 && !free.has(order[i].id)) break;
+    try { return await take(order[i]); } catch (e) {
       if (!(e instanceof UserError)) throw e;
       // Being too busy says more to a guest than a host's plan being full.
       if (!why || e.status !== 402) why = e;
+    }
+    if (i === 0 && order.length > 1) {
+      // Everyone left is asked together, so each busy one doesn't cost the guest another wait. If that fails they are tried in turn.
+      const rest = order.slice(1), start = typeof a.start === "number" ? a.start : Date.parse(a.start);
+      const times = await B.openSlotsOf(env.DB, cal, rest.map((h): [User, EventType] => [h, et]), start, 1).catch(() => null);
+      if (!times) continue;
+      rest.forEach((h, j) => { const t = times[j]; if (t.status === "fulfilled" && t.value.slots.includes(start)) free.add(h.id); });
+      order.splice(1, rest.length, ...rest.sort((x, y) => Number(free.has(y.id)) - Number(free.has(x.id))));
+      asked = true;
     }
   }
   throw why;
