@@ -910,48 +910,58 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
   return err(404, "Not found");
 }
 
+/** What every answer carries. A page that sets its own referrer rule keeps it. Only our own host says to stay on https:
+ * an owner's address is theirs to decide for. */
+function hardened(req: Request, env: B.Env, res: Response) {
+  const out = new Response(res.body, res), url = new URL(req.url);
+  out.headers.set("X-Content-Type-Options", "nosniff");
+  if (!out.headers.has("Referrer-Policy")) out.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (url.protocol === "https:" && URL.canParse(env.APP_URL ?? "") && url.host === new URL(env.APP_URL!).host) out.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return out;
+}
+
 export default {
   async fetch(req: Request, env: B.Env, ctx: ExecutionContext): Promise<Response> {
     try {
       const url = new URL(req.url), per = { ...env, origin: new URL(URL.canParse(env.APP_URL ?? "") ? env.APP_URL! : req.url).origin, waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p), local: S.isLocal(env, req.url) };
       // With owners' own web addresses on, any address but this server's is one of theirs or nothing.
       const own = B.ownAddresses(env) && url.host !== new URL(env.APP_URL!).host;
-      return await inGuestWords(req, env, own ? await onOwnAddress(req, per, url) : await route(req, per));
+      return hardened(req, env, await inGuestWords(req, env, own ? await onOwnAddress(req, per, url) : await route(req, per)));
     } catch (e) {
-      if (e instanceof B.UserError) return inGuestWords(req, env, err(e.status, e.message, e.code));
-      console.error(e);
-      return inGuestWords(req, env, err(500, "Something went wrong"));
+      if (!(e instanceof B.UserError)) console.error(e);
+      return hardened(req, env, await inGuestWords(req, env, e instanceof B.UserError ? err(e.status, e.message, e.code) : err(500, "Something went wrong")));
     }
   },
   // Every few minutes: send what's waiting, retries included, then decline requests nobody answered, queue due reminders and send those.
   async scheduled(event: ScheduledController, env: B.Env, ctx: ExecutionContext) {
     // The every-minute run has its own share of database queries. It only queues and sends.
-    // shortcut: about 500 reminders in 5 minutes; past that, queue them in bulk or move to Cloudflare Queues.
+    // shortcut: about 500 reminders in 5 minutes, 50 a minute with the EMAIL binding; past that, move to Cloudflare Queues.
     if (event.cron === "* * * * *") return ctx.waitUntil((async () => {
       await queueReminders(env);
       const until = Date.now() + 50_000;
-      while (await flush(env, undefined, 50, offerStands) === 50 && Date.now() < until);
+      // With the EMAIL binding a send is one of the run's 1,000 calls to Cloudflare, and a mail that can't be marked sent goes
+      // twice. So it sends one batch a run. Resend is stopped earlier, by the limit on calls out.
+      while (await flush(env, undefined, 50, offerStands) === 50 && !env.EMAIL && Date.now() < until);
     })().catch((e) => console.error("reminder job failed", e)));
     ctx.waitUntil((async () => {
-      const until = Date.now() + 4 * 60_000;
       // Each step stands alone: one that fails is logged, the rest still run, and the next run tries it again.
       const each = async (steps: [string, () => unknown][]) => {
         for (const [name, step] of steps) try { await step(); } catch (e) { console.error("background step failed", name, e); }
       };
       // Keep sending while full batches go out, for a few minutes, so a busy hour doesn't wait for later runs.
       const drain = (batch: () => Promise<number>) => async () => { while (await batch() === 50 && Date.now() < until); };
-      const send = () => each([
-        ["email", drain(() => flush(env, undefined, 50, offerStands))],
-        ["webhooks", drain(() => flushHooks(env, 50))],
-      ]);
-      await each([["visitor addresses", () => B.forgetAddresses(env.DB)], ["old visits", () => pruneVisits(env.DB)]]);
-      // First, so a run that stops early in the work below has already sent what was waiting.
-      await send();
+      const email = () => flush(env, undefined, 50, offerStands), webhooks = () => flushHooks(env, 50);
+      // Calendar retries go before any sending: a run only gets so many calls out, and waiting mail would use them all.
+      await each([["visitor addresses", () => B.forgetAddresses(env.DB)], ["old visits", () => pruneVisits(env.DB)],
+        ["calendar retries", () => B.retryCalendar(env.DB, ownerCalendar(env))]]);
+      // Counted from here, so slow calendars don't take the time the rest of the run has.
+      const until = Date.now() + 4 * 60_000;
+      // One batch first, so a run that stops early in the work below has already sent what was waiting longest.
+      await each([["email", email], ["webhooks", webhooks]]);
       await each([
         ["expired requests", async () => { for (const id of await B.expireRequests(env.DB)) await notify(env, "declined", id, { by: "owner", reason: B.EXPIRED }); }],
         ["domains", () => D.checkDue(env)],
         ["repeating bookings", () => finishRuns(env)],
-        ["calendar retries", () => B.retryCalendar(env.DB, ownerCalendar(env))],
         ["missed emails", () => queueMissed(env)],
         ["reminders", () => queueReminders(env)],
         ["workflows", () => queueWorkflows(env, until)],
@@ -959,7 +969,8 @@ export default {
         ["unconfirmed", () => releaseUnconfirmed(env)],
         ["waitlist", () => offerTimes(env, until)],
       ]);
-      await send();
+      // The rest of what's waiting, now that the work above has had its share. No second batch with the EMAIL binding, as above.
+      await each([["email", env.EMAIL ? () => {} : drain(email)], ["webhooks", drain(webhooks)]]);
       await each([
         ["old webhooks", () => pruneHooks(env.DB)],
         ["polls", () => tidyPolls(env.DB)],

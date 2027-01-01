@@ -95,6 +95,9 @@ export async function payloadFor(env: Env, bookingId: string) {
   };
 }
 
+/** Cloudflare stopped the run from making more calls. Nothing was tried, so it counts against nothing. */
+export const outOfCalls = (e: unknown) => /Too many (subrequests|API requests)/.test(`${e} ${(e as { cause?: unknown } | null)?.cause}`);
+
 /** Queues a delivery to each of the owner's webhooks that wants this event, and to those of the host who had it before. Never fails what the guest or owner was doing. */
 export async function queueHooks(env: Env, event: Exclude<HookEvent, "guest_deleted" | "form_submitted">, bookingId: string, more: object = {}, before?: string) {
   try {
@@ -109,8 +112,9 @@ export async function queueHooks(env: Env, event: Exclude<HookEvent, "guest_dele
 export const queueFormHook = (env: Env, userId: string, responseId: string, body: object) => queue(env, "form_submitted", userId, body, responseId)
   .catch((e) => console.error("webhooks not queued", "form_submitted", responseId, e));
 
-/** Tells the owner's webhooks which bookings lost their guest, so receivers can delete their copies. Never who it was. */
-export const queueGuestDeleted = (env: Env, userId: string, bookings: string[]) => queue(env, "guest_deleted", userId, { bookings }, null)
+/** Tells the owner's webhooks which bookings lost their guest, so receivers can delete their copies. Never who it was.
+ * The timer sends it, after the rest: flushHooks holds it. */
+export const queueGuestDeleted = (env: Env, userId: string, bookings: string[]) => queue({ ...env, waitUntil: undefined }, "guest_deleted", userId, { bookings }, null)
   .catch((e) => console.error("webhooks not queued", "guest_deleted", e));
 
 /** bookingId: the booking or form response it's about, so deleting a guest can find it. */
@@ -149,7 +153,11 @@ export async function flushHooks(env: Env, limit = 20, ids?: string[]) {
   const now = Date.now();
   const only = ids ? ` AND id IN (${ids.map(() => "?").join(", ")})` : "";
   const rows = (await env.DB.prepare(`UPDATE webhook_deliveries SET status = 'sending', next_at = ? WHERE id IN
-      (SELECT id FROM webhook_deliveries WHERE status IN ('pending', 'sending') AND next_at <= ?${only} ORDER BY next_at LIMIT ?)
+      (SELECT id FROM webhook_deliveries AS d WHERE status IN ('pending', 'sending') AND next_at <= ?${only}
+        -- A receiver who deleted their copy mustn't get the guest again, so this waits for all that still names one.
+        AND NOT (event = 'guest_deleted' AND EXISTS (SELECT 1 FROM webhook_deliveries w JOIN bookings b ON b.id = w.booking_id
+          WHERE w.webhook_id = d.webhook_id AND w.status IN ('pending', 'sending') AND b.erased_at IS NOT NULL))
+        ORDER BY next_at LIMIT ?)
       RETURNING id, webhook_id, payload, attempts`)
     .bind(now + 10 * 60_000, now, ...(ids ?? []), limit).all<{ id: string; webhook_id: string; payload: string; attempts: number }>()).results;
   const send = async (r: (typeof rows)[number]) => {
@@ -169,6 +177,10 @@ export async function flushHooks(env: Env, limit = 20, ids?: string[]) {
       if (code === 410 && hook.token_id) { await removeWebhook(env.DB, { id: hook.user_id } as User, r.webhook_id).catch(() => {}); return false; }
       if (!res.ok) error = `The address answered ${res.status}`;
     } catch (e) {
+      if (outOfCalls(e)) {
+        await env.DB.prepare("UPDATE webhook_deliveries SET status = 'pending', next_at = ? WHERE id = ?").bind(now, r.id).run();
+        return false;
+      }
       error = (e as Error)?.name === "TimeoutError" ? "No answer within 10 seconds" : "Couldn't reach the address";
     }
     if (!error) {

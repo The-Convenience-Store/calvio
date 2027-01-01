@@ -1021,6 +1021,11 @@ export const tools: Tool[] = [
   },
 ];
 
+/** Tools whose answers hold nothing a guest typed. Every other answer to an assistant says a guest wrote it, a new tool's too. */
+export const NO_GUEST_TEXT = new Set(`list_event_types create_event_type update_event_type get_plan get_profile update_profile get_availability list_hours add_hours rename_hours remove_hours set_availability list_date_overrides set_date_override remove_date_override find_slots create_team rename_team
+  set_team_address create_single_use_link list_single_use_links revoke_single_use_link create_form update_form get_embed_code test_form add_webhook update_webhook roll_webhook_secret remove_webhook list_workflows add_workflow update_workflow remove_workflow get_custom_domain set_custom_domain remove_custom_domain get_text_setup
+  connect_twilio set_text_setup disconnect_twilio list_calendars set_default_calendar calendar_status set_calendars disconnect_calendar outlook_status set_outlook_calendars disconnect_outlook caldav_status connect_caldav set_caldav_calendars disconnect_caldav zoom_status disconnect_zoom zapier_status list_agent_tokens revoke_agent_token sign_out_all_devices quick_start finish_setup mark_link_shared`.split(/\s+/));
+
 /** Tools that change nothing, and tools that only add. Anything else is taken to destroy, so a new tool is careful by default. */
 const READS = /^(get|list|find|export)_|_status$|^prepare_meeting$/;
 const ADDS = /^(create|add)_|^(book|invite_member|join_team)$/;
@@ -1065,7 +1070,7 @@ export async function handleMcp(req: Request, env: B.Env, owner: B.User): Promis
       if (!tool) return fail(msg.id, -32602, "Unknown tool");
       try {
         const out = await runTool(env, owner, tool.name, msg.params?.arguments ?? {}, false);
-        return ok(msg.id, { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] });
+        return ok(msg.id, { content: [{ type: "text", text: JSON.stringify(out, null, 2) }, ...(NO_GUEST_TEXT.has(tool.name) ? [] : [{ type: "text", text: N.FROM_GUEST }])] });
       } catch (e) {
         if (e instanceof B.UserError) return ok(msg.id, { content: [{ type: "text", text: e.message }], isError: true });
         // Anything else still answers the request, so the agent can tell the user instead of seeing a broken connection.

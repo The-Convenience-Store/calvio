@@ -233,3 +233,10 @@ test("on the hosted app teams live in the account service, which checks who may 
   await refused(s.call(ava, "join_team", { invite: "x", ...OK }), /invite email/);
   assert.equal(s.n("SELECT COUNT(*) AS n FROM teams"), 0, "nothing is kept here");
 });
+
+test("an admin of another team can't stop this team's invite", async () => {
+  const s = await withBo(), cy = s.person("cy", "Cy"), other = await s.call(cy, "create_team", { name: "Other" });
+  const i = await s.call(s.ava, "invite_member", OK);
+  await refused(s.call(cy, "revoke_invite", { team_id: other.id, id: i.id }), /No such/, 404);
+  assert.equal(s.n("SELECT COUNT(*) AS n FROM team_invites WHERE id = ?", i.id), 1);
+});

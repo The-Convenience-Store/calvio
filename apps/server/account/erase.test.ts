@@ -98,6 +98,9 @@ test("after deleting a guest nothing about them is left in any table", async () 
   const done = await erase(5);
   assert.deepEqual([done.deleted, done.bookings, done.cancelled, done.poll_answers, done.by_hand, done.remaining], [true, 5, 1, 1, [], 0]);
   await settle();
+  // The timer: the cancellation, then guest_deleted on the run after.
+  await flushHooks(env);
+  await flushHooks(env);
   assert.deepEqual(holding(MARK), []);
   // The shell of each booking stays.
   assert.deepEqual([past, soon, old, no, upper].map((id) => row(id).status), ["confirmed", "cancelled", "cancelled", "declined", "confirmed"]);
@@ -206,5 +209,5 @@ test("a regular of many years is deleted a part at a time, upcoming meetings fir
   const soon = booking(2);
   let left = 60, rounds = 0;
   for (; left; rounds++) { const r = await erase(left); assert.equal(r.deleted, true); left = r.remaining; if (!rounds) assert.equal(row(soon).status, "cancelled"); }
-  assert.deepEqual([rounds, count("SELECT COUNT(*) AS n FROM bookings WHERE guest_email = ''")], [3, 60]);
+  assert.deepEqual([rounds, count("SELECT COUNT(*) AS n FROM bookings WHERE guest_email = ''")], [6, 60]);
 });
