@@ -328,6 +328,39 @@ pub fn check_hours(windows: &[Window]) -> Result<(), BadHours> {
     Ok(())
 }
 
+/// Why a host's meeting lengths can't be saved.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BadLengths {
+    TooMany = 1,
+    Minutes = 2,
+    Twice = 3,
+}
+
+/// The first reason these lengths can't be saved, if any.
+///
+/// # Errors
+/// Returns too many lengths, a length out of range, or a length given twice.
+pub fn check_lengths(minutes: &[i64]) -> Result<(), BadLengths> {
+    if minutes.len() > 8 {
+        return Err(BadLengths::TooMany);
+    }
+    if minutes.iter().any(|&m| !(5..=480).contains(&m)) {
+        return Err(BadLengths::Minutes);
+    }
+    let mut sorted = minutes.to_vec();
+    sorted.sort_unstable();
+    if sorted.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(BadLengths::Twice);
+    }
+    Ok(())
+}
+
+/// The length this guest picked, or the first offered when they didn't ask for one.
+#[must_use]
+pub fn pick_length(offered: &[i64], asked: Option<i64>) -> Option<i64> {
+    asked.map_or_else(|| offered.first().copied(), |minutes| offered.contains(&minutes).then_some(minutes))
+}
+
 /// The first host's starts at which every piece of the meeting is free for each of the others, whose hours can start at other
 /// minutes or be half an hour off in their timezone.
 #[must_use]

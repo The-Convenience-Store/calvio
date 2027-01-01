@@ -157,6 +157,24 @@ pub fn read_hours(buf: &[f64]) -> Result<Vec<Window>, Refused> {
     Ok(windows)
 }
 
+/// version, length, then the counted list of meeting lengths in minutes.
+pub fn read_lengths(buf: &[f64]) -> Result<Vec<i64>, Refused> {
+    let mut r = Reader::open(buf)?;
+    let minutes = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
+    r.done()?;
+    Ok(minutes)
+}
+
+/// version, length, whether a length was asked for (0 or 1), what was asked, then the counted list of offered lengths.
+pub fn read_pick(buf: &[f64]) -> Result<(Option<i64>, Vec<i64>), Refused> {
+    let mut r = Reader::open(buf)?;
+    let asked = r.within(0, 1)? == 1;
+    let minutes = r.num()?;
+    let offered = (0..r.count(1)?).map(|_| r.num()).collect::<Result<_, Refused>>()?;
+    r.done()?;
+    Ok((asked.then_some(minutes), offered))
+}
+
 pub struct Shared {
     pub minutes: i64,
     pub piece: i64,
@@ -385,6 +403,30 @@ pub extern "C" fn check_hours() -> i32 {
         Ok(hours) => match crate::check_hours(&hours) {
             Ok(()) => 0,
             Err(e) => -(100 + e as i32),
+        },
+        Err(e) => -(e as i32),
+    })
+}
+
+/// Reads meeting lengths from the buffer. Returns 0 when they can be saved, -101 to -103 for bad lengths, or minus a `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn check_lengths() -> i32 {
+    BUF.with_borrow(|b| match read_lengths(b) {
+        Ok(minutes) => match crate::check_lengths(&minutes) {
+            Ok(()) => 0,
+            Err(e) => -(100 + e as i32),
+        },
+        Err(e) => -(e as i32),
+    })
+}
+
+/// Reads a picked length from the buffer. Returns the minutes, -101 when it isn't offered, or minus a `Refused` code.
+#[unsafe(no_mangle)]
+pub extern "C" fn pick_length() -> i32 {
+    BUF.with_borrow(|b| match read_pick(b) {
+        Ok((asked, offered)) => match crate::pick_length(&offered, asked) {
+            Some(minutes) => i32::try_from(minutes).unwrap_or(i32::MAX),
+            None => -101,
         },
         Err(e) => -(e as i32),
     })
