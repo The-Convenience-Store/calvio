@@ -1,4 +1,5 @@
 import { changed } from "../test/d1.fake.ts";
+import { removeMethod } from "./sign-in-methods.ts";
 import { test, beforeEach, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -343,6 +344,38 @@ test("forged Access tokens can't make every request fetch the keys again, and a 
   for (let i = 0; i < 5; i++) assert.equal((await browser().call("GET", "/auth/cloudflare", { headers: { "Cf-Access-Jwt-Assertion": forged("r" + i) } })).status, 400);
   assert.equal(fetches, 1);
   assert.equal((await browser().call("GET", "/auth/cloudflare", { headers: { "Cf-Access-Jwt-Assertion": forged("k0", "!!!*") } })).status, 400);
+});
+
+test("a way in this server no longer offers doesn't count as the one to keep", async () => {
+  const owner = await setUp();
+  const on = { google: { GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s" }, github: { GITHUB_CLIENT_ID: "i", GITHUB_CLIENT_SECRET: "s" },
+    oidc: { OIDC_ISSUER: "https://idp.test", OIDC_CLIENT_ID: "i", OIDC_CLIENT_SECRET: "s" }, cloudflare: { CF_ACCESS_TEAM_DOMAIN: "t.cloudflareaccess.com", CF_ACCESS_AUD: "a" } };
+  const id = "password:sam@example.com", remove = async () => (await account(owner, "remove_method", { id })).status;
+  for (const [kind, settings] of Object.entries(on)) {
+    env.DB.prepare("INSERT INTO identities (provider, subject, user_id, email, email_verified, created_at) SELECT ?, 'x', user_id, email, 1, 0 FROM identities WHERE provider = 'password'").bind(kind).run();
+    assert.equal(await remove(), 409, kind + " is not set up here");
+    assert.equal(count("SELECT COUNT(*) AS n FROM passwords"), 1);
+    Object.assign(env, settings);
+    const password = await env.DB.prepare("SELECT * FROM identities WHERE provider = 'password'").first(), hash = await env.DB.prepare("SELECT * FROM passwords").first();
+    assert.equal(await remove(), 200, kind + " is set up here");
+    await env.DB.prepare("INSERT INTO identities (provider, subject, user_id, email, email_verified, created_at) VALUES ('password', ?, ?, ?, 1, 0)").bind(password.subject, password.user_id, password.email).run();
+    await env.DB.prepare("INSERT INTO passwords (user_id, hash, updated_at) VALUES (?, ?, ?)").bind(hash.user_id, hash.hash, hash.updated_at).run();
+    for (const name of Object.keys(settings)) delete env[name];
+    await env.DB.prepare("DELETE FROM identities WHERE provider = ?").bind(kind).run();
+  }
+});
+
+test("two removals at the same moment leave one way in", async () => {
+  const owner = await setUp();
+  env.GOOGLE_CLIENT_ID = "gid"; env.GOOGLE_CLIENT_SECRET = "gsecret";
+  await oauth("google", owner, "good", "", "link");
+  // Straight to the function: two requests through the Worker don't reliably overlap here.
+  const user = await env.DB.prepare("SELECT * FROM users").first();
+  const got = await Promise.all(["password:sam@example.com", "google:g1"].map((id) => removeMethod(env, user, id).then(() => 200, (e) => e.status)));
+  assert.deepEqual(got.sort(), [200, 409]);
+  assert.equal(count("SELECT COUNT(*) AS n FROM identities"), 1);
+  assert.equal(count("SELECT COUNT(*) AS n FROM unlinked_identities"), count("SELECT COUNT(*) AS n FROM identities WHERE provider = 'password'"), "only a removed way in is kept out");
+  assert.equal(count("SELECT COUNT(*) AS n FROM passwords"), count("SELECT COUNT(*) AS n FROM identities WHERE provider = 'password'"));
 });
 
 test("removing Google in Settings keeps that Google account out until it's added again", async () => {
