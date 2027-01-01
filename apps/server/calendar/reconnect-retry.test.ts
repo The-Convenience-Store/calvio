@@ -40,7 +40,7 @@ async function host(booking: Record<string, unknown> = {}) {
     await save(s.env, "google", "ava", { id: "c1" }, ["account_email"], { account_email: "ava@example.com", refresh_token_enc: await seal(s.env, "r2"), access_token_enc: await seal(s.env, "a2"), access_expires: Date.now() + 99 * DAY });
     await job(Date.now() + 1);
   };
-  return { ...s, ava, type, add, google, breaks, row, giveUp, reconnect, done: () => { globalThis.fetch = real; } };
+  return { ...s, ava, type, add, google, breaks, row, job, giveUp, reconnect, done: () => { globalThis.fetch = real; } };
 }
 
 test("a cancel given up while the calendar was broken is made after reconnecting", async () => {
@@ -81,5 +81,15 @@ test("a new booking's entry given up is added after reconnecting", async () => {
     await s.giveUp();
     await s.reconnect();
     assert.deepEqual(s.google.wrote, ["POST"]);
+  } finally { s.done(); }
+});
+
+test("a retry that fails is tried again, even when its next time falls on the claim's own", async (t) => {
+  const s = await host({ calendar_tries: 1, calendar_retry_at: 1 }), now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  try {
+    s.google.failing = true;
+    await s.job(now);
+    assert.deepEqual(s.row(), { tries: 2, at: now + 600_000 });
   } finally { s.done(); }
 });
