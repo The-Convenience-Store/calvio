@@ -3360,3 +3360,16 @@ test("an assistant reading the plan starts no trial", () => noTrialYet(async (_b
   await runTool(env, env.DB.raw.prepare("SELECT * FROM users").get() as any, "get_plan", {}, false);
   assert.equal(asks(), 0);
 }));
+
+test("Platform: a refresh it turns away for now keeps the sign-in for the next try", async () => {
+  const { b } = await signIn();
+  const platform = globalThis.fetch;
+  let down = true;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+    down && new URLSearchParams(String(init?.body)).get("grant_type") === "refresh_token" ? Response.json({ error: "temporarily_unavailable" }, { status: 503 }) : platform(input, init)) as typeof fetch;
+  const op = () => b.call("POST", "/api/account", { json: { op: "assistants" } });
+  assert.equal((await op()).status, 503);
+  down = false;
+  assert.equal((await op()).status, 200, "the same refresh token is still there");
+  globalThis.fetch = platform;
+});

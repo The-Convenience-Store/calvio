@@ -459,3 +459,13 @@ test("a text moved off the night goes in the evening, though 200 that aren't due
   await d.run();
   assert.equal(d.texts.length, 1);
 });
+
+test("a number that told the provider to stop gets no more texts, however we hear it", async () => {
+  const d = await desk();
+  await d.book(d.tomorrow, d.yes);
+  d.at(d.tomorrow - HOUR + MIN);
+  await d.run();
+  // The delivery report says the number is unsubscribed (21610).
+  assert.equal((await d.says({ MessageSid: d.texts[0]!.sid, MessageStatus: "undelivered", ErrorCode: "21610" })).status, 200);
+  assert.deepEqual(d.rows("sms_stops").map((x) => x.phone), ["+14155550123"]);
+});
