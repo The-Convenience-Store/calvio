@@ -1,6 +1,5 @@
 // Settings: the owner's ways to sign in.
 import { type Env, type User, UserError } from "../bookings/booking.ts";
-import { emailOn } from "../mail/email.ts";
 import { telemetryOn } from "../telemetry/telemetry.ts";
 import { methods, checkEmail, checkNewPassword, addIdentity, throttle } from "./signin-shared.ts";
 import { hashPassword, passwordMatches } from "./passwords.ts";
@@ -33,16 +32,21 @@ export async function removeMethod(env: Env, user: User, id: unknown) {
   const { methods: all } = await signInMethods(env, user);
   const target = all.find((m) => m.id === id);
   if (!target) throw new UserError("No such sign-in method", 404);
-  // A magic link only works while this server sends email.
-  const works = all.filter((m) => m.id !== target.id && (m.kind !== "email" || emailOn(env)));
-  if (!works.length) throw new UserError("Keep at least one way to sign in. Add another first.", 409);
+  // Keep a way in that this server still offers. A magic link needs it to send email.
+  const on = methods(env);
+  const kinds = JSON.stringify(Object.entries({ password: true, email: on.magic, google: on.google, github: on.github, oidc: on.company, cloudflare: on.cloudflare }).flatMap(([kind, offered]) => (offered ? [kind] : [])));
+  // Asked inside the delete itself, so removals at the same moment each see what the other left.
+  const another = `(EXISTS (SELECT 1 FROM identities WHERE user_id = ?1 AND provider IN (SELECT value FROM json_each(?2)) AND provider || ':' || subject != ?3)
+    OR EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?1 AND 'passkey:' || id != ?3))`;
   const [kind, ...rest] = target.id.split(":"), subject = rest.join(":");
-  if (kind === "passkey") await env.DB.prepare("DELETE FROM passkeys WHERE id = ? AND user_id = ?").bind(subject, user.id).run();
-  else await env.DB.batch([
-    env.DB.prepare("DELETE FROM identities WHERE provider = ? AND subject = ? AND user_id = ?").bind(kind, subject, user.id),
-    ...(kind === "password" ? [env.DB.prepare("DELETE FROM passwords WHERE user_id = ?").bind(user.id)] : []),
-    ...(kind === "password" ? [] : [env.DB.prepare("INSERT OR REPLACE INTO unlinked_identities (provider, subject, user_id) VALUES (?, ?, ?)").bind(kind, subject, user.id)]),
+  const [gone] = await env.DB.batch(kind === "passkey" ? [env.DB.prepare(`DELETE FROM passkeys WHERE user_id = ?1 AND id = ?4 AND ${another}`).bind(user.id, kinds, target.id, subject)] : [
+    env.DB.prepare(`DELETE FROM identities WHERE user_id = ?1 AND provider = ?4 AND subject = ?5 AND ${another}`).bind(user.id, kinds, target.id, kind, subject),
+    // What follows a removal happens only if the way in is really gone.
+    kind === "password"
+      ? env.DB.prepare("DELETE FROM passwords WHERE user_id = ?1 AND NOT EXISTS (SELECT 1 FROM identities WHERE provider = 'password' AND subject = ?2)").bind(user.id, subject)
+      : env.DB.prepare("INSERT OR REPLACE INTO unlinked_identities (provider, subject, user_id) SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM identities WHERE provider = ?1 AND subject = ?2)").bind(kind, subject, user.id),
   ]);
+  if (!gone!.meta.changes) throw new UserError("Keep at least one way to sign in. Add another first.", 409);
   return { removed: true };
 }
 
