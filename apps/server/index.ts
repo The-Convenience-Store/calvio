@@ -693,12 +693,12 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (!t) return html(theirs(null, () => notFoundPage()), 404);
     const face = E.asHost(t);
     if (parts.length === 2) { const types = await E.openTypes(env, t); if (!types.length && await nothingLive(env, t.owner)) return guestPage(theirs(face, () => pausedPage(face)), url, false, 404); return guestPage(theirs(face, () => profilePage(face, types.map((et) => ({ ...et, where: shownLocation(et, face, ALL_READY) })), url.origin)), url); }
-    const found = await E.findTeamEvent(env, handle, decodeURIComponent(parts[2])).catch((e) => {
+    const [found, live] = await Promise.all([E.findTeamEvent(env, handle, decodeURIComponent(parts[2]), t).catch((e) => {
       if (e instanceof B.UserError) return null;
       throw e;
-    });
+    }), liveEventTypes(env, t.owner)]);
     if (!found) return html(theirs(null, () => notFoundPage()), 404);
-    if (await paused(env, t.owner, found.et)) return guestPage(theirs(face, () => pausedPage(face)), url, false, 404);
+    if (live && !live.has(found.et.id)) return guestPage(theirs(face, () => pausedPage(face)), url, false, 404);
     return guestPage(theirs(face, () => bookingPage(face, withAdding(env, found.et), url.origin, shownLocation(found.et, face, ALL_READY), null, null, emailOn(env), turnstileKey(env), null, E.whoHosts(found))), url, Boolean(turnstileKey(env)));
   }
 
