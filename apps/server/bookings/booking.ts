@@ -244,6 +244,9 @@ export async function cancelBooking(db: D1Database, cal: Calendar, user: User, i
   return clearMeeting(db, cal, user, id, b);
 }
 
+/** One call to the calendar or Zoom; false if it failed. They go side by side: neither needs the other, and the guest waits for both. */
+const tried = (what: string, id: string, work: () => Promise<unknown>) => (async () => work())().then(() => true, (e) => { console.error(what, id, e); return false; });
+
 /** Takes a cancelled booking's meeting off the calendar and Zoom. quiet: the guest hears about it another way. */
 export async function clearMeeting(db: D1Database, cal: Calendar, user: User, id: string, b: { calendar_event_id: string | null; location: string | null }, quiet = false) {
   // In a group session, the shared event and meeting stay while anyone else is still coming.
@@ -256,14 +259,11 @@ export async function clearMeeting(db: D1Database, cal: Calendar, user: User, id
     if (b.calendar_event_id) await shareGuests(db, cal, user, b.calendar_event_id);
     return { id, status: "cancelled" };
   }
-  let failed = false;
-  if (b.calendar_event_id) {
-    try { await cal.deleteEvent(user, b.calendar_event_id, quiet); } catch (e) { console.error("calendar event not deleted", id, e); failed = true; }
-  }
-  if (zoomId && cal.zoom) {
-    try { await cal.zoom.remove(user, zoomId); } catch (e) { console.error("zoom meeting not deleted", id, e); failed = true; }
-  }
-  if (failed) await calendarLater(db, id);
+  const done = await Promise.all([
+    !b.calendar_event_id || tried("calendar event not deleted", id, () => cal.deleteEvent(user, b.calendar_event_id!, quiet)),
+    !(zoomId && cal.zoom) || tried("zoom meeting not deleted", id, () => cal.zoom!.remove(user, zoomId)),
+  ]);
+  if (done.includes(false)) await calendarLater(db, id);
   return { id, status: "cancelled" };
 }
 
@@ -322,8 +322,10 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
   const moved = { id, status: "confirmed", start: new Date(start).toISOString(), end: new Date(end).toISOString() };
   if (to) {
     await counted();
-    if (cur.calendar_event_id) try { await cal.deleteEvent(user, cur.calendar_event_id, false, cur.calendar_connection); } catch (err) { console.error("calendar event not deleted", id, err); }
-    if (zoomId && cal.zoom) try { await cal.zoom.remove(user, zoomId); } catch (err) { console.error("zoom meeting not deleted", id, err); }
+    await Promise.all([
+      cur.calendar_event_id && tried("calendar event not deleted", id, () => cal.deleteEvent(user, cur.calendar_event_id!, false, cur.calendar_connection)),
+      zoomId && cal.zoom && tried("zoom meeting not deleted", id, () => cal.zoom!.remove(user, zoomId)),
+    ]);
     await addMeeting(db, cal, host, e, parsed(row));
     return moved;
   }
@@ -331,12 +333,11 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
   const event = row.calendar_event_id, meeting = parsed(row).location?.meeting_id;
   // The guest is counted beside the calendar's move: neither needs the other. Both finish before either one's error is said.
   const [count, calendar] = await Promise.allSettled([counted(), (async () => {
-    if (event) {
-      try { await cal.moveEvent(user, event, start, end, movesUsed(row) ? row : undefined); } catch (err) { console.error("calendar event not moved", id, err); await calendarLater(db, id); }
-    }
-    if (meeting && cal.zoom) {
-      try { await cal.zoom.move(user, meeting, start, e.minutes); } catch (err) { console.error("zoom meeting not moved", id, err); await calendarLater(db, id); }
-    }
+    const done = await Promise.all([
+      !event || tried("calendar event not moved", id, () => cal.moveEvent(user, event, start, end, movesUsed(row) ? row : undefined)),
+      !(meeting && cal.zoom) || tried("zoom meeting not moved", id, () => cal.zoom!.move(user, meeting, start, e.minutes)),
+    ]);
+    if (done.includes(false)) await calendarLater(db, id);
   })()]);
   // Another move may have come in while these were on their way, and the slower one lands last. The retry then writes the time
   // that counts. After the answer: the guest doesn't wait for this.

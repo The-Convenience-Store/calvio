@@ -154,6 +154,29 @@ for (const slow of ["calendar", "zoom"]) test(`two moves at once: a slow first $
   assert.deepEqual({ calendar: calendar.at(-1), zoom: zoom.at(-1) }, { calendar: start_utc, zoom: start_utc });
 });
 
+for (const [what, fails] of [["move", false], ["cancel", false], ["move", true], ["cancel", true]] as const) test(`a ${what} asks the calendar and Zoom at the same time${fails ? ", and a retry is noted when both fail" : ""}`, async () => {
+  const s = await owner(true);
+  await book(s);
+  await new Promise((r) => setTimeout(r, 200));
+  s.raw.exec(`UPDATE bookings SET location = '{"kind":"zoom","meeting_id":"9"}'`);
+  const { id } = s.raw.prepare("SELECT id FROM bookings").get() as { id: string }, user = s.raw.prepare("SELECT * FROM users").get() as any;
+  // Each answers only once the other has been asked too. One after the other would get stuck on the first.
+  const asked: string[] = [];
+  let both = () => {};
+  const met = new Promise<void>((ok) => (both = ok));
+  const call = (name: string) => async () => { if (asked.push(name) === 2) both(); await met; if (fails) throw new Error("down"); };
+  const cal = { ...ownerCalendar(s.env), setGuests: undefined, moveEvent: call("calendar"), deleteEvent: call("calendar"), zoom: { move: call("zoom"), remove: call("zoom") } } as any;
+  const quiet = console.error;
+  if (fails) console.error = () => {};
+  const done = (what === "move" ? rescheduleBooking(s.env.DB, cal, user, id, later(), "owner") : cancelBooking(s.env.DB, cal, user, id)).then(() => "done");
+  const got = await Promise.race([done, new Promise((r) => setTimeout(r, 2000, "stuck after asking " + asked))]);
+  console.error = quiet;
+  assert.equal(got, "done");
+  assert.deepEqual(asked.sort(), ["calendar", "zoom"]);
+  // -2 is a failed call on a change that's still owed, -1 one that is only owed (calendar-work.ts).
+  if (fails) assert.equal(count(s, "SELECT calendar_tries AS n FROM bookings"), -2);
+});
+
 for (const moved of [true, false]) test(`a retry writes the calendar ${moved ? "while a move lands, and notes another retry" : "with no move in between, and notes nothing"}`, async () => {
   const s = await owner(true);
   await book(s);
