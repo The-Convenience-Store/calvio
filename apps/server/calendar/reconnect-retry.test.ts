@@ -69,7 +69,7 @@ test("a move given up is made after reconnecting", async () => {
     s.breaks();
     await s.giveUp();
     await s.reconnect();
-    assert.deepEqual(s.google.wrote, ["PATCH", "PATCH"], "the time, then who is on it");
+    assert.deepEqual(s.google.wrote, ["PATCH"], "the time; who is on one guest's own entry is left alone");
   } finally { s.done(); }
 });
 

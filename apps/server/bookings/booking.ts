@@ -1031,7 +1031,8 @@ export async function retryCalendar(db: D1Database, calendar: Calendar, now = Da
         if (!event) await addMeeting(db, cal, user, typeFor(parsed(et), b), b);
         else {
           await cal.moveEvent(user, event, b.start_utc, b.end_utc, movesUsed(b) ? b : undefined);
-          await shareGuests(db, cal, user, event);
+          // Only a shared entry's list is ours to set. On one guest's own, it would drop whoever else was added.
+          if (await sharedText(db, user, event, b.event_type_id, null)) await shareGuests(db, cal, user, event);
         }
       } else if (b.status === "cancelled" || b.status === "declined") {
         const shared = (what: string, value: string) => db.prepare(`SELECT 1 FROM bookings WHERE status = 'confirmed' AND user_id = ? AND ${what} = ?`).bind(user.id, value).first();

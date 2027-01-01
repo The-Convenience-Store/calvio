@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { checkUrl, listWebhooks } from "./webhooks.ts";
+import { refused, setup } from "../test/owner.fake.ts";
 
 // Enough of D1 on node:sqlite to read webhooks back.
 function testDb() {
@@ -38,4 +39,22 @@ test("webhook addresses with a port or on workers.dev are refused", () => {
   assert.throws(() => checkUrl("https://hooks.example.com:8443/", env), /port/);
   assert.throws(() => checkUrl("https://app.sample-q7x.workers.dev/", env), /workers\.dev/);
   assert.equal(checkUrl("https://hooks.example.com:443/in", env), "https://hooks.example.com/in");
+});
+
+// One owner can't touch another's webhook, even knowing its id.
+async function theirs() {
+  const s = setup(), ava = s.owner("ava"), bo = s.owner("bo"), row = () => ({ ...s.raw.prepare("SELECT url, events, secret FROM webhooks WHERE id = 'wh_ava'").get() });
+  return { ...s, ava, bo, row, was: row() };
+}
+
+test("another owner can't change a webhook", async () => {
+  const s = await theirs();
+  await refused(s.call(s.bo, "update_webhook", { id: "wh_ava", url: "https://bo.example.com/in", confirm: true }), /No such webhook/, 404);
+  assert.deepEqual(s.row(), s.was);
+});
+
+test("another owner can't get a webhook a new signing secret", async () => {
+  const s = await theirs();
+  await refused(s.call(s.bo, "roll_webhook_secret", { id: "wh_ava", confirm: true }), /No such webhook/, 404);
+  assert.deepEqual(s.row(), s.was);
 });
