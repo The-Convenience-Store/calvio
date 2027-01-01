@@ -504,3 +504,38 @@ mod tests {
         assert!(asked.contains("update_event_type") && asked.contains(r#""id":"et""#) && asked.contains(r#""title":"Review""#), "{asked}");
     }
 }
+
+// Built with the pictures' test support, as `settings/view.rs`'s test is.
+#[cfg(all(test, feature = "pictures"))]
+mod typing {
+    use gpui::{TestAppContext, VisualTestContext};
+
+    use super::*;
+
+    #[gpui::test]
+    fn the_link_follows_the_title_until_it_is_typed_and_a_bad_number_is_named(cx: &mut TestAppContext) {
+        let host = Host {
+            folder: std::env::temp_dir().join("calvio-no-server"),
+            shown: std::sync::Arc::default(),
+            ask: std::sync::mpsc::channel().0,
+            shell: WeakEntity::new_invalid(),
+        };
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(host, WeakEntity::new_invalid(), None, window, cx));
+        let slug = |cx: &mut VisualTestContext| editor.read_with(cx, |e, _| e.draft.slug.clone());
+        editor.read_with(cx, |e, _| assert!(!e.dirty(), "nothing typed yet"));
+        cx.simulate_input("Team Sync");
+        assert_eq!(slug(cx), "team-sync");
+        editor.update(cx, |e, cx| e.slug.update(cx, |field, cx| field.set_text("sync", cx)));
+        cx.run_until_parked();
+        cx.simulate_input("s");
+        editor.read_with(cx, |e, _| assert_eq!((e.draft.title.as_str(), e.draft.slug.as_str()), ("Team Syncs", "sync")));
+
+        let day = editor.read_with(cx, |e, _| e.numbers.iter().find(|(key, _)| *key == "daily_cap").expect("the field").1.clone());
+        day.update(cx, |field, cx| field.set_text("101", cx));
+        cx.run_until_parked();
+        editor.read_with(cx, |e, _| assert_eq!(e.wrong.as_deref(), Some("Bookings per day can be 0 to 100.")));
+        day.update(cx, |field, cx| field.set_text("4", cx));
+        cx.run_until_parked();
+        editor.read_with(cx, |e, _| assert_eq!((e.wrong.clone(), e.draft.more["daily_cap"].clone()), (None, json!(4))));
+    }
+}
