@@ -3,6 +3,7 @@ import { ExternalLink } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
 import { act } from "../api";
+import { PRICE } from "./price";
 import { trialEnds } from "./trial";
 
 type Report = { plan: string | null; status?: string; period_end?: string; warning?: { title: string; text: string } | null; upgrade_url?: string | null; meters?: { meter: string; label: string; used: number; limit: number | null; paused?: number }[] };
@@ -51,8 +52,8 @@ export function PlanNotices({ today, timeZone }: { today: boolean; timeZone?: st
               <p className="text-sm">After that your page stays up but takes no new bookings. Meetings already booked stay.</p>
             </div>
             <div className="grid gap-2">
-              <Button className="h-auto min-h-11 whitespace-normal" asChild><a {...buy("")}>Keep it for $5 a month</a></Button>
-              <Button className="h-auto min-h-11 whitespace-normal border-input bg-transparent dark:bg-transparent" variant="outline" asChild><a {...buy("&period=year")}>$55 a year</a></Button>
+              <Button className="h-auto min-h-11 whitespace-normal" asChild><a {...buy("")}>Keep it for {PRICE.month} a month</a></Button>
+              <Button className="h-auto min-h-11 whitespace-normal border-input bg-transparent dark:bg-transparent" variant="outline" asChild><a {...buy("&period=year")}>{PRICE.year} a year</a></Button>
             </div>
           </div>
         </div>
