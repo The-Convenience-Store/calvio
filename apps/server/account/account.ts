@@ -115,7 +115,7 @@ export async function deleteAccount(env: Env, owner: User, patient = false) {
     ended.push(id);
   }
   // Marked only when the account stays: the last round has no query to spare, and takes its rows with it.
-  const mark = () => ended.length ? told(env, ended) : null;
+  const mark = () => ended.length ? told(env, ended, "cancelled") : null;
   if (list.length) return await mark(), { deleted: false as const, cancelled_bookings: cancelled, remaining: list.length };
   const left = await env.DB.prepare("SELECT COUNT(*) AS n, COUNT(calendar_retry_at) AS due FROM bookings WHERE user_id = ? AND status IN ('cancelled', 'declined') AND calendar_tries NOT IN (0, -1) AND end_utc > ?")
     .bind(owner.id, Date.now()).first<{ n: number; due: number }>();

@@ -423,7 +423,7 @@ function mailsIn(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" | "with" 
 
 /** Queues the emails for something that happened. The id makes a second call for the same thing do nothing. */
 export async function notify(env: Env, kind: Kind, bookingId: string, extra: { by?: "owner" | "guest" | "unconfirmed"; reason?: string | null; origin?: string; closed?: boolean; scheduled?: number;
-  /** Every booking it happened to at once, bookingId being the first. They share one email. */ run?: string[]; /** The admin who did it for the host. */ actor?: User; /** The host who had it, and their calendar event, when another took it over. */ from?: { user: User; event: string | null } } = {}) {
+  /** Every booking it happened to at once, bookingId being the first. They share one email. */ run?: string[]; /** From the timer: the ics_seq of the change being told. */ of?: number; /** The admin who did it for the host. */ actor?: User; /** The host who had it, and their calendar event, when another took it over. */ from?: { user: User; event: string | null } } = {}) {
   // Webhooks hear about the same changes, whether or not emails are on. Reminders aren't changes. They all queue at once.
   if (extra.run) {
     // The email first: sent again it's dropped, so a run that's cut short here and finished later doesn't repeat it.
@@ -431,15 +431,19 @@ export async function notify(env: Env, kind: Kind, bookingId: string, extra: { b
     for (const id of extra.run) await tellHooks(env, kind, id, extra);
   } else await Promise.all([tellHooks(env, kind, bookingId, extra), queueMails(env, kind, bookingId, extra)]);
   // A closing account marks its whole round at once: a query each would go over the free plan's count.
-  if (timed(kind) || kind === "kept" || extra.closed) return;
-  // After the answer where there is one: nobody waits for this.
-  const done = told(env, extra.run ?? [bookingId]);
+  const status = STATUS[kind];
+  if (!status || extra.closed) return;
+  // After the answer where there is one: nobody waits for this. The timer marks one meeting of a run and sees to the rest.
+  const done = told(env, extra.of === undefined && extra.run ? extra.run : [bookingId], status, extra.of);
   if (env.waitUntil) env.waitUntil(done); else await done;
 }
 
-/** Both are queued, so nothing is owed. One whose calendar change failed on the way (-2) gets its first retry. */
-export const told = (env: Env, ids: string[]) => env.DB.prepare(`UPDATE bookings SET calendar_retry_at = CASE WHEN calendar_tries = -2 THEN ?1 END, calendar_tries = CASE WHEN calendar_tries = -2 THEN 1 ELSE 0 END
-  WHERE id IN (SELECT value FROM json_each(?2)) AND calendar_tries < 0`).bind(Date.now() + 300_000, JSON.stringify(ids)).run()
+/** The status a booking has after each change that notes it's owed. */
+const STATUS: Partial<Record<Kind, string>> = { booked: "confirmed", moved: "confirmed", requested: "pending", cancelled: "cancelled", declined: "declined" };
+
+/** Both are queued, so nothing is owed, unless the booking has changed again since. One whose calendar change failed on the way (-2) gets its first retry. */
+export const told = (env: Env, ids: string[], status: string, seq?: number) => env.DB.prepare(`UPDATE bookings SET calendar_retry_at = CASE WHEN calendar_tries = -2 THEN ?1 END, calendar_tries = CASE WHEN calendar_tries = -2 THEN 1 ELSE 0 END
+  WHERE id IN (SELECT value FROM json_each(?2)) AND calendar_tries < 0 AND status = ?3 AND (?4 IS NULL OR ics_seq = ?4)`).bind(Date.now() + 300_000, JSON.stringify(ids), status, seq ?? null).run()
   .catch((e) => console.error("change not marked as told", ids[0], e));
 
 /** The owner's webhooks. */

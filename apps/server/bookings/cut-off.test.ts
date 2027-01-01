@@ -141,5 +141,58 @@ test("a run's cancel cut off before its mail sends one mail, not one a meeting",
   await settle();
   w.env.DB.batch = batch;
   await w.later();
+  await w.later(60);
   assert.deepEqual([w.mails("cancelled"), w.row(id).at, w.row("b2").at], [1, null, null]);
+});
+
+test("a run's cancel cut off at the calendar takes every meeting off it", async () => {
+  const w = await world(), { id } = await w.book();
+  w.insert("booking_series", { id: "s1", user_id: "ava", event_type_id: "et1", working_at: 0, every_weeks: 1, count: 2, created_at: 0 });
+  w.raw.prepare("INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, manage_hash, status, created_at) SELECT 'b2', event_type_id, user_id, start_utc + 604800000, end_utc + 604800000, guest_name, guest_email, 'h2', status, created_at FROM bookings WHERE id = ?").run(id);
+  // As it stands when the run stops right after the cancel's own statement.
+  w.raw.exec("DELETE FROM emails; DELETE FROM webhook_deliveries; UPDATE bookings SET series_id = 's1', calendar_event_id = 'ev_' || id, status = 'cancelled', cancelled_by = 'owner', ics_seq = 1, calendar_tries = -1, calendar_retry_at = 1");
+  const gone: string[] = [];
+  w.cal.deleteEvent = async (_u: unknown, event: string) => { gone.push(event); };
+  await w.later();
+  await w.later(60);
+  assert.deepEqual([gone.sort(), w.mails("cancelled"), w.row(id).at, w.row("b2").at], [["ev_" + id, "ev_b2"].sort(), 1, null, null]);
+});
+
+test("a cancel cut off while the timer finishes the booking is still told", async () => {
+  const w = await world(), { id } = await w.book();
+  w.raw.exec("DELETE FROM emails; DELETE FROM webhook_deliveries; UPDATE bookings SET calendar_tries = -1, calendar_retry_at = 1");
+  // Cancelled while the entry is being made, by a run that then stops.
+  w.cal.createEvent = async () => { await B.cancelBooking(w.env.DB, w.cal, w.user(), id); return { id: "e1", meetUrl: null }; };
+  await w.later();
+  await w.later(60);
+  assert.deepEqual([w.mails("booked"), w.mails("cancelled"), w.hooks("cancelled"), w.asked.filter((a) => a === "delete").length, w.row(id).at], [0, 1, 1, 1, null]);
+});
+
+test("an approval cut off gets its entry, mails and webhook", async () => {
+  const w = await world({ requires_approval: 1 }), { id } = await w.book();
+  w.stop.add("create");
+  void B.approveBooking(w.env.DB, w.cal, w.user(), id);
+  await settle();
+  w.stop.clear();
+  await w.later();
+  assert.deepEqual([w.asked, w.mails("booked"), w.hooks("booked"), w.row(id).at], [["create"], 1, 1, null]);
+});
+
+test("a cancel cut off while the timer is sending keeps its own note", async () => {
+  const w = await world(), { id } = await w.book();
+  w.raw.exec("DELETE FROM emails; DELETE FROM webhook_deliveries; UPDATE bookings SET calendar_tries = -1, calendar_retry_at = 1");
+  await B.retryCalendar(w.env.DB, w.cal, Date.now() + 60_000, async (...a) => { await B.cancelBooking(w.env.DB, w.cal, w.user(), id); await notify(w.env, ...a); });
+  await settle();
+  assert.equal(w.row(id).tries, -1);
+  await w.later(60);
+  assert.deepEqual([w.mails("cancelled"), w.hooks("cancelled"), w.row(id).at], [1, 1, null]);
+});
+
+test("a request declined while the timer is sending it keeps its note", async () => {
+  const w = await world({ requires_approval: 1 }), { id } = await w.book();
+  w.raw.prepare("UPDATE bookings SET calendar_tries = -1, calendar_retry_at = 1").run();
+  // A decline doesn't count up ics_seq: only the status tells the two changes apart.
+  await B.retryCalendar(w.env.DB, w.cal, Date.now() + 60_000, async (...a) => { await B.declineBooking(w.env.DB, w.user(), id); await notify(w.env, ...a); });
+  await settle();
+  assert.equal(w.row(id).tries, -1);
 });

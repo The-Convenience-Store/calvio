@@ -996,7 +996,7 @@ export const retryGivenUp = (db: D1Database, userId: string) =>
   db.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ?1 WHERE user_id = ?2 AND calendar_tries > ?3 AND calendar_retry_at IS NULL AND end_utc > ?1").bind(Date.now(), userId, CALENDAR_TRIES).run();
 
 /** Brings the calendar in line with each booking whose last change failed: added, moved or removed, going by how the booking stands now.
- * shortcut: a failed removal from a team host who handed a booking over isn't noted, and a failed Zoom move is only logged. */
+ * shortcut: a failed removal from a team host who handed a booking over isn't noted, and a failed Zoom removal outside a cancel is only logged. */
 export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.now(), tell?: Tell) {
   const due = (await db.prepare("SELECT * FROM bookings WHERE calendar_retry_at <= ? ORDER BY calendar_retry_at LIMIT 10").bind(now).all<Booking>()).results, started = Date.now();
   for (const row of due) {
@@ -1045,6 +1045,8 @@ export async function retryCalendar(db: D1Database, cal: Calendar, now = Date.no
       if (zoomDown) throw zoomDown;
       // An owed one is cleared by telling, below, so a cut-off in between still finds it.
       if (!owed) await settled("0");
+      // It worked this time, so telling has nothing left to try again.
+      else await db.prepare("UPDATE bookings SET calendar_tries = -1 WHERE id = ? AND calendar_retry_at = ?").bind(row.id, claim).run();
       // A move or cancel that landed while this was writing: the calendar may hold what it left.
       await calendarLater(db, b.id, b.start_utc, b.status);
     } catch (e) {
@@ -1101,7 +1103,7 @@ export async function listRequests(db: D1Database, user: User) {
 
 /** Confirms a waiting request, then makes its meeting and calendar event like any booking. */
 export async function approveBooking(db: D1Database, cal: Calendar, user: User, id: string) {
-  const row = await db.prepare("UPDATE bookings SET status = 'confirmed', scheduled_at = ? WHERE id = ? AND user_id = ? AND status = 'pending' AND start_utc > ? RETURNING *")
+  const row = await db.prepare(`UPDATE bookings SET status = 'confirmed', scheduled_at = ?, ${OWED} WHERE id = ? AND user_id = ? AND status = 'pending' AND start_utc > ? RETURNING *`)
     .bind(Date.now(), id, user.id, Date.now()).first<Booking>();
   need(row, "No waiting request with that id");
   const b = parsed(row);
@@ -1110,20 +1112,23 @@ export async function approveBooking(db: D1Database, cal: Calendar, user: User, 
   return { id, status: "confirmed", start: new Date(b.start_utc).toISOString() };
 }
 
-/** Turns down a waiting request and frees its time. */
-type Tell = (kind: "booked" | "requested" | "declined" | "moved" | "cancelled", id: string, extra: { by?: "owner" | "guest"; reason?: string | null; origin?: string; run?: string[] }) => Promise<unknown>;
+type Tell = (kind: "booked" | "requested" | "declined" | "moved" | "cancelled", id: string, extra: { by?: "owner" | "guest"; reason?: string | null; origin?: string; run?: string[]; of?: number }) => Promise<unknown>;
 
 /** Sends what a cut-off change still owes. A run's cancelled meetings share one mail, as they would have. */
 async function tellOwed(db: D1Database, tell: Tell | undefined, row: Booking) {
   const b = row as Booking & { series_id?: string | null; ics_seq: number; cancelled_by?: "owner" | "guest"; cancel_reason?: string | null; origin?: string };
-  // An earlier meeting of the same run may have told it already.
-  if (!await db.prepare("SELECT 1 FROM bookings WHERE id = ? AND calendar_tries < 0").bind(b.id).first()) return;
+  // Not if it was told with its run, or has changed again since: the newer change keeps its own note.
+  // shortcut: a handover that's cut off never tells the host who had it.
+  if (!await db.prepare("SELECT 1 FROM bookings WHERE id = ? AND calendar_tries < 0 AND status = ? AND ics_seq = ?").bind(b.id, b.status, b.ics_seq).first()) return;
   const run = b.series_id && b.status === "cancelled"
     ? (await db.prepare("SELECT id FROM bookings WHERE series_id = ? AND status = 'cancelled' AND calendar_tries < 0 ORDER BY start_utc").bind(b.series_id).all<{ id: string }>()).results.map((r) => r.id) : [];
   const kind = b.status === "pending" ? "requested" : b.status === "confirmed" ? (b.ics_seq ? "moved" : "booked") : b.status as "cancelled" | "declined";
-  await tell?.(kind, run[0] ?? b.id, { by: b.cancelled_by ?? undefined, reason: b.cancel_reason, origin: b.origin ?? undefined, ...(run.length > 1 ? { run } : {}) });
+  await tell?.(kind, run[0] ?? b.id, { by: b.cancelled_by ?? undefined, reason: b.cancel_reason, origin: b.origin ?? undefined, of: b.ics_seq, ...(run.length > 1 ? { run } : {}) });
+  // The others have had no calendar work yet: told now, each is an ordinary retry.
+  if (tell && run.length > 1) await db.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND id <> ? AND calendar_tries < 0").bind(Date.now(), JSON.stringify(run), b.id).run();
 }
 
+/** Turns down a waiting request and frees its time. */
 export async function declineBooking(db: D1Database, user: User, id: string, reason?: unknown) {
   const why = String(reason ?? "").trim();
   need(why.length <= 500, "Keep the reason to 500 characters or fewer");
