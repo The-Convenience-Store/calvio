@@ -151,7 +151,7 @@ export function blank(env: Env, ids: string[], now = Date.now()) {
 export async function eraseGuest(env: Env, owner: User, a: { email?: unknown; bookings?: unknown; keep_past_events?: unknown }) {
   const email = clean(a.email), who = whoIs(email);
   const all = await rowsOf(env, owner, who);
-  if (all.length !== a.bookings) return { deleted: false as const, status: "Nothing was deleted, because this guest's bookings changed. Check the new details and ask again.", ...await findGuest(env, owner, email) };
+  if (all.length !== a.bookings) return { deleted: false as const, status: "This guest's bookings changed. Check the new details and ask again.", ...await findGuest(env, owner, email) };
   const rows = all.slice(0, BATCH), ids = rows.map((b) => b.id);
 
   const cal = ownerCalendar(env);
