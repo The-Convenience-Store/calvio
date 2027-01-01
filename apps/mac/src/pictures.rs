@@ -14,6 +14,7 @@ use gpui::{AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, Pix
 
 use crate::{
     dialogs::Dialog,
+    first::{Calendar, First},
     hours, meetings,
     menu_bar::Shown,
     model, panel,
@@ -144,6 +145,11 @@ pub fn take() {
                 let view = shell.screen_view().and_then(|view| view.downcast::<hours::View>().ok()).expect("the Hours screen");
                 view.update(cx, |view, cx| view.show(what, window, cx));
             });
+        }
+        for (name, calendar) in [("first", Calendar::Ready), ("first-connected", Calendar::Connected), ("first-own-server", Calendar::Unknown)] {
+            let mut new = day();
+            new.setup = Some(First { made: Some("Guests can book a 30 minute meeting, Monday to Friday, 9 to 5, Kolkata time.".into()), calendar });
+            screen(&mut cx, &folder, &path(name), new, |_, _, _| {});
         }
         screen(&mut cx, &folder, &path("sign-in"), signed_out(), |_, _, _| {});
         screen(&mut cx, &folder, &path("signed-out"), signed_out(), |shell, _, _| {

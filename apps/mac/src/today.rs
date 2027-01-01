@@ -6,6 +6,7 @@ use std::{collections::HashSet, rc::Rc};
 use gpui::{AnyElement, App, Div, FontWeight, Role, SharedString, Stateful, Window, div, prelude::*, px, rgb};
 
 use crate::{
+    first::{self, First},
     front,
     model::{self, Booking, Profile, When},
     screen::Page,
@@ -39,6 +40,11 @@ pub enum State {
     /// The server no longer signs this version in. The page to update from, or empty.
     TooOld(SharedString),
     Offline,
+    /// The first setup: the link was just made.
+    First {
+        first: First,
+        link: Option<SharedString>,
+    },
     /// Signed in, and nothing is coming up.
     FirstDay {
         link: Option<SharedString>,
@@ -129,6 +135,10 @@ pub enum Act {
     /// A free time in the Move dialog.
     Pick(i64),
     SendMove,
+    /// Opens Google's page in the browser.
+    ConnectCalendar,
+    /// Leaves the first setup for a screen.
+    EndSetup(Page),
 }
 
 pub type OnAct = Rc<dyn Fn(Act, &mut Window, &mut App)>;
@@ -274,6 +284,7 @@ pub fn render(state: &State, colours: Palette, on: &OnAct) -> AnyElement {
             colours,
         )
         .into_any_element(),
+        State::First { first, link } => first::render(first, link.as_ref(), colours, on),
         State::FirstDay { link } => notice(
             MARK,
             "Your link is live.",

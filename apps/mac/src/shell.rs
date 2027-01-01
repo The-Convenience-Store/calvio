@@ -18,7 +18,7 @@ use gpui::{
 use crate::{
     actions as booking,
     dialogs::{self, Dialog},
-    menu,
+    first, menu,
     menu_bar::{Ask, Shown},
     screen::{Host, Open, Page},
     server::{self, Fail, Session},
@@ -218,6 +218,9 @@ impl Shell {
         let (Some(checked), Some(me)) = (shown.checked, shown.profile.as_ref()) else {
             return if shown.away { State::Offline } else { State::Loading };
         };
+        if let Some(first) = &shown.setup {
+            return State::First { first: first.clone(), link: shown.link.clone().map(Into::into) };
+        }
         let old = shown.away.then(|| format!("We can’t reach {NAME}. Checked at {}.", crate::model::time(checked, me)).into());
         let busy: HashSet<String> = self.busy.keys().cloned().collect();
         today::state(&shown.bookings, me, shown.link.as_deref(), old, &busy, now())
@@ -398,6 +401,12 @@ impl Shell {
                 let _ = self.ask.send(Ask::Again);
             }
             Act::Connect => self.connect(cx),
+            Act::ConnectCalendar => {
+                if let Some(server) = self.server() {
+                    cx.open_url(&format!("{server}/oauth/google/start"));
+                }
+            }
+            Act::EndSetup(page) => self.end_setup(page, window, cx),
             Act::Dismiss => {
                 if self.changing {
                     self.changing = false;
@@ -426,6 +435,30 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Leaves the first setup once the server knows it's over, so it doesn't come back.
+    fn end_setup(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.session() else {
+            self.say(booking::NOT_READ, cx);
+            let _ = self.ask.send(Ask::Again);
+            return;
+        };
+        let work = cx.background_executor().spawn(async move { first::finish(&session) });
+        cx.spawn_in(window, async move |this, cx| {
+            let done = work.await;
+            this.update_in(cx, |this, window, cx| {
+                if done.is_err() {
+                    return this.say(booking::NOT_READ, cx);
+                }
+                this.shown.lock().unwrap_or_else(PoisonError::into_inner).setup = None;
+                let _ = this.ask.send(Ask::Again);
+                this.go(page, window, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// The address screen's button. A different server is signed out of first, then the browser

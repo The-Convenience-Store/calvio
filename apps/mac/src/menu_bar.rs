@@ -1,6 +1,7 @@
 // The menu bar: the mark, what the panel under it says, and the look at the server every five minutes that feeds both
 // the panel and the notifications. Names and titles stay in memory. On disk are only the server, booking ids and start times.
 
+use crate::first::{self, First};
 use crate::meetings::{self, MINUTE, Meeting, Seen, Status};
 use crate::model::{self, Booking, Profile};
 use crate::server::{self, Fail, Session};
@@ -35,6 +36,8 @@ pub struct Shown {
     /// The owner's booking link.
     pub link: Option<String>,
     pub profile: Option<Profile>,
+    /// The first setup, until the owner leaves it.
+    pub setup: Option<First>,
     /// Where a newer version is, when there is one and it has a download page.
     pub update: Option<String>,
 }
@@ -231,7 +234,8 @@ pub fn watch(id: &str, folder: &Path, shown: &Mutex<Shown>, inbox: &Receiver<Ask
                 tell(Tell::Draw);
             }
             Ok(Ask::SignedOut) => me.signed_out(),
-            Ok(Ask::Opened) if meetings::due(me.last, now(), MINUTE) => me.last = None,
+            // In the first setup they may just be back from connecting a calendar.
+            Ok(Ask::Opened) if meetings::due(me.last, now(), MINUTE) || held(shown).setup.is_some() => me.last = None,
             Ok(Ask::Again) => me.last = None,
             Err(RecvTimeoutError::Disconnected) => return,
             _ => {}
@@ -267,13 +271,27 @@ impl Watch<'_> {
                 }
             };
             held(self.shown).update = update.filter(|p| !p.is_empty());
-            let reply = server::call(session, "get_profile", &json!({}))?;
+            let mut reply = server::call(session, "get_profile", &json!({}))?;
+            let mut made = None;
+            if first::step(&reply) == 0 {
+                made = first::make(session, &reply)?;
+                reply = server::call(session, "get_profile", &json!({}))?;
+            }
+            let setup = match first::step(&reply) {
+                // The link couldn't be made, so nothing may say it's there.
+                0 => return Err(Fail::Away),
+                1 => Some(First { made, calendar: first::calendar(session) }),
+                _ => None,
+            };
             let own = server::call(session, "get_custom_domain", &json!({})).map_or(Value::Null, |mut v| v["result"]["domain"].take());
             let mut s = held(self.shown);
             s.link = meetings::link(session.server(), &reply["result"], &own);
             // Without it nothing can be drawn, so it's asked for again with the list, not in an hour.
             s.profile = Some(model::profile(&reply).map_err(|_| Fail::Away)?);
-            self.settled = Some(now());
+            // Until the setup is over, every look asks again how far it is.
+            self.settled = setup.is_none().then(now);
+            let said = s.setup.take().and_then(|first| first.made);
+            s.setup = setup.map(|first| First { made: first.made.or(said), ..first });
         }
         // When the list was asked for, so a button doesn't trust a list older than its own answer.
         let asked = now();
