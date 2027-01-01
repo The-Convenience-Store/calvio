@@ -11,7 +11,8 @@ if (!existsSync(wrangler)) throw new Error(`No wrangler in ${app}/node_modules`)
 mkdirSync(join(app, "apps/web/dist"), { recursive: true }); // the config names it; a build isn't needed to book
 
 export const dir = mkdtempSync(join(tmpdir(), "calvio-run-"));
-export const env = { ...process.env, HOME: dir, WRANGLER_SEND_METRICS: "false", CI: "true" };
+// Polling: two local servers find each other through a folder they watch, and a busy Mac drops its change notices.
+export const env = { ...process.env, HOME: dir, WRANGLER_SEND_METRICS: "false", CI: "true", CHOKIDAR_USEPOLLING: "1" };
 for (const k of Object.keys(env)) if (k.startsWith("CLOUDFLARE_") || k.startsWith("CF_")) delete env[k];
 export const freePort = () => new Promise((done) => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => done(p)); }); });
 
@@ -31,11 +32,18 @@ export async function serve(args, cwd, url) {
   }
 }
 
-/** Runs the checks, stops what was started, removes the folder, and exits 1 if any failed. */
+/** Stops what was started and removes the folder. */
+async function stop() {
+  for (const s of servers) if (s.pid && s.exitCode === null && s.signalCode === null) { process.kill(-s.pid, "SIGTERM"); await new Promise((r) => s.once("exit", r)); }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+}
+// The servers are detached, so they'd outlive a run that's cut off.
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => stop().finally(() => process.exit(1)));
+
+/** Runs the checks, stops what was started, and exits 1 if any failed. */
 export async function run(name, checks) {
   try { await checks(); } catch (e) { check(e.message, false, logs.join("").slice(-600)); }
-  for (const s of servers) if (s.pid && s.exitCode === null) { process.kill(-s.pid, "SIGTERM"); await new Promise((r) => s.once("exit", r)); }
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  await stop();
   console.log(failed ? `${name}: ${failed} failed` : `${name}: passed`);
   process.exit(failed ? 1 : 0);
 }
