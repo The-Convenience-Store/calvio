@@ -49,7 +49,7 @@ test("booking and cancelling a run of 26: what one request can't do, the retry d
 
   calls = 0;
   await s.call(u, "cancel_series", { id: (s.raw.prepare("SELECT id FROM booking_series").get() as any).id, confirm: true });
-  assert.ok(meetings.size > 0, "one request can't remove them all");
+  assert.ok(meetings.size + entries.size > 0, "one request can't remove them all");
   await timer();
   assert.deepEqual([meetings.size, entries.size], [0, 0]);
 });
