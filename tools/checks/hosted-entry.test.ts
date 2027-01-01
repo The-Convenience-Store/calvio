@@ -110,3 +110,16 @@ test("an assistant that may only read gets no private link, poll link or webhook
     if (!given) assert.ok(rows.every((r: object) => !("token" in r)), name);
   }
 });
+
+test("an assistant that may only read changes nothing", async () => {
+  const s = setup({ APP_ID: "calvio" });
+  s.owner("ava");
+  s.raw.exec("UPDATE users SET account_sub = 'sub-ava'");
+  const mcp = new (hosted.McpHandler as any)(ctx, s.env);
+  const rename = async (scope: string) => (await (await mcp.fetch(new Request("https://book.test/mcp", { method: "POST", headers: { "content-type": "application/json", "cs-user-id": "sub-ava", "cs-scope": scope },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "update_profile", arguments: { name: "Changed" } } }) }))).json() as any).result.isError;
+  assert.equal(await rename("calvio:read"), true);
+  assert.equal(s.raw.prepare("SELECT name FROM users").get()!.name, "Ava Lee");
+  assert.ok(!(await rename("calvio:write")));
+  assert.equal(s.raw.prepare("SELECT name FROM users").get()!.name, "Changed");
+});

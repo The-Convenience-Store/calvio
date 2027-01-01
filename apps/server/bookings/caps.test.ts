@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runTool } from "../assistant/mcp.ts";
 import { DAY, refused, setup } from "../test/owner.fake.ts";
+import { monthStart } from "./base.ts";
 
 async function host(limits: object) {
   const s = setup(), ava = s.owner("ava");
@@ -80,4 +81,19 @@ test("the page is told which weeks and months are full, and not about ones with 
   const later = await host({ week_cap: 1, seats: 2 });
   assert.equal((await later.book(monday + 2 * DAY)).status, 201);
   assert.deepEqual(await at(later, monday, 1), none);
+});
+
+test("a day's limit follows the owner's day, not UTC's", async () => {
+  const s = setup(), ava = s.owner("ava");
+  s.raw.prepare("UPDATE users SET timezone = 'Asia/Tokyo' WHERE id = 'ava'").run();
+  await runTool(s.env, s.raw.prepare("SELECT * FROM users WHERE id = 'ava'").get() as any, "create_event_type", { slug: "coach", title: "Coaching", minutes: 30, daily_cap: 1 });
+  const midnight = (Math.floor(Date.now() / DAY) + 3) * DAY;
+  const book = async (hours: number) => (await s.req("/api/book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "ava", slug: "coach", start: midnight + hours * 3_600_000, name: "Gia", email: `g${hours}@example.com` }) })).status;
+  // 14:00 and 16:00 UTC are one day in UTC and two in Tokyo. 16:00 and 02:00 the next day are two in UTC and one there.
+  assert.deepEqual([await book(14), await book(16), await book(26)], [201, 201, 400]);
+});
+
+test("the plan's month starts at the owner's midnight, not UTC's", () => {
+  // 31 January 16:00 UTC is already 1 February in Tokyo.
+  assert.equal(monthStart("Asia/Tokyo", Date.UTC(2027, 0, 31, 16)), Date.UTC(2027, 0, 31, 15));
 });

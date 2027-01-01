@@ -305,6 +305,7 @@ test("company login: hidden unless configured, and its ID token's signature, iss
     () => ({ ...good(), iss: "https://evil.test" }),
     () => ({ ...good(), aud: "someone-else" }),
     () => ({ ...good(), exp: now - 600 }),
+    () => ({ ...good(), nbf: now + 600 }),
     () => ({ ...good(), nonce: "replayed" }),
     () => ({ ...good(), email_verified: false }),
     () => ({ ...good(), aud: ["calvio", "other"], azp: "other" }),
@@ -1114,4 +1115,28 @@ test("the report receiver: a withdrawal from an unknown install writes nothing, 
   for (let i = 0; i < 60 && last !== 429; i++) last = (await send(good(`junk${String(i).padStart(12, "0")}`))).status;
   assert.equal(last, 429, "one sender is cut off");
   assert.equal((await send(good("real".padEnd(43, "r")), "198.51.100.20")).status, 200, "a new server elsewhere still registers");
+});
+
+test("a provider account that signs in to another account here can't be added to this one", async () => {
+  const owner = await setUp();
+  env.GOOGLE_CLIENT_ID = "gid"; env.GOOGLE_CLIENT_SECRET = "gsecret";
+  // Under another address, so only the account itself says it's taken.
+  env.DB.raw.exec("INSERT INTO users (id, handle, name, email, timezone) VALUES ('u2', 'mate', 'Mate', 'mate@elsewhere.test', 'UTC')");
+  env.DB.raw.exec("INSERT INTO identities (provider, subject, user_id, email, email_verified, created_at) VALUES ('google', 'g1', 'u2', 'mate@elsewhere.test', 1, 0)");
+  const { back } = await oauth("google", owner, "good", "", "link");
+  assert.equal(back.status, 400);
+  assert.match(await back.text(), /already signs in to another account/);
+  assert.equal(env.DB.raw.prepare("SELECT user_id FROM identities WHERE provider = 'google'").get().user_id, "u2");
+});
+
+test("a link that confirms an email does nothing once another account has proven that email", async () => {
+  const owner = await setUp();
+  Object.assign(env, { RESEND_API_KEY: "re_test", EMAIL_FROM: "Calvio <hi@example.com>" });
+  assert.equal((await account(owner, "confirm_email")).status, 200);
+  env.DB.raw.exec("INSERT INTO users (id, handle, name, email, timezone) VALUES ('u2', 'mate', 'Mate', 'sam@example.com', 'UTC')");
+  env.DB.raw.exec("INSERT INTO identities (provider, subject, user_id, email, email_verified, created_at) VALUES ('google', 'g9', 'u2', 'sam@example.com', 1, 0)");
+  const res = await owner.call("POST", "/auth/magic", { form: { t: new URL(mails[0]!.text.match(/https:\S+/)![0]).searchParams.get("t")! } });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /Another account already uses that email/);
+  assert.equal(count("SELECT COUNT(*) AS n FROM identities WHERE provider = 'password' AND email_verified = 1"), 0);
 });
