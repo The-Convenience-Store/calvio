@@ -42,13 +42,13 @@ npm run typecheck && npm run check:unused && npm test && npm run build
 
 ## Where things live
 
-- `apps/server`: the Worker, with its tests. `apps/server/index.ts` has the routes, `apps/server/bookings/booking.ts` the booking rules, `apps/server/assistant/mcp.ts` the tools.
+- `apps/server`: the Worker, with its tests. `apps/server/index.ts` has the routes, `apps/server/bookings/booking.ts` the booking rules, `apps/server/assistant/mcp.ts` and the `tools-*.ts` files beside it the tools.
 - `apps/web`: the dashboard. `crates/slots`: the slot engine. `apps/desktop/src-tauri` and `apps/desktop/page`: the desktop app. `apps/mac`: the Mac app being rewritten in Rust with its own screens, not released yet, built as "Calvio Next" so it never replaces today's app. `apps/zapier`: the Zapier app.
 - `apps/server/migrations`: the database, in numbered files. `docs`: the guides people read.
 
 ## House rules
 
-- **One place for each action.** The dashboard, the API and MCP call the same function. A new dashboard action is a tool in `apps/server/assistant/mcp.ts`. If it affects someone else or can't be undone, it asks first with `confirm`, and `docs/mcp.md` says so.
+- **One place for each action.** The dashboard, the API and MCP call the same function. A new dashboard action is a tool in one of the `apps/server/assistant/tools-*.ts` files. If it affects someone else or can't be undone, it asks first with `confirm`, and `docs/mcp.md` says so.
 - **No database triggers**, because D1 counts a trigger's writes as part of yours, and the code reads that count to know whether a booking landed. **Every new table** is listed in `TABLES` in `apps/server/account/erase.ts`, or a test fails. If it holds an owner's data, `apps/server/account/account.ts` exports and deletes it too.
 - **Words guests see** go through `say` in `apps/server/pages/words.ts`, with the English in `apps/server/pages/words/en.ts` and a translation in every other file there.
 - **Tests sit beside the code**, as `apps/server/name.test.ts`. They run on Node's own test runner.

@@ -1,46 +1,41 @@
+import * as B from "./bookings/booking.ts";
+import * as A from "./auth/auth.ts";
+import * as S from "./auth/signin.ts";
+import * as D from "./domains/domains.ts";
+import * as X from "./texts/texts.ts";
+import * as E from "./teams/team-events.ts";
+import * as T from "./telemetry/telemetry.ts";
 import { picked } from "./events/lengths.ts";
 import { addedTo, colleaguesOn, withAdding } from "./bookings/colleagues.ts";
 import { changesClosed, closedWords, movesUsed, movesWords } from "./bookings/cutoff.ts";
-import { countBooked, countStep, pruneVisits } from "./insights/visits.ts";
-import * as B from "./bookings/booking.ts";
+import { countBooked, countStep } from "./insights/visits.ts";
 import { calendarRoom, guestRoom, liveEventTypes, needLive, needRoom } from "./plan/plan.ts";
-import * as A from "./auth/auth.ts";
 import { mayDelete } from "./account/account.ts";
 import { MAC_APP, TOO_OLD, tooOld } from "./pages/desktop.ts";
 import { getOwner } from "./auth/auth.ts";
-import * as S from "./auth/signin.ts";
 import { handleMcp, runTool } from "./assistant/mcp.ts";
-import { tidyTeamLog } from "./teams/team-log.ts";
-import { tidyTeamGuests } from "./teams/team-rules.ts";
-import * as D from "./domains/domains.ts";
-import * as X from "./texts/texts.ts";
-import { BOT_CHECK_SCRIPT, leavePage, bookingPage, formPage, joinPage, managePage, notFoundPage, pollPage, privacyPage, profilePage, termsPage } from "./pages/page.ts";
-import { linkZoomMeetings } from "./bookings/zoom-links.ts";
-import { bookRun, cancelRun, finishRun, finishRuns, offers, planRun, restOf, rulesFor, runOf } from "./bookings/series.ts";
-import { findInvite, inTeam, tidyInvites } from "./teams/teams.ts";
-import { findForm, prefill, responseFor, submitForm, tidyForms } from "./forms/forms.ts";
+import { leavePage, bookingPage, formPage, joinPage, managePage, notFoundPage, pollPage, privacyPage, profilePage, termsPage } from "./pages/page.ts";
+import { bookRun, cancelRun, finishRun, offers, planRun, restOf, rulesFor, runOf } from "./bookings/series.ts";
+import { findInvite, inTeam } from "./teams/teams.ts";
+import { findForm, prefill, responseFor, submitForm } from "./forms/forms.ts";
 import { userByHandle } from "./account/profile.ts";
 import { guestDetail, locationLabel } from "./events/location.ts";
 import { addLinks, card } from "./pages/booked.ts";
 import { readText } from "./calendar/caldav.ts";
-import { calendarInvites, deliveryEvent, emailOn, flush, linkKey, manageToken, notify, queueReminders, queueMissed } from "./mail/email.ts";
-import { releaseUnconfirmed } from "./bookings/release.ts";
-import { queueWorkflows } from "./workflows/workflows.ts";
-import { flushHooks, pruneHooks } from "./hooks/webhooks.ts";
+import { calendarInvites, deliveryEvent, emailOn, linkKey, manageToken, notify } from "./mail/email.ts";
 import { EMBED_HEADERS, EMBED_JS, embedPage } from "./pages/embed.ts";
 import { HTML_HEADERS, esc } from "./pages/theme.ts";
 import { nextUrl } from "./bookings/after.ts";
-import { STATE_COOKIE, finishConnect, googleConfigured, startConnect } from "./calendar/google.ts";
 import { guestsSee, livePlaces, ownerCalendar, readyPlaces } from "./calendar/calendar.ts";
-import type { Kind } from "./calendar/connections.ts";
-import { OUTLOOK_STATE, finishOutlook, outlookConfigured, startOutlook } from "./calendar/outlook.ts";
 import { zapierApi } from "./hooks/zapier.ts";
-import { ZOOM_STATE, finishZoom, startZoom, zoomConfigured } from "./calendar/zoom.ts";
-import * as E from "./teams/team-events.ts";
-import * as T from "./telemetry/telemetry.ts";
-import { tidyPolls, viewPoll, vote } from "./polls/polls.ts";
-import { joinWaitlist, leaveWaitlist, offerStands, offerTimes, takesWaiting, viewWait } from "./bookings/waitlist.ts";
+import { viewPoll, vote } from "./polls/polls.ts";
+import { joinWaitlist, leaveWaitlist, takesWaiting, viewWait } from "./bookings/waitlist.ts";
 import { fromHeader, inLang, langsOn, resay, say, voiceFor } from "./pages/words.ts";
+import { err, html, redirect, movePage } from "./pages/replies.ts";
+import { JOIN, confirmDesktopPage, hop, CONNECT, appPage, ownerApp, signInPage, desktopClick, signedIn } from "./auth/sign-in-pages.ts";
+import { turnstileKey, TURNSTILE, withTurnstile, passedTurnstile } from "./pages/bot-check.ts";
+import { onOwnAddress } from "./domains/own-address.ts";
+import { timers } from "./timers.ts";
 
 // Google Meet and Teams only show while a calendar is connected to make the meeting.
 const shownLocation = (et: B.EventType, user: B.User, ready: { meet: boolean; teams: boolean }) =>
@@ -55,101 +50,6 @@ async function runFor(env: B.Env, handle: string, slug: string, a: { minutes?: u
   const { user, et: type } = await B.findPublic(env.DB, handle, slug), et = picked(await livePlaces(env, user, type), a);
   await needLive(env, user, et.id, true);
   return { user, et, rules: rulesFor(env, et, true) };
-}
-
-const err = (status: number, error: string, code?: string) => Response.json({ error, code }, { status });
-const html = (body: string, status = 200, extra: Record<string, string> = {}) =>
-  new Response(body, { status, headers: { ...HTML_HEADERS, ...extra } });
-const redirect = (to: string, cookie?: string) =>
-  new Response(null, { status: 303, headers: { Location: to, ...(cookie ? { "Set-Cookie": cookie } : {}) } });
-
-/** A page that shows a line, then moves on. A page rather than a redirect after a step that began on another site, where a SameSite=Strict cookie isn't sent on a redirect. */
-const movePage = (to: string, title: string, text: string, seconds: number, h = new Headers()) => {
-  for (const [k, v] of Object.entries(HTML_HEADERS)) h.set(k, v);
-  return new Response(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="${seconds};url=${esc(to)}"><title>${esc(title)}</title>
-<body style="font-family:system-ui;background:#000;color:#f2f2f2;display:grid;place-items:center;height:100vh;margin:0"><p>${esc(text)}</p>`, { headers: h });
-};
-/** Holds an invite while the person signs in. */
-const JOIN = "join_team";
-/** Asks before a desktop sign-in goes to the app on this computer. Pressing the button posts to /auth/desktop/confirm. */
-const confirmDesktopPage = (app: string, h: Headers) => {
-  for (const [k, v] of Object.entries(HTML_HEADERS)) h.set(k, v);
-  h.set("Cache-Control", "no-store");
-  return new Response(`<!doctype html><meta charset="utf-8"><title>Sign in to ${esc(app)}</title>
-<body style="font-family:system-ui;background:#000;color:#f2f2f2;display:grid;place-items:center;height:100vh;margin:0"><form method="post" action="/auth/desktop/confirm" style="text-align:center">
-<p>Sign in to the ${esc(app)} desktop app on this computer?</p><p style="color:#999">Only continue if you just chose Sign in in the app.</p>
-<button type="submit" style="font:inherit;padding:8px 16px">Sign in to the app</button></form>`, { headers: h });
-};
-const hop = (to: string, h: Headers) => movePage(to, "Signing in", "Signing you in…", 0, h);
-
-type Service = {
-  name: string; title: string; back: string; cookie: string; calendar?: Kind; configured: (env: B.Env) => boolean; start: typeof startConnect;
-  finish: (env: B.Env, url: URL, userId: string, room: B.Room | undefined) => Promise<unknown>;
-};
-// Connecting an outside service: each has a start that sends the owner off, and a callback that brings them back.
-const CONNECT: Record<"google" | "microsoft" | "zoom", Service> = {
-  // `calendar` is set for calendar accounts, which are limited in number.
-  google: { name: "Google Calendar", title: "Calendar", back: "hours", cookie: STATE_COOKIE, configured: googleConfigured, start: startConnect, finish: finishConnect, calendar: "google" },
-  microsoft: { name: "Outlook", title: "Calendar", back: "hours", cookie: OUTLOOK_STATE, configured: outlookConfigured, start: startOutlook, finish: finishOutlook, calendar: "outlook" },
-  zoom: { name: "Zoom", title: "Zoom", back: "settings", cookie: ZOOM_STATE, configured: zoomConfigured, start: startZoom, finish: finishZoom },
-};
-
-/** The built dashboard page and its build id. The page names its hashed bundles, so its hash changes whenever the dashboard is rebuilt with changes. */
-async function appPage(req: Request, env: B.Env) {
-  const page = env.ASSETS && (await env.ASSETS.fetch(new URL("/app/", req.url)));
-  if (!page || !page.ok) return null;
-  const text = await page.text();
-  return { text, build: (await B.hashToken(text)).slice(0, 12) };
-}
-
-// The owner app, built from apps/web/ into apps/web/dist. The Worker fills in the page's settings, so the app name is never hard-coded.
-async function ownerApp(req: Request, env: B.Env, config: { page: "signin" | "dashboard"; error?: string; hosted?: boolean; local?: boolean; desktop?: string | null; signin?: SignInConfig }, status = 200): Promise<Response> {
-  const page = await appPage(req, env);
-  if (!page) return new Response("The owner app isn't built. Run npm run build.", { status: 503 });
-  const title = config.page === "signin" ? "Sign in" : env.APP_NAME;
-  const json = JSON.stringify({ ...config, appName: env.APP_NAME, build: page.build }).replace(/</g, "\\u003c");
-  return html(page.text.replace("%TITLE%", esc(title)).replace("%CONFIG%", json), status,
-    // Only this server's own script; inline styles are kept for the components' positioning.
-    { "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" });
-}
-
-// `local`: setup needs no code. `updates`: this server reports, so the product-updates box shows.
-type SignInConfig = { setup: boolean; desktop: string | null; methods: ReturnType<typeof S.methods>; local: boolean; updates: boolean };
-/** The sign-in page. On a self-hosted server it carries which methods are on, whether the server still needs its setup, and the desktop app's request. */
-async function signInPage(req: Request, env: B.Env, desktop: string | null, error?: string, status = 200) {
-  if (A.hosted(env)) return ownerApp(req, env, { page: "signin", hosted: true, error, desktop }, status);
-  return ownerApp(req, env, { page: "signin", hosted: false, error, signin: { setup: await S.needsSetup(env), desktop, methods: S.methods(env), local: S.setupOpen(env), updates: T.telemetryOn(env) } }, status);
-}
-
-/**
- * A sign-in for the desktop app starts with a click on this site. A provider or Access can sign the visitor in with no
- * screen of its own, so otherwise any site could send them to the link and have the code go to whatever listens on that port.
- */
-const desktopClick = (env: B.Env, action: string, desktop: string) => html(`<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Sign in</title>
-<body style="font-family:system-ui;background:#000;color:#f2f2f2;display:grid;place-items:center;height:100vh;margin:0">
-<form method="post" action="${esc(action)}"><input type="hidden" name="desktop" value="${esc(desktop)}"><button style="font:inherit;padding:.6em 1.2em">Sign in to the ${esc(env.APP_NAME)} app</button></form>`, 200, { "Cache-Control": "no-store" });
-
-/** A finished sign-in: to the desktop app's loopback address, or into the dashboard with a session. JSON for the page's own calls. */
-async function signedIn(req: Request, env: B.Env, userId: string, desktop: string | null, json: boolean) {
-  const { to, cookie } = await S.landing(req, env, userId, desktop);
-  const h = new Headers({ "Cache-Control": "no-store" });
-  if (cookie) h.append("Set-Cookie", cookie);
-  if (json) return Response.json({ to }, { headers: h });
-  h.append("Set-Cookie", A.clearLoginState(req));
-  if (desktop) { h.set("Location", to); return new Response(null, { status: 303, headers: h }); }
-  return hop(to, h);
-}
-
-/** The Turnstile site key when both its settings are there, else null and the booking form has no check. */
-const turnstileKey = (env: B.Env) => (env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITE_KEY : null);
-const TURNSTILE = "https://challenges.cloudflare.com";
-/** Lets a booking page load the Turnstile check, when it's on. */
-const withTurnstile = (h: Record<string, string>, on: boolean) =>
-  on ? { ...h, "content-security-policy": h["content-security-policy"].replace("script-src", `frame-src ${TURNSTILE}; script-src ${TURNSTILE}`) } : h;
-/** Asks Cloudflare whether the guest passed the booking form's Turnstile check. */
-async function passedTurnstile(env: B.Env, token: unknown, ip: string | null) {
-  const res = await fetch(TURNSTILE + "/turnstile/v0/siteverify", { method: "POST", signal: AbortSignal.timeout(10_000), body: new URLSearchParams({ secret: env.TURNSTILE_SECRET!, response: String(token ?? ""), ...(ip ? { remoteip: ip } : {}) }) }).catch(() => null);
-  return ((await res?.json().catch(() => null)) as { success?: boolean } | null)?.success === true;
 }
 
 /** A public page, or with ?embed=1 its version other sites may frame. Nothing else can be framed. */
@@ -195,69 +95,7 @@ export async function capBody(req: Request, max: number): Promise<Request | null
   return new Request(req, { body: new Blob(chunks) });
 }
 
-/** What a guest can reach on an owner's own web address. Everything else, sign-in, the dashboard and MCP included, isn't there. A new guest route is added here and scoped in onOwnAddress. */
-const OWN_PATHS = /^\/(manage|once|waitlist|photos)\/|^\/api\/(slots|visit|series|book|waitlist|form|manage)(\/|$)|^\/(privacy|terms|embed\.js)$|^\/app\/(fonts\/|(favicon|calendar)\.svg$)/;
-/** Plain words in the visitor's language, with nothing of the app or of any owner. */
-const nothingHere = (req: Request, env: B.Env) => new Response(inLang(voiceFor(req, env), () => say("Page not found")), { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
-
-/**
- * A request on an address that isn't this server's own. Only a live address of one owner gets an answer, and only with that
- * owner's things: the handle in a link is theirs whatever was sent, and every private link is looked up first to see whose it is.
- */
-async function onOwnAddress(req: Request, env: B.Env, url: URL): Promise<Response> {
-  const owner = await D.ownerAt(env, url.hostname), parts = url.pathname.split("/").filter(Boolean);
-  if (!owner || (req.method !== "GET" && req.method !== "POST")) return nothingHere(req, env);
-  try { parts.forEach(decodeURIComponent); } catch { return nothingHere(req, env); }
-  let path = url.pathname;
-  if (!OWN_PATHS.test(path)) {
-    if (req.method !== "GET") return nothingHere(req, env);
-    // The handle is left out here, so a link that still has it moves to the short one.
-    // shortcut: an event type that ended in the owner's handle, privacy or terms before needOpens refused those can't be opened here, only on this server's address.
-    if (parts[0] === owner.handle) return redirect("/" + parts.slice(1).join("/") + url.search);
-    if (parts.length > 1 && !(parts[0] === "form" && parts.length === 2)) return nothingHere(req, env);
-    path = "/" + owner.handle + (parts.length ? path : "");
-  }
-  const capped = await capBody(req, 64_000);
-  if (!capped) return err(413, "That request is too large");
-  const body = req.method === "POST" ? ((await capped.json().catch(() => null)) as Record<string, unknown> | null) : null, q = url.searchParams;
-  const sent: Record<string, unknown> = body && typeof body === "object" ? body : Object.fromEntries(q), text = (v: unknown) => (typeof v === "string" && v ? v : null);
-  if (body && typeof body === "object" && "handle" in body) body.handle = owner.handle;
-  if (q.has("handle")) q.set("handle", owner.handle);
-  const part = (i: number) => (parts[i] ? decodeURIComponent(parts[i]) : null), api = parts[0] === "api" ? parts[1] : null;
-  const manage = parts[0] === "manage" ? part(1) : api === "manage" ? part(2) : null, once = parts[0] === "once" ? part(1) : text(sent.once);
-  const wait = parts[0] === "waitlist" ? parts.slice(1) : api === "waitlist" && parts.length === 4 ? parts.slice(2) : null;
-  const whose = await Promise.all([
-    manage && B.findByToken(env.DB, manage).then((f) => f?.user.id),
-    once && B.findOnce(env.DB, once).then((f) => f?.user.id),
-    wait && wait.length === 2 && viewWait(env, decodeURIComponent(wait[0]), decodeURIComponent(wait[1])).then((v) => v?.waiting?.user.id),
-    // A photo's folder ends with its owner's id.
-    parts[0] === "photos" && (part(1)?.endsWith(owner.id) ? owner.id : "nobody"),
-  ]);
-  if (whose.some((id) => id && id !== owner.id)) return nothingHere(req, env);
-  const res = await route(new Request(new URL(path + (q.size ? "?" + q : ""), url.origin), { method: req.method, headers: req.headers, body: req.method === "POST" ? JSON.stringify(body) : undefined }),
-    { ...env, only: owner.id, site: url.origin });
-  const title = inLang(voiceFor(req, env, owner), () => resay("Confirm you're not a robot, then try again."));
-  // Sign-in lives on this server's address only.
-  if (res.headers.has("set-cookie")) { const h = new Headers(res.headers); h.delete("set-cookie"); return botCheckInFrame(new Response(res.body, { status: res.status, headers: h }), env, title); }
-  return botCheckInFrame(res, env, title);
-}
-
-/** The bot check only works on addresses its widget lists, so on an owner's own address it runs in a small frame from this server's, which hands the answer to the page. */
-async function botCheckInFrame(res: Response, env: B.Env, title: string) {
-  if (!turnstileKey(env) || !res.headers.get("content-type")?.includes("text/html")) return res;
-  const page = await res.text(), headers = new Headers(res.headers), home = new URL(env.APP_URL!).origin;
-  if (!page.includes(BOT_CHECK_SCRIPT)) return new Response(page, { status: res.status, headers });
-  headers.set("content-security-policy", (headers.get("content-security-policy") ?? "").replace(`frame-src ${TURNSTILE}`, `frame-src ${home}`).replace(`script-src ${TURNSTILE}`, "script-src"));
-  const shim = `(function(){var home=${JSON.stringify(home)},all=[];
-function boot(){document.querySelectorAll(".cf-turnstile").forEach(function(d,i){var f=document.createElement("iframe"),v=document.createElement("input");
-f.src=home+"/botcheck?at="+encodeURIComponent(location.host)+"&i="+i;f.title=${JSON.stringify(title)};f.style.cssText="border:0;width:300px;max-width:100%;height:70px";v.type="hidden";v.name="cf-turnstile-response";d.append(f,v);all.push({d:d,f:f,v:v});});}
-addEventListener("message",function(e){var x=e.data&&all[e.data.i];if(e.origin===home&&x&&e.source===x.f.contentWindow&&typeof e.data.botcheck==="string")x.v.value=e.data.botcheck;});
-window.turnstile={reset:function(sel){all.forEach(function(x){if(sel&&!x.d.matches(sel))return;x.v.value="";x.f.contentWindow.postMessage({botcheck:"reset"},home);});}};
-if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();})();`;
-  return new Response(page.replace(BOT_CHECK_SCRIPT, `<script>${shim}</script>`), { status: res.status, headers });
-}
-
-async function route(req: Request, env: B.Env): Promise<Response> {
+export async function route(req: Request, env: B.Env): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
   const parts = path.split("/").filter(Boolean);
@@ -934,57 +772,5 @@ export default {
     }
   },
   // Every few minutes: send what's waiting, retries included, then decline requests nobody answered, queue due reminders and send those.
-  async scheduled(event: ScheduledController, env: B.Env, ctx: ExecutionContext) {
-    // The every-minute run has its own share of database queries. It only queues and sends.
-    // shortcut: about 500 reminders in 5 minutes, 50 a minute with the EMAIL binding; past that, move to Cloudflare Queues.
-    if (event.cron === "* * * * *") return ctx.waitUntil((async () => {
-      await queueReminders(env);
-      const until = Date.now() + 50_000;
-      // With the EMAIL binding a send is one of the run's 1,000 calls to Cloudflare, and a mail that can't be marked sent goes
-      // twice. So it sends one batch a run. Resend is stopped earlier, by the limit on calls out.
-      while (await flush(env, undefined, 50, offerStands) === 50 && !env.EMAIL && Date.now() < until);
-    })().catch((e) => console.error("reminder job failed", e)));
-    ctx.waitUntil((async () => {
-      // Each step stands alone: one that fails is logged, the rest still run, and the next run tries it again.
-      const each = async (steps: [string, () => unknown][]) => {
-        for (const [name, step] of steps) try { await step(); } catch (e) { console.error("background step failed", name, e); }
-      };
-      // Keep sending while full batches go out, for a few minutes, so a busy hour doesn't wait for later runs.
-      const drain = (batch: () => Promise<number>) => async () => { while (await batch() === 50 && Date.now() < until); };
-      const email = () => flush(env, undefined, 50, offerStands), webhooks = () => flushHooks(env, 50);
-      // Calendar retries go before any sending: a run only gets so many calls out, and waiting mail would use them all.
-      await each([["visitor addresses", () => B.forgetAddresses(env.DB)], ["old visits", () => pruneVisits(env.DB)],
-        ["calendar retries", () => B.retryCalendar(env.DB, ownerCalendar(env), Date.now(), (...a) => notify(env, ...a))],
-        ["zoom links", () => linkZoomMeetings(env.DB, ownerCalendar(env))]]);
-      // Counted from here, so slow calendars don't take the time the rest of the run has.
-      const until = Date.now() + 4 * 60_000;
-      // One batch first, so a run that stops early in the work below has already sent what was waiting longest.
-      await each([["email", email], ["webhooks", webhooks]]);
-      await each([
-        ["expired requests", async () => { for (const id of await B.expireRequests(env.DB)) await notify(env, "declined", id, { by: "owner", reason: B.EXPIRED }); }],
-        ["domains", () => D.checkDue(env)],
-        ["repeating bookings", () => finishRuns(env)],
-        ["missed emails", () => queueMissed(env)],
-        ["reminders", () => queueReminders(env)],
-        ["workflows", () => queueWorkflows(env, until)],
-        ["texts", () => X.sendDue(env)],
-        ["unconfirmed", () => releaseUnconfirmed(env)],
-        ["waitlist", () => offerTimes(env, until)],
-      ]);
-      // The rest of what's waiting, now that the work above has had its share. No second batch with the EMAIL binding, as above.
-      await each([["email", env.EMAIL ? () => {} : drain(email)], ["webhooks", drain(webhooks)]]);
-      await each([
-        ["old webhooks", () => pruneHooks(env.DB)],
-        ["polls", () => tidyPolls(env.DB)],
-        ["forms", () => tidyForms(env)],
-        ["invites", () => tidyInvites(env)],
-        ["teams", () => E.checkTeams(env)],
-        ["team log", () => tidyTeamLog(env)],
-        ["team guests", () => tidyTeamGuests(env)],
-        // Last, so a backlog never keeps anything else waiting. Running out of calls ends it.
-        ["more calendar retries", async () => { while (Date.now() < until && await B.retryCalendar(env.DB, ownerCalendar(env), Date.now(), (...a) => notify(env, ...a))); }],
-      ]);
-    })().catch((e) => console.error("email job failed", e)));
-    ctx.waitUntil(T.report(env).catch((e) => console.error("install report failed", e)));
-  },
+  ...timers,
 } satisfies ExportedHandler<B.Env>;

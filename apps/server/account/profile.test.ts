@@ -13,7 +13,7 @@ test("handles are 3 to 30 lowercase letters, digits or dashes, and reserved word
 });
 
 test("every first path part the app routes is a reserved handle", () => {
-  const src = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
+  const src = ["index.ts", "auth/sign-in-pages.ts", "domains/own-address.ts", "pages/bot-check.ts"].map((f) => readFileSync(new URL("../" + f, import.meta.url), "utf8")).join("\n");
   const words = new Set([...src.matchAll(/parts\[0\] === "([a-z0-9-]+)"|path(?: ===|\.startsWith\() "\/([a-z0-9-]+)/g)].map((m) => m[1] ?? m[2]));
   assert.ok(words.has("poll") && words.has("embed"), [...words].join());
   // Nobody should get an official-looking page at our own address.

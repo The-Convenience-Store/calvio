@@ -32,7 +32,7 @@ test("no guest page script uses a name that isn't defined", () => {
     const found = ["layout", "profile", "manage", "poll", "join", "form", "book", "legal"].flatMap((f) => scripts(read(f + ".ts")));
     assert.ok(found.length >= 7, `${found.length} scripts`);
     // The framed pages' script, the robot check's page and what stands in for it on an owner's own address, and the script owners paste.
-    const shim = read("../index.ts").match(/const shim = `([\s\S]*?)`;/)![1], more = [read("embed.ts"), read("../index.ts"), `<script>\n${shim}</script>`].flatMap(scripts);
+    const shim = read("bot-check.ts").match(/const shim = `([\s\S]*?)`;/)![1], more = [read("embed.ts"), read("../index.ts"), `<script>\n${shim}</script>`].flatMap(scripts);
     assert.equal(more.length, 3);
     found.push(...more, EMBED_JS);
     // As served, with the words in front. `turnstile` comes from the robot check's own script.

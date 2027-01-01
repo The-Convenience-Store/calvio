@@ -29,12 +29,12 @@ Dashboard actions go to `/api/action`, which runs the same tools as MCP, so a pe
 
 | File | What it owns |
 | --- | --- |
-| `apps/server/index.ts` | Routes and the two timers |
+| `apps/server/index.ts` | Routes; the two timers are in `timers.ts` beside it |
 | `apps/server/hosted.ts` | The entry for the store's hosted copy |
 | `apps/server/bookings/booking.ts` | Booking, moving and cancelling; re-exports event types, hours, open times and what they share from the files beside it |
 | `apps/server/slots/slots.ts` | Passes numbers to the slot engine and back |
 | `apps/server/calendar/calendar.ts` | All of an owner's calendars as one, over `google.ts`, `outlook.ts` and `caldav.ts` |
-| `apps/server/assistant/mcp.ts` | Every tool, for assistants and the dashboard |
+| `apps/server/assistant/mcp.ts` and the `tools-*.ts` files beside it | Every tool, for assistants and the dashboard |
 | `apps/server/auth/auth.ts`, `apps/server/auth/signin.ts` | Sessions and tokens, and self-hosted sign-in (`signin.ts` re-exports the files beside it, one for each way in) |
 | `apps/server/mail/email.ts` | Booking emails, the outbox and reminders |
 | `apps/server/hooks/webhooks.ts`, `apps/server/texts/texts.ts` | Signed webhooks, and text reminders |
