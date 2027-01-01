@@ -385,7 +385,8 @@ impl View {
     #[cfg(feature = "pictures")]
     pub fn open_first(&mut self, section: Option<Section>, window: &mut Window, cx: &mut Context<Self>) {
         let row = json!({ "id": "1", "slug": "design-review", "title": "Design review", "minutes": 30, "lengths": [{ "minutes": 30 }, { "minutes": 60 }],
-            "places": [{ "kind": "google_meet" }, { "kind": "phone", "caller": "owner" }] });
+            "places": [{ "kind": "google_meet" }, { "kind": "phone", "caller": "owner" }], "buffer_after": 10, "min_notice": 240,
+            "change_hours": 24, "repeats": { "every": [1, 2], "max": 8 } });
         self.edit(Some(&row), window, cx);
         if let (Some(section), Some(editor)) = (section, &self.editor) {
             editor.update(cx, |editor, cx| editor.open(section, cx));

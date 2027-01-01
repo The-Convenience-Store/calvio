@@ -2,6 +2,8 @@
 
 use serde_json::{Map, Value, json};
 
+use super::editor::lines::{kept, plain};
+
 /// The most lengths the server takes.
 pub const MOST: usize = 8;
 
@@ -24,11 +26,13 @@ pub struct Draft {
     pub lengths: Vec<i64>,
     /// As the server keeps them, the usual one first.
     pub places: Vec<Value>,
+    /// Limits and the other settings that open from a line, under the server's own names.
+    pub more: Map<String, Value>,
 }
 
 impl Draft {
     pub fn new() -> Self {
-        Self { title: String::new(), slug: String::new(), description: String::new(), lengths: vec![30], places: Vec::new() }
+        Self { title: String::new(), slug: String::new(), description: String::new(), lengths: vec![30], places: Vec::new(), more: plain() }
     }
 
     /// From a row of `list_event_types`.
@@ -42,6 +46,7 @@ impl Draft {
             description: text("description"),
             lengths: several.filter(|all| !all.is_empty()).unwrap_or_else(|| vec![row["minutes"].as_i64().unwrap_or(30)]),
             places: row["places"].as_array().cloned().unwrap_or_else(|| one().into_iter().collect()),
+            more: kept(row),
         }
     }
 
@@ -100,6 +105,9 @@ impl Draft {
         if was.is_none_or(|w| w.places != self.places) {
             args.insert("location".into(), self.places.clone().into());
         }
+        // A new one starts as the server would make it, so only what differs is sent for it too.
+        let before = was.map_or_else(plain, |w| w.more.clone());
+        args.extend(self.more.iter().filter(|(key, value)| before[*key] != **value).map(|(key, value)| (key.clone(), value.clone())));
         Ok(args)
     }
 }
@@ -131,7 +139,8 @@ mod tests {
         assert_eq!(now.args(Some(&was)), Ok(Map::new()));
         now.title = " Review ".into();
         now.tick_length(30, false);
-        assert_eq!(Value::from(now.args(Some(&was)).unwrap()), json!({ "title": "Review", "minutes": 60, "lengths": [{ "minutes": 60 }] }));
+        now.more["buffer_after"] = json!(0);
+        assert_eq!(Value::from(now.args(Some(&was)).unwrap()), json!({ "title": "Review", "buffer_after": 0, "minutes": 60, "lengths": [{ "minutes": 60 }] }));
     }
 
     #[test]

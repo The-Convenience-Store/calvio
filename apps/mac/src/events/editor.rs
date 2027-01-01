@@ -1,5 +1,7 @@
 //! Making or changing an event type, in place of the list. What isn't here yet opens on the web.
 
+pub(super) mod lines;
+
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
@@ -10,6 +12,7 @@ use serde_json::{Map, Value, json};
 use super::{
     View,
     draft::{Draft, MOST, PLACES, minutes, slug_of},
+    flag,
 };
 use crate::{
     actions,
@@ -40,6 +43,25 @@ struct Ready {
 pub enum Section {
     Link,
     Description,
+    Limits,
+    Late,
+    Repeats,
+    Waitlist,
+    Hours,
+}
+
+impl Section {
+    fn name(self) -> &'static str {
+        match self {
+            Section::Link => "Link",
+            Section::Description => "Description",
+            Section::Limits => "Booking limits",
+            Section::Late => "Late changes",
+            Section::Repeats => "Repeat bookings",
+            Section::Waitlist => "Waitlist",
+            Section::Hours => "Hours",
+        }
+    }
 }
 
 pub struct Editor {
@@ -58,6 +80,18 @@ pub struct Editor {
     description: Entity<TextInput>,
     /// The fields of a place: its kind, the key it's kept under, and the field.
     details: Vec<(&'static str, &'static str, Entity<TextInput>)>,
+    /// The fields of `lines::NUMBERS`, in its order.
+    numbers: Vec<(&'static str, Entity<TextInput>)>,
+    /// Minimum notice is typed in hours, not minutes.
+    notice_hours: bool,
+    /// What's wrong with a number that was typed.
+    wrong: Option<String>,
+    /// The open dropdown.
+    picking: Option<&'static str>,
+    /// Only one guest at a time and no approval can repeat, or be moved by the guest.
+    can_repeat: bool,
+    /// The sets of hours: id and name.
+    sets: Vec<(String, String)>,
     /// Places unticked, with what was typed in them.
     unticked: HashMap<&'static str, Value>,
     /// Every length to tick, also ones unticked since.
@@ -106,12 +140,19 @@ impl Editor {
             slug,
             description,
             details,
+            numbers: Vec::new(),
+            notice_hours: draft.more["min_notice"].as_i64().is_some_and(|n| n != 0 && n % 60 == 0),
+            wrong: None,
+            picking: None,
+            can_repeat: row.is_none_or(|r| r["seats"].as_i64().unwrap_or(1) < 2 && !flag(r, "requires_approval")),
+            sets: Vec::new(),
             unticked: HashMap::new(),
             offered: [15, 30, 45, 60].into_iter().chain(draft.lengths.iter().copied()).collect(),
             draft,
             other: None,
             saving: false,
         };
+        editor.numbers = lines::NUMBERS.iter().map(|n| (n.key, field(n.name(), n.empty(), &editor.number_text(n.key), cx))).collect();
         editor.ask_ready(cx);
         editor
     }
@@ -121,16 +162,17 @@ impl Editor {
         #[cfg(feature = "pictures")]
         if crate::pictures::taking() {
             (self.ready.zoom, self.ready.teams) = (false, Some(false));
+            self.sets = [("first", "Working hours"), ("evenings", "Evenings")].map(|(id, name)| (id.into(), name.into())).into();
             self.start_with_meet();
             return;
         }
         let Some(session) = self.host.session() else { return };
         let work = cx.background_executor().spawn(async move {
             let ask = |tool| call(&session, tool, &json!({})).ok().map(|mut reply| reply["result"].take());
-            (ask("list_calendars"), ask("zoom_status"))
+            (ask("list_calendars"), ask("zoom_status"), ask("list_hours"))
         });
         cx.spawn(async move |this, cx| {
-            let (calendars, zoom) = work.await;
+            let (calendars, zoom, hours) = work.await;
             this.update(cx, |this, cx| {
                 if let Some(c) = calendars {
                     this.ready.meet = c["meet_ready"] == true;
@@ -139,6 +181,9 @@ impl Editor {
                 }
                 if let Some(z) = zoom {
                     this.ready.zoom = z["connected"] == true && z["needs_reconnect"] != true;
+                }
+                if let Some(all) = hours.as_ref().and_then(Value::as_array) {
+                    this.sets = all.iter().filter_map(|h| Some((h["id"].as_str()?.to_string(), crate::model::clean(h["name"].as_str()?)))).collect();
                 }
                 cx.notify();
             })
@@ -156,7 +201,7 @@ impl Editor {
     }
 
     pub fn dirty(&self) -> bool {
-        self.draft != self.was
+        self.draft != self.was || self.wrong.is_some()
     }
 
     fn typed(&mut self, cx: &mut Context<Self>) {
@@ -175,6 +220,7 @@ impl Editor {
                 self.draft.set_in_place(kind, key, text);
             }
         }
+        self.read_numbers(cx);
         cx.notify();
     }
 
@@ -206,6 +252,9 @@ impl Editor {
         // A second press would make it twice.
         if self.saving {
             return;
+        }
+        if let Some(wrong) = self.wrong.clone() {
+            return self.host.say(wrong, cx);
         }
         let args = match self.draft.args(self.id.as_ref().map(|_| &self.was)) {
             Ok(args) => args,
@@ -331,56 +380,15 @@ impl Editor {
             .child(div().flex().flex_col().children(missing))
     }
 
-    fn opened(&self, section: Section, colours: Palette) -> Div {
-        match section {
-            Section::Link => {
-                let link = self.host.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).link.clone().unwrap_or_default();
-                let bare = link.strip_prefix("https://").or_else(|| link.strip_prefix("http://")).unwrap_or(&link).to_string();
-                group("Link")
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .child(muted(format!("{bare}/").into(), 14., colours))
-                            .child(div().w(px(280.)).child(self.slug.clone())),
-                    )
-                    .child(muted("Lowercase letters, digits and dashes.".into(), 12., colours))
-            }
-            Section::Description => group("Description").child(div().w(px(520.)).child(self.description.clone())).child(muted(
-                "Shown on the booking page. Optional.".into(),
-                12.,
-                colours,
-            )),
-        }
-    }
-
     fn lines(&self, colours: Palette, cx: &mut Context<Self>) -> Div {
-        let open = |section: Section| {
-            cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.section = Some(section);
-                let field = if section == Section::Link { &this.slug } else { &this.description };
-                window.focus(&field.focus_handle(cx), cx);
-                cx.notify();
-            })
-        };
-        let handle = self.host.me().map(|me| me.handle).unwrap_or_default();
-        let about: String = self.draft.description.split_whitespace().collect::<Vec<_>>().join(" ");
         let folder = self.host.folder.clone();
         let web = move |_: &ClickEvent, _: &mut Window, cx: &mut gpui::App| {
             if let Some(server) = server::chosen(&folder) {
                 cx.open_url(&format!("{server}/dashboard#events"));
             }
         };
-        settings(
-            colours,
-            vec![
-                setting("link", "Link", format!("/{handle}/{}", self.draft.slug), colours, open(Section::Link)),
-                setting("description", "Description", if about.is_empty() { "Optional".into() } else { about }, colours, open(Section::Description)),
-            ]
-            .into_iter()
-            .chain(self.id.is_some().then(|| setting("more", "More settings", "On the web", colours, web))),
-        )
+        let more = self.id.is_some().then(|| setting("more", "More settings", "On the web", colours, web));
+        settings(colours, self.all_lines(colours, cx).into_iter().chain(more))
     }
 }
 
@@ -420,16 +428,21 @@ impl Render for Editor {
                 .child(buttons.flex().flex_shrink_0().items_center().gap(px(8.)))
         };
         if let Some(section) = self.section {
-            let done = cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.section = None;
-                cx.notify();
-            });
             return div()
                 .flex()
                 .flex_col()
                 .gap(px(20.))
-                .child(head(div().child(button("done", "Done", Kind::Primary, false, None, colours, done))))
-                .child(self.opened(section, colours));
+                .child(head(div().child(Self::done(colours, cx))))
+                .children((!matches!(section, Section::Link | Section::Description | Section::Hours)).then(|| {
+                    div()
+                        .id("section")
+                        .role(Role::Heading)
+                        .aria_label(section.name())
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(section.name())
+                }))
+                .child(self.opened(section, colours, cx));
         }
         let view = self.view.clone();
         let cancel = move |_: &ClickEvent, window: &mut Window, cx: &mut gpui::App| {

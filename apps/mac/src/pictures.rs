@@ -147,7 +147,16 @@ pub fn take() {
                 view.update(cx, |view, cx| view.show(what, window, cx));
             });
         }
-        for (name, section) in [("event-edit", None), ("event-edit-link", Some(Section::Link)), ("event-edit-description", Some(Section::Description))] {
+        for (name, section) in [
+            ("event-edit", None),
+            ("event-edit-link", Some(Section::Link)),
+            ("event-edit-description", Some(Section::Description)),
+            ("event-edit-limits", Some(Section::Limits)),
+            ("event-edit-late", Some(Section::Late)),
+            ("event-edit-repeats", Some(Section::Repeats)),
+            ("event-edit-waitlist", Some(Section::Waitlist)),
+            ("event-edit-hours", Some(Section::Hours)),
+        ] {
             screen(&mut cx, &folder, &path(name), day(), |shell, window, cx| {
                 shell.go(Page::Events, window, cx);
                 let view = shell.screen_view().and_then(|view| view.downcast::<events::View>().ok()).expect("the Event types screen");
