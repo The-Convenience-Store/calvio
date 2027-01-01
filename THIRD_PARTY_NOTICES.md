@@ -5,8 +5,8 @@ Pieces of other projects that are copied into this repository. Packages installe
 | Piece | Where | Licence |
 | --- | --- | --- |
 | shadcn/ui components | `apps/web/ui`, `apps/web/ui/utils.ts`, `apps/web/ui/use-mobile.ts` | MIT |
-| Lucide icon shapes | `apps/mac/ui/src/parts.rs`, `apps/server/pages/theme.ts`, `apps/server/pages/page.ts`, `apps/web/public/calendar.svg`, `apps/desktop/page/panel.html`, `apps/desktop/page/signed-in.html` | ISC, and MIT for the ones from Feather |
-| Google Calendar and Outlook logos | `apps/server/pages/page.ts`, `apps/web/ui/calendar-logos.tsx`, `apps/mac/ui/assets/google-calendar.svg` | Trademarks of Google and Microsoft, shown only to name their calendars |
+| Lucide icon shapes | `apps/mac/ui/src/parts.rs`, `apps/server/pages/theme.ts`, `apps/server/pages/book.ts`, `apps/web/public/calendar.svg`, `apps/desktop/page/panel.html`, `apps/desktop/page/signed-in.html` | ISC, and MIT for the ones from Feather |
+| Google Calendar and Outlook logos | `apps/server/pages/book.ts`, `apps/web/ui/calendar-logos.tsx`, `apps/mac/ui/assets/google-calendar.svg` | Trademarks of Google and Microsoft, shown only to name their calendars |
 | GPUI's text field example, changed | `apps/mac/ui/src/input.rs` | Apache License 2.0, Zed Industries |
 | Fonts | `apps/mac/ui/assets/fonts`, `apps/web/public/fonts`, `apps/desktop/page/fonts` | SIL Open Font License 1.1, in `OFL.txt` beside them |
 | Rust standard library, inside the built engine | `apps/server/slots/slots.wasm` | MIT or Apache-2.0, used under MIT |

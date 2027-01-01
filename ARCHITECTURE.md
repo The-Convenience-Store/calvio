@@ -31,20 +31,20 @@ Dashboard actions go to `/api/action`, which runs the same tools as MCP, so a pe
 | --- | --- |
 | `apps/server/index.ts` | Routes and the two timers |
 | `apps/server/hosted.ts` | The entry for the store's hosted copy |
-| `apps/server/bookings/booking.ts` | Event types, hours, open times, booking, moving and cancelling |
+| `apps/server/bookings/booking.ts` | Booking, moving and cancelling; re-exports event types, hours, open times and what they share from the files beside it |
 | `apps/server/slots/slots.ts` | Passes numbers to the slot engine and back |
 | `apps/server/calendar/calendar.ts` | All of an owner's calendars as one, over `google.ts`, `outlook.ts` and `caldav.ts` |
 | `apps/server/assistant/mcp.ts` | Every tool, for assistants and the dashboard |
 | `apps/server/auth/auth.ts`, `apps/server/auth/signin.ts` | Sessions and tokens, and self-hosted sign-in |
 | `apps/server/mail/email.ts` | Booking emails, the outbox and reminders |
 | `apps/server/hooks/webhooks.ts`, `apps/server/texts/texts.ts` | Signed webhooks, and text reminders |
-| `apps/server/pages/page.ts`, `apps/server/pages/words.ts` | Guest pages, and the language they are in |
+| `apps/server/pages/page.ts` and a file a page beside it, `apps/server/pages/words.ts` | Guest pages, and the language they are in |
 | `apps/server/account/account.ts`, `apps/server/account/erase.ts` | Export and delete an account, and delete one guest's details |
 | `apps/server/shared/seal.ts` | Encryption of stored secrets |
 
 ## How free times are worked out
 
-1. `openSlots` in `apps/server/bookings/booking.ts` reads the owner's weekly hours, special dates and bookings from D1, and asks every connected calendar for its busy times, all at once.
+1. `openSlots` in `apps/server/bookings/open-times.ts` reads the owner's weekly hours, special dates and bookings from D1, and asks every connected calendar for its busy times, all at once.
 2. If any calendar can't be read, no times are shown. Leaving one out could double-book the owner.
 3. `apps/server/slots/slots.ts` hands it all to the Rust engine as plain numbers. The engine weighs hours, buffers, notice, daily limits, group places and busy times, and returns open starts in UTC.
 4. The engine has no timezone data. It asks the Worker for a zone's offset at an instant, so its answers always match the platform's own timezone data.
