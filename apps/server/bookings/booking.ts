@@ -299,6 +299,7 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
   }
   const et = types.results[0] as EventType | undefined;
   need(et && (et as unknown as { active: number }).active, "This event type was deleted, so its bookings can't be moved. Cancel and book again.");
+  need(by !== "guest" || !et.requires_approval, `${user.name} approves each time. Cancel this booking, then ask for another time.`, 409);
   // As at booking: an unknown one is left out, and the booking keeps what it had.
   let guestTz: string | null = null;
   try { if (timezone) guestTz = checkTimezone(timezone); } catch { /* keep the booking's */ }

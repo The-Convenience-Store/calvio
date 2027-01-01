@@ -215,3 +215,12 @@ test("a release cut off at the calendar is finished by the timer, once", async (
   await w.later(40);
   assert.deepEqual([w.asked, w.mails("cancelled"), w.hooks("cancelled"), w.row(id).at], [["delete"], 1, 1, null]);
 });
+
+test("a guest can't move a booking the host approves each time, however the move is asked", async () => {
+  const w = await world({ requires_approval: 1 }), { id, start } = await w.book();
+  w.raw.exec("UPDATE bookings SET status = 'confirmed'");
+  await assert.rejects(B.rescheduleBooking(w.env.DB, w.cal, w.user(), id, start + HOUR, "guest"), { status: 409, message: /approves each time/ });
+  assert.equal((w.raw.prepare("SELECT start_utc FROM bookings").get() as any).start_utc, start);
+  // The host still can.
+  assert.equal((await B.rescheduleBooking(w.env.DB, w.cal, w.user(), id, start + HOUR, "owner")).status, "confirmed");
+});
