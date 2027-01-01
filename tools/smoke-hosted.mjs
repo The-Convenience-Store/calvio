@@ -98,7 +98,7 @@ await run("HOSTED", async () => {
   const walled = await new Promise((done) => execFile("sh", [join(app, "tools/check-app.sh"), base, account], { env: { ...process.env, CHECK_TRIES: "1", CHECK_DELAY: "0" }, timeout: 30_000 },
     (error, out) => done({ ok: !error, out })));
   check("the deploy's own check of the app passes", walled.ok, walled.out);
-  // And Platform needs a moment to find the app, over 10 seconds on a busy Mac. Until then it answers "not found", or logs a
+  // And Platform needs a moment to find the app. Until then it answers "not found", or logs a
   // lost connection: that isn't the app.
   const before = logs.length;
   for (const until = Date.now() + 45_000; Date.now() < until && !(await assistant("tools/list", {}, "").then(() => true, () => false));) await sleep(250);
