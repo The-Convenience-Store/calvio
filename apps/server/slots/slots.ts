@@ -26,18 +26,24 @@ readOffset(0, "America/New_York");
 
 const DAY = 86_400_000;
 const days = new Map<string, number | null>();
+// The engine asks for the same zone and day many times running; the last one is answered without building its key.
+let lastZone = "", lastDay = NaN, last: number | null = null;
 /** Offset of `tz` from UTC at instant `ms`, in ms (Asia/Kolkata -> +19_800_000).
  * Reading it is slow, so it's kept for each UTC day. On days the clocks change (null) each instant is read. */
 export function tzOffset(ms: number, tz: string): number {
-  const d = Math.floor(ms / DAY), key = `${tz} ${d}`;
-  let kept = days.get(key);
-  if (kept === undefined) {
-    const start = readOffset(d * DAY, tz);
-    kept = start === readOffset((d + 1) * DAY, tz) ? start : null;
-    if (days.size >= 5000) days.clear();
-    days.set(key, kept);
+  const d = Math.floor(ms / DAY);
+  if (d !== lastDay || tz !== lastZone) {
+    const key = `${tz} ${d}`;
+    let kept = days.get(key);
+    if (kept === undefined) {
+      const start = readOffset(d * DAY, tz);
+      kept = start === readOffset((d + 1) * DAY, tz) ? start : null;
+      if (days.size >= 5000) days.clear();
+      days.set(key, kept);
+    }
+    lastZone = tz; lastDay = d; last = kept;
   }
-  return kept ?? readOffset(ms, tz);
+  return last ?? readOffset(ms, tz);
 }
 
 // Calls are synchronous, so the zone the engine asks about is whichever call is running.
