@@ -3,7 +3,7 @@
 import { parsed, typeById, typeFor, type Booking, type Calendar, type User } from "./booking.ts";
 import { calendarInvites } from "../mail/email.ts";
 
-const MIN = 60_000;
+const MIN = 60_000, DAY = 24 * 60 * MIN;
 /** Each costs a few outgoing calls, and what waits to be sent needs the rest of the run's. */
 const A_RUN = 3;
 /** Between two tries at one meeting, so one that always fails doesn't keep the others out. */
@@ -12,7 +12,8 @@ const OWED = "status = 'confirmed' AND json_extract(location, '$.kind') = 'zoom'
 
 /** Makes the meetings still owed, writes the link into each calendar entry and tells the guests the calendar doesn't.
  * shortcut: when Zoom makes a meeting and its answer is lost, the next try makes another, left in the host's Zoom.
- * shortcut: when adding the calendar entry failed too, its retry makes the meeting, and a guest no calendar invites isn't mailed. */
+ * shortcut: when adding the calendar entry failed too, its retry makes the meeting, and a guest no calendar invites isn't mailed.
+ * shortcut: a repeating booking's one mail waits for its last meeting, so one that never gets made holds it back. */
 export async function linkZoomMeetings(db: D1Database, cal: Calendar, now = Date.now()) {
   if (!cal.zoom) return;
   // One a session, whatever its size. Not one the calendar retry will make, nor one whose request may still be at it.
@@ -20,25 +21,31 @@ export async function linkZoomMeetings(db: D1Database, cal: Calendar, now = Date
     FROM bookings b JOIN event_types e ON e.id = b.event_type_id JOIN zoom_connections z ON z.user_id = b.user_id AND z.broken_at IS NULL
     LEFT JOIN meeting_locks l ON l.key = 'zoom:' || b.event_type_id || ':' || CASE WHEN e.seats > 1 THEN b.start_utc ELSE b.id END
     WHERE b.status = 'confirmed' AND json_extract(b.location, '$.kind') = 'zoom' AND json_extract(b.location, '$.meeting_id') IS NULL
-      AND b.end_utc > ?1 AND b.calendar_retry_at IS NULL AND b.scheduled_at <= ?2 AND (l.at IS NULL OR l.at <= ?3)
+      AND b.start_utc > ?1 - ${DAY} AND b.end_utc > ?1 AND b.calendar_retry_at IS NULL AND b.scheduled_at <= ?2 AND (l.at IS NULL OR l.at <= ?3)
     GROUP BY lock ORDER BY l.at IS NOT NULL, l.at, b.start_utc LIMIT ${A_RUN}`).bind(now, now - 10 * MIN, now - APART).all<Booking & { lock: string; seats: number }>()).results;
   let failed: unknown;
+  const runs = new Set<string>();
   for (const row of due) {
     const claim = await db.prepare("INSERT INTO meeting_locks (key, at) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET at = excluded.at WHERE at <= ?").bind(row.lock, now, now - APART).run();
     if (claim.meta.changes !== 1) continue;
     try {
-      await link(db, cal, parsed(row), row.seats > 1);
+      await link(db, cal, parsed(row), row.seats > 1, runs);
     } catch (e) {
       console.error("zoom link not given", row.id, e);
       failed = e;
     }
   }
+  // A repeating booking's guest gets one mail for the whole run, once none of its meetings is owed.
+  for (const series of runs) {
+    const { results } = await db.prepare(`SELECT id, (${OWED}) AS owed FROM bookings WHERE series_id = ? AND status = 'confirmed' AND end_utc > ? ORDER BY start_utc`).bind(series, now).all<{ id: string; owed: number }>();
+    if (results.length && !results.some((r) => r.owed)) await cal.tellLink?.(results.at(-1)!.id, results.map((r) => r.id)).catch((e) => { failed = e; });
+  }
   // Old claims have done their spacing.
-  await db.prepare("DELETE FROM meeting_locks WHERE key LIKE 'zoom:%' AND at < ?").bind(now - 24 * 60 * MIN).run();
+  await db.prepare("DELETE FROM meeting_locks WHERE key LIKE 'zoom:%' AND at < ?").bind(now - DAY).run();
   if (failed) throw failed;
 }
 
-async function link(db: D1Database, cal: Calendar, b: Booking, shared: boolean) {
+async function link(db: D1Database, cal: Calendar, b: Booking, shared: boolean, runs: Set<string>) {
   const [et, user] = await Promise.all([typeById(db, b.event_type_id), db.prepare("SELECT * FROM users WHERE id = ?").bind(b.user_id).first<User>()]);
   if (!et || !user) return;
   // Everyone in a group session has one meeting.
@@ -48,7 +55,7 @@ async function link(db: D1Database, cal: Calendar, b: Booking, shared: boolean) 
   const z = known ? { id: known.meeting_id, url: known.join_url } : await cal.zoom!.create(user, typeFor(et, b), b);
   // Only on bookings still confirmed: one may have been cancelled while the meeting was being made.
   const got = (await db.prepare(`UPDATE bookings SET location = json_set(location, '$.meeting_id', ?3, '$.join_url', ?4), meet_url = ?4 WHERE ${same} AND ${OWED}
-    RETURNING id, calendar_event_id`).bind(...of, z.id, z.url).all<{ id: string; calendar_event_id: string | null }>()).results;
+    RETURNING id, calendar_event_id, series_id`).bind(...of, z.id, z.url).all<{ id: string; calendar_event_id: string | null; series_id: string | null }>()).results;
   if (!got.length) {
     if (!known) await cal.zoom!.remove(user, z.id);
     return;
@@ -60,6 +67,7 @@ async function link(db: D1Database, cal: Calendar, b: Booking, shared: boolean) 
   let failed: unknown;
   for (const row of got) {
     if (calendarInvites(row) && wrote.get(row.calendar_event_id!)) continue;
+    if (row.series_id && !calendarInvites(row)) { runs.add(row.series_id); continue; }
     // Each on its own: one mail that can't be queued mustn't keep the others back.
     await cal.tellLink?.(row.id).catch((e) => { failed = e; });
   }

@@ -205,7 +205,7 @@ export type Calendar = {
   /** Removes a booking's event whose id was never heard, where it can be worked out from the booking. */
   forgetEvent?(user: User, et: EventType, b: Booking): Promise<void>;
   /** Mails the guest the link of a meeting made after they were told of the booking, unless a mail already has it. */
-  tellLink?(bookingId: string): Promise<void>;
+  tellLink?(bookingId: string, run?: string[]): Promise<void>;
   /** Replaces a group event's guest list, when guests join or leave. */
   setGuests?(user: User, eventId: string, guests: { name: string; email: string }[] | undefined, quiet?: boolean, hide?: boolean, shared?: Shared): Promise<void | "gone">;
   /** Makes each Zoom booking's own meeting. */

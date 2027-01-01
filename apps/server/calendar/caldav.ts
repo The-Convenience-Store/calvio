@@ -313,8 +313,7 @@ export const caldavAccount = (env: Env, r: CaldavRow): Account => ({
     const url = shared && ownUrl(r, ref);
     if (!url) return;
     const auth = await authOf(env, r);
-    // A place written alone is left for the retry when the entry changed in between.
-    for (let again = shared.title !== undefined; ; again = false) {
+    for (let again = true; ; again = false) {
       const got = await dav(env, auth, "GET", url);
       if (got.status === 404 || got.status === 410) return "gone";
       if (!got.ok) throw new Error(`CalDAV read event answered ${got.status}`);

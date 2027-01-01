@@ -101,9 +101,9 @@ export function ownerCalendar(env: Env): Calendar {
     deleteEvent: async (user, id, quiet, connection) => { await (await holder(user, id, connection))?.deleteEvent(user, id, quiet); },
     // CalDAV events carry no guest list: only a shared entry's words change there.
     setGuests: async (user, id, guests, quiet, hide, shared) => (await holder(user, id))?.setGuests?.(user, id, guests, quiet, hide, shared),
-    async tellLink(bookingId) {
+    async tellLink(bookingId, run) {
       const had = await env.DB.prepare("SELECT 1 FROM bookings b JOIN emails e ON e.to_addr = b.guest_email AND instr(e.mail, json_extract(b.location, '$.join_url')) WHERE b.id = ?").bind(bookingId).first();
-      if (!had) await mailLink(env, bookingId);
+      if (!had) await mailLink(env, bookingId, run);
     },
   };
 }

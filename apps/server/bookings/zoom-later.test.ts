@@ -5,7 +5,7 @@ import { DAY, HOUR, MIN, setup } from "../test/owner.fake.ts";
 import { seal } from "../shared/seal.ts";
 import worker from "../index.ts";
 import { ownerCalendar } from "../calendar/calendar.ts";
-import { sharedEvent } from "../calendar/caldav.ts";
+import { caldavAccount, sharedEvent } from "../calendar/caldav.ts";
 import { linkZoomMeetings } from "./zoom-links.ts";
 
 async function shop(t: TestContext, google = false) {
@@ -43,8 +43,8 @@ async function shop(t: TestContext, google = false) {
     return Response.json({ id: body.id ?? last, attendees: [] });
   });
   const start = Math.floor(Date.now() / DAY + 3) * DAY + 10 * HOUR;
-  const book = async (email = "guest@example.com", at = start) => {
-    const res = await s.req("/api/book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "ava", slug: "chat", name: "Made Up", email, start: at }) });
+  const book = async (email = "guest@example.com", at = start, more: object = {}) => {
+    const res = await s.req("/api/book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "ava", slug: "chat", name: "Made Up", email, start: at, ...more }) });
     assert.equal(res.status, 201);
     return (await res.json()) as { id: string; manage_url: string };
   };
@@ -211,4 +211,40 @@ test("the timer makes the meetings that are owed", async (t) => {
   await worker.scheduled({ cron: "*/5 * * * *" } as any, w.s.env as any, { waitUntil: (p: Promise<unknown>) => jobs.push(p), passThroughOnException() {} } as any);
   await Promise.all(jobs);
   assert.deepEqual([w.zoom.meetings, w.linkMails()], [1, 1]);
+});
+
+test("the pick starts at yesterday's bookings, not at the first one ever made", async (t) => {
+  const w = await shop(t), db = w.s.env.DB, real = db.prepare.bind(db), seen: string[] = [];
+  t.mock.method(db, "prepare", (sql: string) => { seen.push(sql); return real(sql); });
+  await w.timer();
+  const pick = seen.find((sql) => sql.includes("JOIN zoom_connections"))!;
+  const plan = (w.s.raw.prepare("EXPLAIN QUERY PLAN " + pick).all(0, 0, 0) as { detail: string }[]).map((r) => r.detail).join("; ");
+  assert.match(plan, /bookings_status_time \(status=\? AND start_utc>\?/);
+});
+
+test("a repeating booking hears of its links once, when they are all made", async (t) => {
+  const w = await shop(t);
+  w.s.raw.prepare("UPDATE event_types SET repeats = ?").run(JSON.stringify({ every: [1], max: 26 }));
+  await w.book("guest@example.com", w.start, { repeat: { every_weeks: 1, starts: [0, 1, 2, 3, 4].map((i) => w.start + i * 7 * DAY) } });
+  const mails = () => (w.s.raw.prepare("SELECT mail FROM emails WHERE to_addr = 'guest@example.com' AND instr(mail, 'zoom.test/j/')").all() as { mail: string }[]).map((m) => m.mail);
+  w.zoom.down = false;
+  await w.timer();
+  assert.deepEqual([w.zoom.meetings, mails().length], [3, 0]);
+  await w.timer();
+  assert.deepEqual([w.zoom.meetings, mails().length], [5, 1]);
+  for (let n = 1; n <= 5; n++) assert.ok(mails()[0].includes("zoom.test/j/" + n), "link " + n);
+});
+
+test("a place write that meets a changed Apple entry reads it again", async (t) => {
+  const w = await shop(t);
+  const row = { username: "a", password_enc: await seal(w.s.env, "p"), calendars: JSON.stringify([{ url: "https://dav.example.com/cal/" }]) };
+  let puts = 0, written = "";
+  t.mock.method(globalThis, "fetch", async (_url: string, init: any) => {
+    if (init.method !== "PUT") return new Response("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Theirs\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", { headers: { etag: String(puts) } });
+    if (!puts++) return new Response(null, { status: 412 });
+    written = init.body;
+    return new Response(null, { status: 204 });
+  });
+  await caldavAccount(w.s.env, row as any).setGuests!({} as any, "caldav:https://dav.example.com/cal/e.ics", undefined, false, false, { where: "https://zoom.test/j/1" });
+  assert.match(written, /LOCATION:https:\/\/zoom\.test\/j\/1/);
 });

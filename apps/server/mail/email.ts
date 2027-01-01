@@ -439,7 +439,7 @@ const tellHooks = (env: Env, kind: Kind, bookingId: string, extra: Parameters<ty
   timed(kind) || kind === "kept" ? null : queueHooks(env, kind === "moved" ? "rescheduled" : kind as "booked", bookingId, {}, extra.from?.user.id);
 
 /** The "booked" mail once more, to the guest only and under its own key: for a join link made after they were told. */
-export const mailLink = (env: Env, bookingId: string) => queueMails(env, "booked", bookingId, {}, true);
+export const mailLink = (env: Env, bookingId: string, run?: string[]) => queueMails(env, "booked", run?.[0] ?? bookingId, run && run.length > 1 ? { run } : {}, true);
 
 async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parameters<typeof notify>[3] = {}, linkOnly = false) {
   try {
