@@ -534,16 +534,19 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
         const one = picked(await livePlaces(env, user, et), body);
         return { user, et: one, b: await B.book(env.DB, ownerCalendar(env), user, one, body, linkKey(env), true, room, from) };
       });
-    await Promise.all([X.keepYes(env, user, et, [b.id], body, lang), B.keepUtm(env, b.id, body.utm)]);
-    if (body.seen && !body.once) later(env, () => countBooked(env, req, linkOf(team ? team.team.owner : user, et), body.seen));
-    await notify(env, b.status === "pending" ? "requested" : "booked", b.id, { origin: env.origin });
+    // No token: this guest already had the seat, so nothing is kept, counted or sent a second time.
+    if (b.manage_token) {
+      await Promise.all([X.keepYes(env, user, et, [b.id], body, lang), B.keepUtm(env, b.id, body.utm)]);
+      if (body.seen && !body.once) later(env, () => countBooked(env, req, linkOf(team ? team.team.owner : user, et), body.seen));
+      await notify(env, b.status === "pending" ? "requested" : "booked", b.id, { origin: env.origin });
+    }
     const invited = emailOn(env) || calendarInvites(b);
     return Response.json({ id: b.id, ...(body.guests?.length ? { guests: await addedTo(env.DB, b.id) } : {}), pending: b.status === "pending", start: b.start_utc, end: b.end_utc, invited, ...(team ? { host: theirs(user, () => B.nameList([user, ...(got!.mates)].map((u) => u.name))) } : {}),
       ...(b.status === "confirmed" ? afterBooked(et, b.start_utc, invited) : {}),
       // A request shows no place or link until the owner approves it.
       card: theirs(user, () => b.status === "pending" ? { ...card(b, user), place: locationLabel(b.location ?? null, user.name), zone: b.location?.kind === "in_person" ? user.timezone : undefined } : card(b, user)),
       ...(b.status === "confirmed" && !invited ? { add: theirs(user, () => addLinks(b, et, user, env.APP_NAME, url.origin)) } : {}),
-      where: b.status === "pending" ? null : theirs(user, () => guestDetail(b.location ?? null, user.name)), link: b.status === "pending" ? null : b.meet_url ?? null, manage_url: url.origin + "/manage/" + b.manage_token }, { status: 201 });
+      where: b.status === "pending" ? null : theirs(user, () => guestDetail(b.location ?? null, user.name)), link: b.status === "pending" ? null : b.meet_url ?? null, ...(b.manage_token ? { manage_url: url.origin + "/manage/" + b.manage_token } : {}) }, { status: 201 });
   }
 
   // A guest who found no time asks to hear when one opens up. The same checks as booking.
