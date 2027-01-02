@@ -1,6 +1,6 @@
 // What people change in a team, in the dashboard or through their AI, for the team's admins. Only team work is written down:
 // the team itself, its event types and its bookings, never someone's own. No guest's name, email or answer is kept here.
-import { NEEDS_OK } from "../assistant/mcp.ts";
+import { NEEDS_OK } from "../assistant/shapes.ts";
 import { type Env, type User } from "../bookings/booking.ts";
 import { hosted } from "../auth/auth.ts";
 import { teamFor, teamsOf } from "./teams.ts";

@@ -31,6 +31,8 @@ pub enum State {
     /// Nobody has signed in on this Mac. `failed`: the last try didn't finish.
     Welcome {
         failed: bool,
+        /// The small link under the button, for a build with its own server: `OwnServer` or `Hosted`.
+        link: Option<Act>,
     },
     /// The build was given no server and none was typed yet. `bad`: what was typed isn't one.
     Setup {
@@ -129,6 +131,10 @@ pub enum Act {
     Approve(SharedString),
     Decline(SharedString),
     SeeAll,
+    /// The first screen's small link: the address screen, with a way back.
+    OwnServer,
+    /// The same link while a typed server is in use: straight back to the build's own.
+    Hosted,
     SignIn,
     TryAgain,
     Connect,
@@ -267,7 +273,13 @@ pub fn render(state: &State, colours: Palette, on: &OnAct) -> AnyElement {
             .justify_center()
             .child(icon(MARK, 40., colours.mark))
             .into_any_element(),
-        State::Welcome { failed } => front::welcome(*failed, sign_in(), colours).into_any_element(),
+        State::Welcome { failed, link } => {
+            let own = link.clone().map(|what| {
+                let words = if what == Act::Hosted { "Back to the hosted account" } else { "Use your own server" };
+                front::own_server(words, act(on, what), colours)
+            });
+            front::welcome(*failed, sign_in(), own, colours).into_any_element()
+        }
         // The window draws this one itself: it holds the field.
         State::Setup { .. } => div().into_any_element(),
         State::SignedOut { failed } => {

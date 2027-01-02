@@ -56,17 +56,17 @@ async function runFor(env: B.Env, handle: string, slug: string, a: { minutes?: u
 const guestPage = (page: string, url: URL, turnstile = false, status = 200) =>
   url.searchParams.get("embed") === "1" ? new Response(embedPage(page), { status, headers: withTurnstile(EMBED_HEADERS, turnstile) }) : html(page, status, withTurnstile(HTML_HEADERS, turnstile));
 
-/** The team in a booking page's handle, such as team/studio-one, or null for a person's. */
 /** Work the answer doesn't wait for. A failure is logged and changes nothing else. */
 const later = (env: B.Env, work: () => Promise<unknown>) => { const done = work().catch((e) => console.error("visit count failed", e)); env.waitUntil?.(done); };
 const linkOf = (user: B.User, et: { id: string; min_notice: number }) => ({ id: et.id, minNotice: et.min_notice, ownerId: user.id, tz: user.timezone });
+/** The team in a booking page's handle, such as team/studio-one, or null for a person's. */
 const teamHandle = (h: unknown) => typeof h === "string" && h.startsWith("team/") ? h.slice(5) : null;
 /** Every host's accounts were checked when the team's event type was saved. */
 const ALL_READY = { meet: true, teams: true };
 
-/** Whether the owner's plan has paused this event type, and what guests see then. */
 /** The plan leaves nothing of theirs open, as with no plan at all. */
 const nothingLive = async (env: B.Env, user: B.User) => (await liveEventTypes(env, user))?.size === 0;
+/** Whether the owner's plan has paused this event type, and what guests see then. */
 const paused = async (env: B.Env, user: B.User, et: B.EventType) => { const live = await liveEventTypes(env, user); return Boolean(live && !live.has(et.id)); };
 const pausedPage = (user: B.User) => notFoundPage(say("Not taking bookings right now"), say("{name} can't take new bookings here at the moment. Try again later.", { name: user.name }), say("Not taking bookings"), user);
 

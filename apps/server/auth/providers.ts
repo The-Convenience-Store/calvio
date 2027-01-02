@@ -72,8 +72,8 @@ async function provider(env: Env, name: string): Promise<OAuth | null> {
   return null;
 }
 
-/** Where a provider's sign-in starts, with the cookie that ties its answer to this browser. */
-/** With `linkTo`, a signed-in owner adds this provider in Settings instead of signing in. */
+/** Where a provider's sign-in starts, with the cookie that ties its answer to this browser.
+ * With `linkTo`, a signed-in owner adds this provider in Settings instead of signing in. */
 export async function startOAuth(req: Request, env: Env, name: string, desktop: string | null, linkTo: string | null = null) {
   const p = await provider(env, name);
   if (!p) throw new UserError("That sign-in isn't set up on this server.", 404);

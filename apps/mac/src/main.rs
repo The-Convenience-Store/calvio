@@ -48,7 +48,7 @@ use gpui::{App, AppContext, Bounds, Entity, TitlebarOptions, WindowBounds, Windo
 use crate::{
     menu_bar::{Ask, Shown, Tell},
     shell::{Event, ID, NAME, Shell},
-    signin::{Failed, Heard},
+    signin::Heard,
 };
 
 /// The one window, when it's open. The menu bar's panel is a window too, so "no windows" won't do.
@@ -212,23 +212,7 @@ fn main() {
                             let _ = ask.send(Ask::Opened);
                         }
                         Event::SignedIn(done) => {
-                            entity.update(cx, |this, cx| {
-                                match done {
-                                    Ok(session) => {
-                                        this.ended = false;
-                                        this.sign_in_failed = false;
-                                        let _ = this.ask.send(Ask::SignedIn(session));
-                                    }
-                                    Err(Failed::TooOld) => this.too_old = Some(String::new()),
-                                    // A newer try or a sign-out took its place.
-                                    Err(Failed::Cancelled) => {}
-                                    Err(Failed::Other(why)) => {
-                                        eprintln!("sign-in didn't finish: {why}");
-                                        this.sign_in_failed = true;
-                                    }
-                                }
-                                cx.notify();
-                            });
+                            entity.update(cx, |this, cx| this.signed_in(done, cx));
                             show(&main, &entity, None, cx);
                             cx.activate(true);
                         }

@@ -84,12 +84,39 @@ pub fn folder(id: &str) -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| Path::new(&home).join("Library/Application Support").join(id))
 }
 
-/// The server to sign in to: the one the build was given, else the one typed before. None: ask for it.
+/// The server to sign in to: the one typed before, else the one the build was given. None: ask for it.
 pub fn chosen(folder: &Path) -> Option<String> {
-    built_in().or_else(|| remembered(folder))
+    pick(folder, built_in())
 }
 
-/// The server this build was given. Then nobody is asked, and there is no address to change.
+pub fn pick(folder: &Path, built_in: Option<String>) -> Option<String> {
+    remembered(folder).or(built_in)
+}
+
+/// The owner's own server, when one was typed. The build's own address is never shown.
+pub fn typed(folder: &Path) -> Option<String> {
+    remembered(folder).filter(|server| Some(server) != built_in().as_ref())
+}
+
+/// The way back to the build's own server, which there only is from one that was typed.
+pub fn back(folder: &Path, built_in: Option<String>) -> Option<String> {
+    remembered(folder).filter(|server| Some(server) != built_in.as_ref()).and(built_in)
+}
+
+/// Where Connect goes. An empty field takes the way back, when there is one.
+pub fn address_for(typed: &str, back: Option<String>) -> Option<String> {
+    if typed.trim().is_empty() { back } else { server_from(typed) }
+}
+
+/// Keeps a typed address. The build's own isn't written down, so a later build's address is the one used.
+pub fn keep(folder: &Path, server: &str, built_in: Option<&str>) -> io::Result<()> {
+    if built_in == Some(server) {
+        return forget_server(folder);
+    }
+    remember(folder, server)
+}
+
+/// The server this build was given.
 pub fn built_in() -> Option<String> {
     option_env!("APP_SERVER").and_then(server_from)
 }
@@ -106,9 +133,12 @@ pub fn remember(folder: &Path, server: &str) -> io::Result<()> {
 }
 
 /// Forgets the typed address, so it's asked for again.
-pub fn forget_server(folder: &Path) {
+pub fn forget_server(folder: &Path) -> io::Result<()> {
     // Not there is fine.
-    let _ = fs::remove_file(folder.join("server"));
+    match fs::remove_file(folder.join("server")) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Ends the session on the server, as the web page's Sign out does. False: the server couldn't be told, so the
@@ -239,8 +269,38 @@ mod tests {
         fs::write(folder.join("server"), "http://book.example").unwrap();
         assert_eq!(remembered(&folder), None, "checked when read too");
         remember(&folder, "https://book.example").unwrap();
-        forget_server(&folder);
+        forget_server(&folder).unwrap();
         assert_eq!(remembered(&folder), None);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_typed_address_wins_over_the_builds_own_and_there_is_a_way_back() {
+        let folder = std::env::temp_dir().join(format!("calvio-own-{}", std::process::id()));
+        let built = || Some("https://hosted.example".to_string());
+        assert_eq!(pick(&folder, None), None);
+        assert_eq!(pick(&folder, built()), built());
+        assert_eq!(address_for("", self::back(&folder, built())), None, "nothing typed yet, so an empty field is a slip");
+        keep(&folder, "https://own.example", built().as_deref()).unwrap();
+        assert_eq!(pick(&folder, built()).as_deref(), Some("https://own.example"));
+        // Back: nothing typed means the build's own, and that isn't written down.
+        let back = address_for("  ", self::back(&folder, built())).unwrap();
+        assert_eq!(Some(&back), built().as_ref());
+        keep(&folder, &back, built().as_deref()).unwrap();
+        assert_eq!(remembered(&folder), None);
+        assert_eq!(pick(&folder, built()), built());
+        assert_eq!(self::back(&folder, None), None, "a build with no address has nowhere to go back to");
+        assert_eq!(address_for("book.example", built()), None, "a bad address is a slip");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_address_that_cannot_be_removed_is_not_taken_for_gone() {
+        let folder = std::env::temp_dir().join(format!("calvio-stuck-{}", std::process::id()));
+        // A folder where the file should be: it can't be removed as a file.
+        fs::create_dir_all(folder.join("server")).unwrap();
+        assert!(forget_server(&folder).is_err());
+        assert!(keep(&folder, "https://hosted.example", Some("https://hosted.example")).is_err());
         fs::remove_dir_all(folder).unwrap();
     }
 

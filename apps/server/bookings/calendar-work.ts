@@ -2,7 +2,31 @@
 import { movesUsed } from "./cutoff.ts";
 import { sharedWhere, type BookedLocation } from "../events/location.ts";
 import { outOfCalls } from "../hooks/webhooks.ts";
-import { type User, type EventType, type Booking, parsed, matesOf, typeFor, type Calendar, CALENDAR_TRIES, type Shared } from "./base.ts";
+import { type User, type EventType, type Booking, parsed, matesOf, typeFor, type Calendar, CALENDAR_TRIES, type Shared, type Handed } from "./base.ts";
+
+/** One call to the calendar or Zoom; false if it failed. They go side by side: neither needs the other, and the guest waits for both. */
+export const tried = (what: string, id: string, work: () => Promise<unknown>) => (async () => work())().then(() => true, (e) => { console.error(what, id, e); return false; });
+
+export const handed = (b: Booking) => JSON.parse((b as Booking & { handed_from?: string | null }).handed_from ?? "[]") as Handed[];
+const userById = (db: D1Database, id: string) => db.prepare("SELECT * FROM users WHERE id = ?").bind(id).first<User>();
+
+/** Takes a handed-over booking's entry and meeting off the hosts it left. False if one failed: it stays for the retry.
+ * shortcut: a later move or cancel whose own calendar calls work drops a removal still waiting, and a first host reconnecting doesn't restart one given up. */
+export async function dropHandedFrom(db: D1Database, cal: Calendar, b: Booking) {
+  let all = true;
+  for (const [i, h] of handed(b).entries()) {
+    const user = !h.gone && await userById(db, h.user);
+    if (!user) continue;
+    const done = await Promise.all([
+      // Back with this host, the entry is theirs again: a calendar names it after the booking.
+      !h.event || h.user === b.user_id || tried("calendar event not deleted", b.id, () => cal.deleteEvent(user, h.event!, false, h.connection)),
+      !(h.zoom && cal.zoom) || tried("zoom meeting not deleted", b.id, () => cal.zoom!.remove(user, h.zoom!)),
+    ]);
+    if (done.includes(false)) all = false;
+    else await db.prepare("UPDATE bookings SET handed_from = json_set(handed_from, ?, json('true')) WHERE id = ?").bind(`$[${i}].gone`, b.id).run();
+  }
+  return all;
+}
 
 /** A guest joining a group session shares its meeting and calendar event, and is added to the event's guests. False if there's none yet. */
 async function joinMeeting(db: D1Database, cal: Calendar, user: User, et: EventType, b: Booking) {
@@ -20,8 +44,8 @@ async function joinMeeting(db: D1Database, cal: Calendar, user: User, et: EventT
   return !!b.calendar_event_id;
 }
 
-/** A confirmed booking's Zoom meeting and calendar event. It stands even if these fail: the guest has their time and the owner sees it. */
-/** hidden: already read with the booking. A shared time reads it again, after waiting its turn. */
+/** A confirmed booking's Zoom meeting and calendar event. It stands even if these fail: the guest has their time and the owner sees it.
+ * hidden: already read with the booking. A shared time reads it again, after waiting its turn. */
 export async function addMeeting(db: D1Database, cal: Calendar, user: User, et: EventType, b: Booking, hidden?: boolean) {
   if (et.seats <= 1) return makeMeeting(db, cal, user, et, b, hidden);
   // Two guests confirmed at once into a new session: one makes the meeting while the other waits, then joins it.
@@ -114,6 +138,7 @@ export async function retryCalendar(db: D1Database, calendar: Calendar, now = Da
     if (zoomId && cal.zoom && b.status === "confirmed" && b.end_utc > now) {
       try { await cal.zoom.move(user, zoomId, b.start_utc, (b.end_utc - b.start_utc) / 60_000); } catch (e) { console.error("zoom meeting not moved", b.id, e); zoomDown = e; }
     }
+    const left = await dropHandedFrom(db, cal, b);
     try {
       if (b.status === "confirmed" && b.end_utc > now) {
         // Notes its own failure.
@@ -139,6 +164,7 @@ export async function retryCalendar(db: D1Database, calendar: Calendar, now = Da
       }
       // Only while the claim stands: adding notes its own failure, and the count is how a reconnect finds one given up.
       if (zoomDown) throw zoomDown;
+      if (!left) throw new Error("the first host's copy is still there");
       // An owed one is cleared by telling, below, so a cut-off in between still finds it.
       if (!owed) await settled("0");
       // It worked this time, so telling has nothing left to try again.
@@ -194,18 +220,19 @@ export async function shareGuests(db: D1Database, cal: Calendar, user: User, eve
   }
 }
 
-type Tell = (kind: "booked" | "requested" | "declined" | "moved" | "cancelled", id: string, extra: { by?: "owner" | "guest"; reason?: string | null; origin?: string; run?: string[]; of?: number }) => Promise<unknown>;
+type Tell = (kind: "booked" | "requested" | "declined" | "moved" | "cancelled", id: string, extra: { by?: "owner" | "guest"; reason?: string | null; origin?: string; run?: string[]; of?: number; from?: { user: User; event: string | null } }) => Promise<unknown>;
 
 /** Sends what a cut-off change still owes. A run's cancelled meetings share one mail, as they would have. */
 async function tellOwed(db: D1Database, tell: Tell | undefined, row: Booking) {
   const b = row as Booking & { series_id?: string | null; ics_seq: number; cancelled_by?: "owner" | "guest"; cancel_reason?: string | null; origin?: string };
   // Not if it was told with its run, or has changed again since: the newer change keeps its own note.
-  // shortcut: a handover that's cut off never tells the host who had it.
   if (!await db.prepare("SELECT 1 FROM bookings WHERE id = ? AND calendar_tries < 0 AND status = ? AND ics_seq = ?").bind(b.id, b.status, b.ics_seq).first()) return;
   const run = b.series_id && b.status === "cancelled"
     ? (await db.prepare("SELECT id FROM bookings WHERE series_id = ? AND status = 'cancelled' AND calendar_tries < 0 ORDER BY start_utc").bind(b.series_id).all<{ id: string }>()).results.map((r) => r.id) : [];
   const kind = b.status === "pending" ? "requested" : b.status === "confirmed" ? (b.ics_seq ? "moved" : "booked") : b.status as "cancelled" | "declined";
-  await tell?.(kind, run[0] ?? b.id, { by: b.cancelled_by ?? undefined, reason: b.cancel_reason, origin: b.origin ?? undefined, of: b.ics_seq, ...(run.length > 1 ? { run } : {}) });
+  // This change was a handover: the host who had it hears too.
+  const h = handed(b).find((x) => x.seq === b.ics_seq), was = h && await userById(db, h.user);
+  await tell?.(kind, run[0] ?? b.id, { ...(was && { from: { user: was, event: h.event } }), by: b.cancelled_by ?? undefined, reason: b.cancel_reason, origin: b.origin ?? undefined, of: b.ics_seq, ...(run.length > 1 ? { run } : {}) });
   // The others have had no calendar work yet: told now, each is an ordinary retry.
   if (tell && run.length > 1) await db.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND id <> ? AND calendar_tries < 0").bind(Date.now(), JSON.stringify(run), b.id).run();
 }

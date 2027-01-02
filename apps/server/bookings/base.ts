@@ -58,9 +58,9 @@ export type Env = {
   site?: string;
   /** Per request: an assistant that may only read, so it gets no private link that could change something. */
   readOnly?: boolean;
-  /** Per request: the site's address (APP_URL where set, so emailed links can't be pointed at another host), a way to finish work after the response, and whether this server is local (signin.ts isLocal). */
   /** New visits to booking pages counted in a day, on the whole server: a number, or "off" for no limit. */
   VISITS_A_DAY?: string;
+  /** Per request: the site's address (APP_URL where set, so emailed links can't be pointed at another host), a way to finish work after the response, and whether this server is local (auth/signin-shared.ts isLocal). */
   origin?: string; waitUntil?: (p: Promise<unknown>) => void; local?: boolean;
 };
 export type User = { id: string; handle: string; name: string; email: string; timezone: string; welcome: string; hour12: number; photo_key: string | null; logo_key?: string | null; brand_color?: string | null; open_color?: string | null; hide_app_name?: number; /** One language for all their guests. Null: each guest's own. */ guest_lang?: string | null; account_verified?: number; remind_24h: number; remind_1h: number; notify_minutes?: number; setup_step?: number; /** When they first copied a link to their page. Null: search engines are asked not to list it. */ shared_at?: number | null; token_name?: string; /** The calendar account that gets new bookings. Null: the first one connected. */ write_connection?: string | null };
@@ -194,8 +194,8 @@ export type Calendar = {
   createEvent(user: User, et: EventType, b: Booking): Promise<{ id: string; meetUrl: string | null; connection?: string } | null>;
   /** noMoves: the booking, once its guest's moves are used up, so the entry stops offering one. */
   moveEvent(user: User, eventId: string, startMs: number, endMs: number, noMoves?: Booking): Promise<void>;
-  /** quiet: without telling the guests. Outlook can't be quiet. */
-  /** connection: the account holding it, once the booking no longer says. */
+  /** quiet: without telling the guests. Outlook can't be quiet.
+   * connection: the account holding it, once the booking no longer says. */
   deleteEvent(user: User, eventId: string, quiet?: boolean, connection?: string | null): Promise<void>;
   /** Removes a booking's event whose id was never heard, where it can be worked out from the booking. */
   forgetEvent?(user: User, et: EventType, b: Booking): Promise<void>;
@@ -285,13 +285,16 @@ export function newToken() {
   return btoa(String.fromCharCode(...bytes)).replace(/[+]/g, "-").replace(/[/]/g, "_").replace(/=+$/, "");
 }
 
+/** One host a booking was handed on from (bookings.handed_from). seq: the booking's ics_seq at that handover. gone: their copies are off. */
+export type Handed = { user: string; event: string | null; connection: string | null; zoom: string | null; seq: number; gone?: boolean };
+
 export const CALENDAR_TRIES = 8;
 /** A change's own statement notes, ten minutes ahead, that its calendar, mails and webhooks are owed, so a run that's cut off
  * is finished by retryCalendar. A count below zero says the mails and webhooks are too; notify clears it. */
 export const OWED_AT = "(unixepoch() + 600) * 1000";
 export const OWED = `calendar_tries = -1, calendar_retry_at = ${OWED_AT}`;
-/** What a shared event's entry says, the same for everyone on it. `where` is left out to keep the place as it is. */
-/** What is left out stays as it is on the entry. */
+/** What a shared event's entry says, the same for everyone on it. `where` is left out to keep the place as it is.
+ * What is left out stays as it is on the entry. */
 export type Shared = { title?: string; notes?: string; where?: string; teams?: boolean;
   /** Teams only, whose body goes back as it came: what its first guest answered, to be taken out of it. */
   first?: { answers: { question: string; answer: string }[]; lang: string | null } };

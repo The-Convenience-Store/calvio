@@ -480,7 +480,7 @@ CREATE TABLE bookings (
   series_id TEXT,
   series_no INTEGER,
   guest_lang TEXT,                              -- the language the guest had, so later emails match
-  -- A calendar change that failed is tried again at this time. See retryCalendar in booking.ts.
+  -- A calendar change that failed is tried again at this time. See retryCalendar in bookings/calendar-work.ts.
   calendar_retry_at INTEGER,
   calendar_tries INTEGER NOT NULL DEFAULT 0
 );

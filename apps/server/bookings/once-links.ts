@@ -42,8 +42,8 @@ export async function findOnce(db: D1Database, token: string) {
   return et && user ? { link, et: parsed(et), user } : null;
 }
 
-/** Books through a single-use link. The link is claimed first, so two guests can't both use it, and released if the booking fails. */
-/** `ready` runs once the owner is known, before the link is used up, so a refusal leaves the link as it was. */
+/** Books through a single-use link. The link is claimed first, so two guests can't both use it, and released if the booking fails.
+ * `ready` runs once the owner is known, before the link is used up, so a refusal leaves the link as it was. */
 export async function bookOnce(db: D1Database, cal: Calendar, token: string, a: Parameters<typeof book>[4], linkKey = "", ready: (owner: User, et: EventType) => Promise<Room | void> = async () => {}, guest = false, live = async (_owner: User, et: EventType) => et) {
   const found = await findOnce(db, token);
   need(found, "No such link", 404);

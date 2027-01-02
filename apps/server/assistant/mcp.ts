@@ -28,8 +28,8 @@ const READS = /^(get|list|find|export)_|_status$|^prepare_meeting$/;
 const ADDS = /^(create|add)_|^(book|invite_member|join_team)$/;
 const hints = (name: string, byHand?: string) => byHand || READS.test(name) ? { readOnlyHint: true } : { readOnlyHint: false, destructiveHint: !ADDS.test(name) };
 
-/** The dashboard's way in: a click is the person's own confirmation, so confirm is set. */
-/** person: a signed-in person clicked this in the dashboard, which is their confirmation. An agent token must confirm like on /mcp. */
+/** The dashboard's way in: a click is the person's own confirmation, so confirm is set.
+ * person: a signed-in person clicked this in the dashboard, which is their confirmation. An agent token must confirm like on /mcp. */
 export async function runTool(env: B.Env, owner: B.User, name: string, args: Record<string, unknown>, person = true) {
   const tool = tools.find((t) => t.name === name);
   if (!tool) throw new B.UserError("Unknown action");
