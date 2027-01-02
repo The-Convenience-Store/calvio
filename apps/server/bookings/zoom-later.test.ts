@@ -220,9 +220,9 @@ test("the pick starts at yesterday's bookings, not at the first one ever made", 
   const w = await shop(t), db = w.s.env.DB, real = db.prepare.bind(db), seen: string[] = [];
   t.mock.method(db, "prepare", (sql: string) => { seen.push(sql); return real(sql); });
   await w.timer();
-  const pick = seen.find((sql) => sql.includes("JOIN zoom_connections"))!;
+  const pick = seen.find((sql) => sql.includes("FROM zoom_connections z CROSS JOIN bookings"))!;
   const plan = (w.s.raw.prepare("EXPLAIN QUERY PLAN " + pick).all(0, 0, 0) as { detail: string }[]).map((r) => r.detail).join("; ");
-  assert.match(plan, /bookings_status_time \(status=\? AND start_utc>\?/);
+  assert.match(plan, /bookings_user_time \(user_id=\? AND start_utc>\?/);
 });
 
 test("a repeating booking hears of its links once, when they are all made", async (t) => {
