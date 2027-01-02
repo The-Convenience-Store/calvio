@@ -9,9 +9,6 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[profile.release]
-opt-level = "z"
-lto = true
-codegen-units = 1
-panic = "abort"
-strip = true
+[features]
+default = ["wasm"]
+wasm = []

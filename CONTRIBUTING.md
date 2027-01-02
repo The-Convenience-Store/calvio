@@ -17,7 +17,7 @@ Thanks for helping. This guide covers how changes get in. Everyone here follows 
 npm run typecheck && npm run check:unused && npm test && npm run build
 ```
 
-If you change the slot engine in `crates/slots`, also run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic` and `cargo test --locked` there, then `sh tools/build-slots.sh`, and commit the rebuilt `apps/server/slots/slots.wasm`.
+If you change the slot engine in `crates/slots`, also run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic` and `cargo test --locked` there, then `sh tools/build-slots.sh`, and commit the rebuilt `apps/server/slots/slots.wasm`. For `crates/server`, run the same three there, then `sh tools/build-server.sh`, and commit `apps/server/rust`. It also needs wasm-bindgen 0.2.131. A change in `crates/slots` needs both builds.
 
 To stop a secret before it leaves your computer, install [gitleaks](https://github.com/gitleaks/gitleaks) and turn on our checks once:
 

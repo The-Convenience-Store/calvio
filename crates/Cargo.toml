@@ -1,0 +1,11 @@
+# One project for both, so they build to the same bytes in any folder.
+[workspace]
+members = ["server", "slots"]
+resolver = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

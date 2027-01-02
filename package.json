@@ -6,6 +6,7 @@
     "build": "vite build",
     "test": "node --import ./tools/wasm-hooks.mjs --test \"apps/server/**/*.test.ts\" \"tools/checks/*.test.ts\"",
     "build:slots": "sh tools/build-slots.sh",
+    "build:server": "sh tools/build-server.sh",
     "setup:cloud": "node tools/setup.mjs cloud",
     "setup:google": "node tools/setup.mjs google",
     "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",

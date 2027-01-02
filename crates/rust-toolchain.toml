@@ -1,4 +1,4 @@
-# Pinned so the committed slots.wasm can be rebuilt byte for byte.
+# Pinned so the committed .wasm files can be rebuilt byte for byte.
 [toolchain]
 channel = "1.100.1"
 targets = ["wasm32-unknown-unknown"]
