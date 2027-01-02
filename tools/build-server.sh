@@ -8,6 +8,7 @@ OUT=../../apps/server/rust
 # Same bytes on every machine, as in build-slots.sh.
 STD="$(rustc --print sysroot)/lib/rustlib/src/rust"
 COMMIT="$(rustc -vV | sed -n 's/^commit-hash: //p')"
+RUSTC_WRAPPER="$(cd ../../tools && pwd)/same-rustc.sh" \
 RUSTFLAGS="--remap-path-prefix=$(cd .. && pwd)=crates --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$STD=/rustc/$COMMIT" \
   cargo build --release --locked --target wasm32-unknown-unknown
 "${WASM_BINDGEN_BIN:-wasm-bindgen}" --target web --experimental-reset-state-function --out-name server --out-dir "$OUT" \
