@@ -1,0 +1,17 @@
+# One project for both, so they build to the same bytes in any folder.
+[workspace]
+members = ["server", "slots"]
+resolver = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The server's own part is built for speed. The slot engine on its own stays as small as it was.
+[profile.release.package.server]
+opt-level = 2
+[profile.release.package."*"]
+opt-level = 2

@@ -34,7 +34,8 @@ CI runs these. Run them before you open a pull request, from the repo root.
 npm run typecheck && npm run check:unused && npm test && npm run build
 ```
 
-- **Changed `crates/slots`?** In that folder run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic` and `cargo test --locked`. Then, from the repo root, run `sh tools/build-slots.sh` and commit `apps/server/slots/slots.wasm`. CI rebuilds it and fails if the bytes differ.
+- **Changed `crates/slots`?** In that folder run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic` and `cargo test --locked`. Then, from the repo root, run `sh tools/build-slots.sh` and commit `apps/server/slots/slots.wasm`. CI rebuilds it and fails if the bytes differ. `crates/server` uses it too, so build that as well.
+- **Changed `crates/server`?** In that folder run the same three commands. Then, from the repo root, run `sh tools/build-server.sh`, which needs wasm-bindgen 0.2.131, and commit `apps/server/rust`. CI checks it the same way.
 - **Changed `apps/desktop/src-tauri` or `apps/desktop/page`?** In `apps/desktop/src-tauri` run the same `cargo clippy` and `cargo test` commands.
 - **Changed `apps/mac`?** Run what [docs/desktop.md](docs/desktop.md#the-new-mac-app) lists. CI doesn't check it yet.
 - **Changed a `Cargo.lock`?** From the repo root run `cargo audit --file` with its path.
@@ -43,7 +44,7 @@ npm run typecheck && npm run check:unused && npm test && npm run build
 ## Where things live
 
 - `apps/server`: the Worker, with its tests. `apps/server/index.ts` has the routes, `apps/server/bookings/booking.ts` the booking rules, `apps/server/assistant/mcp.ts` and the `tools-*.ts` files beside it the tools.
-- `apps/web`: the dashboard. `crates/slots`: the slot engine. `apps/desktop/src-tauri` and `apps/desktop/page`: the desktop app. `apps/mac`: the Mac app being rewritten in Rust with its own screens, not released yet, built as "Calvio Next" so it never replaces today's app. `apps/zapier`: the Zapier app.
+- `apps/web`: the dashboard. `crates/slots`: the slot engine. `crates/server`: the server areas written in Rust, called through `apps/server/rust/engine.ts`. `apps/desktop/src-tauri` and `apps/desktop/page`: the desktop app. `apps/mac`: the Mac app being rewritten in Rust with its own screens, not released yet, built as "Calvio Next" so it never replaces today's app. `apps/zapier`: the Zapier app.
 - `apps/server/migrations`: the database, in numbered files. `docs`: the guides people read.
 
 ## House rules

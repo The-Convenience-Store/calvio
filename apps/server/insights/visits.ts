@@ -1,9 +1,11 @@
 // Visits to booking pages, for their owner: daily totals by source. No cookie, and nothing kept on the guest's device.
 import { getOwner } from "../auth/auth.ts";
-import { isoDay, type Env } from "../bookings/booking.ts";
+import type { Env } from "../bookings/booking.ts";
 import { localDay } from "../slots/slots.ts";
+import { ask } from "../rust/engine.ts";
+import type { Shown } from "./report.ts";
 
-const DAY = 86_400_000, SOON = 7 * DAY, KEEP_DAYS = 100, TAG_FROM = 5, SOURCES_A_DAY = 10;
+const DAY = 86_400_000, SOON = 7 * DAY, KEEP_DAYS = 100, SOURCES_A_DAY = 10;
 /** New visits counted in a day on the whole server, unless VISITS_A_DAY says otherwise. Keeps counting from using up the database writes bookings need. */
 const A_DAY = 2500;
 /** With this much minimum notice (minutes) nothing is ever free in the next 7 days, so there's no number to give. */
@@ -87,50 +89,5 @@ export async function pruneVisits(db: D1Database, now = Date.now()) {
   for (const table of ["visits", "visit_days"]) await db.prepare(`DELETE FROM ${table} WHERE day < ?`).bind(Math.floor(now / DAY) - KEEP_DAYS).run();
 }
 
-type Row = { event_type_id: string; kind: string; source: string; visits: number; no_time: number; picked: number; booked: number };
-
-/** The totals for these links between two days (both as UTC midnight of the date, both included), each step capped at the one before. */
-async function totals(db: D1Database, types: { id: string }[], from: number, to: number) {
-  return (await db.prepare(`SELECT event_type_id, kind, source, SUM(visits) AS visits, SUM(no_time) AS no_time, SUM(picked) AS picked, SUM(booked) AS booked FROM visits
-    WHERE event_type_id IN (SELECT value FROM json_each(?1)) AND day BETWEEN ?2 AND ?3 GROUP BY event_type_id, kind, source`)
-    .bind(JSON.stringify(types.map((t) => t.id)), from / DAY, to / DAY).all<Row>()).results
-    .map((r) => { const picked = Math.min(r.picked, r.visits); return { ...r, picked, booked: Math.min(r.booked, picked) }; });
-}
-
-/** What the owner is shown from those totals. A tag is named only from 5 visits, since a tag made for one person would say who came. */
-function shape(rows: Row[], types: { id: string; min_notice: number }[]) {
-  const sum = (list: Row[], key: "visits" | "no_time" | "picked" | "booked") => list.reduce((t, r) => t + r[key], 0);
-  const hidden = new Set(types.filter((t) => t.min_notice >= NEVER_SOON).map((t) => t.id));
-  const counts = (list: Row[], none: boolean) => ({ total: sum(list, "visits"), picked_time: sum(list, "picked"), booked: sum(list, "booked"), no_free_time: none ? null : sum(list.filter((r) => !hidden.has(r.event_type_id)), "no_time") });
-
-  const named = new Map<string, Row[]>(), shown = new Map<string, { kind: string; name: string | null; list: Row[] }>();
-  for (const r of rows) named.set(r.kind + " " + r.source, [...named.get(r.kind + " " + r.source) ?? [], r]);
-  for (const list of named.values()) {
-    const { kind: was, source } = list[0]!, kind = was === "tag" && sum(list, "visits") < TAG_FROM ? "other" : was, name = kind === "tag" || kind === "site" ? source : null;
-    // One line for a name, whether the page saw it as a site or a link carried it.
-    // A space can't be in a name, so direct and other never meet a source called that.
-    const as = name ?? " " + kind, at = shown.get(as) ?? { kind, name, list: [] };
-    if (kind === "site") at.kind = kind;
-    at.list.push(...list);
-    shown.set(as, at);
-  }
-  return {
-    all: { ...counts(rows, types.length > 0 && hidden.size === types.length), sources: [...shown.values()].map((s) => ({ kind: s.kind, name: s.name, visits: sum(s.list, "visits"), picked_time: sum(s.list, "picked"), booked: sum(s.list, "booked") }))
-      .filter((s) => s.visits).sort((a, b) => b.visits - a.visits || String(a.name).localeCompare(String(b.name))) },
-    of: (id: string) => counts(rows.filter((r) => r.event_type_id === id), hidden.has(id)),
-  };
-}
-
-export async function visitReport(db: D1Database, types: { id: string; min_notice: number }[], from: number, to: number, most = Infinity) {
-  const shown = shape(await totals(db, types, from, to), types);
-  // The days counting stopped on, from the day's count. The number is the server's, whoever's links were asked for.
-  const full = most === Infinity || !most ? [] : (await db.prepare("SELECT day FROM visit_days WHERE day BETWEEN ? AND ? AND n >= ? ORDER BY day").bind(from / DAY, to / DAY, most).all<{ day: number }>()).results;
-  return { ...shown, stopped: full.map((r) => isoDay(r.day * DAY)) };
-}
-
 /** For the account export: each event type over everything that's kept, under the same rules as the screen. Asked for all of them at once. */
-export async function visitExport(db: D1Database, ownerId: string) {
-  const types = (await db.prepare("SELECT id, min_notice FROM event_types WHERE user_id = ? ORDER BY rowid").bind(ownerId).all<{ id: string; min_notice: number }>()).results;
-  const today = Math.floor(Date.now() / DAY) * DAY, rows = await totals(db, types, today - KEEP_DAYS * DAY, today + DAY);
-  return types.map((t) => ({ event_type_id: t.id, ...shape(rows.filter((r) => r.event_type_id === t.id), [t]).all })).filter((v) => v.total);
-}
+export const visitExport = (db: D1Database, ownerId: string) => ask<({ event_type_id: string } & Shown)[]>((rust) => rust.visit_export(db, ownerId, Date.now()));
