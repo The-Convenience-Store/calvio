@@ -8,9 +8,9 @@ import { refuseBlocked } from "./blocked.ts";
 import { PHONE, type BookedLocation } from "../events/location.ts";
 import { manageToken } from "../mail/email.ts";
 import { keepLang } from "../pages/words.ts";
-import { type User, type EventType, type Booking, parsed, TYPE_BY_ID, TAKES, takes, idsOf, nameList, matesOf, typeFor, type Calendar, type Room, MONTH_BOOKINGS, monthStart, UserError, DAY, OWNER_BOOKINGS_PER_DAY, GUEST_MADE_PER_DAY, EMAIL, need, hashToken, newToken, OWED_AT, OWED, EXPIRED } from "./base.ts";
+import { type User, type EventType, type Booking, parsed, TYPE_BY_ID, OTHERS, CLASHES, ROOM, takes, idsOf, nameList, matesOf, typeFor, type Calendar, type Room, MONTH_BOOKINGS, monthStart, UserError, DAY, OWNER_BOOKINGS_PER_DAY, GUEST_MADE_PER_DAY, EMAIL, need, hashToken, newToken, OWED_AT, OWED, EXPIRED } from "./base.ts";
 import { checkTime } from "./open-times.ts";
-import { addMeeting, makeMeeting, calendarLater, timeHidden, shareGuests } from "./calendar-work.ts";
+import { addMeeting, makeMeeting, calendarLater, timeHidden, shareGuests, tried, dropHandedFrom } from "./calendar-work.ts";
 import { countGuest, guestRoom } from "./visitor-limits.ts";
 export * from "./base.ts";
 export * from "./event-types.ts";
@@ -80,9 +80,9 @@ export async function checkGuest(db: D1Database, user: User, et: EventType, a: G
 /** How long after a booking the same guest asking again counts as the same press, its answer lost. */
 const PRESSED_AGAIN_MS = 10 * 60_000;
 
-/** guest: they book for themselves, rather than the owner for them. */
-/** mates: the others who join, for a team event type everyone hosts. They have to be free too. */
-/** room: the plan's monthly booking limit, checked in the insert so parallel requests can't pass it. */
+/** guest: they book for themselves, rather than the owner for them.
+ * mates: the others who join, for a team event type everyone hosts. They have to be free too.
+ * room: the plan's monthly booking limit, checked in the insert so parallel requests can't pass it. */
 export async function book(db: D1Database, cal: Calendar, user: User, et: EventType, a: GuestInput, linkKey = "", guest = false, room?: Room, from?: FromForm | null, mates: User[] = []) {
   const start = typeof a.start === "number" ? a.start : Date.parse(a.start);
   const { name, email, answers, own, guestTz, location } = await checkGuest(db, user, et, a, guest, from, 1, mates);
@@ -116,13 +116,13 @@ export async function book(db: D1Database, cal: Calendar, user: User, et: EventT
   const done = await db.batch([db.prepare(
     `INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, guest_lang, change_hours, moves_left, guests_hidden, calendar_tries, calendar_retry_at)
      SELECT ?, ?, ?, ?, ?, ?, ?, ${answered.sql}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${timeHidden()}, -1, ${OWED_AT}
-     WHERE NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.status IN ('confirmed', 'pending')
-         AND x.start_utc - e.buffer_before * 60000 < ? AND x.end_utc + e.buffer_after * 60000 > ? AND NOT (x.event_type_id = ? AND x.start_utc = ?))
+     WHERE NOT EXISTS (SELECT 1 FROM ${OTHERS} WHERE ${CLASHES()}
+         AND NOT (x.event_type_id = ? AND x.start_utc = ?))
        AND (SELECT COUNT(*) FROM bookings WHERE event_type_id = ? AND user_id = ? AND start_utc = ? AND status IN ('confirmed', 'pending')) < ?
        AND ${caps.sql}
        AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
        AND (? = 0 OR (SELECT COUNT(*) FROM bookings WHERE user_id = ? AND guest_email = ? AND status = 'pending' AND start_utc > ?) < ?)
-       AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?)${group ? ` AND NOT EXISTS (SELECT 1 FROM bookings WHERE ${MINE})` : ""}`,
+       AND ${ROOM()}${group ? ` AND NOT EXISTS (SELECT 1 FROM bookings WHERE ${MINE})` : ""}`,
   ).bind(b.id, b.event_type_id, b.user_id, b.start_utc, b.end_utc, b.guest_name, b.guest_email, ...answered.binds, JSON.stringify(location), b.meet_url, await hashToken(token), guestTz, b.created_at, b.status, b.created_at, guest ? "guest" : "owner", b.guest_lang ?? null, et.change_hours ?? null, et.max_moves ?? null, et.id, et.id, b.start_utc,
     // Only a group session shares its time. For a team, someone else may hold a meeting at the same start that one of these people joins.
     ...takes(busy, b.start_utc, b.end_utc), b.end_utc + et.buffer_after * 60_000, b.start_utc - et.buffer_before * 60_000, et.team_id ? "" : et.id, b.start_utc,
@@ -187,12 +187,12 @@ export async function bookPoll(db: D1Database, cal: Calendar, user: User, eventT
       SELECT json_extract(j.value, '$.id'), ?, ?, ?, ?, json_extract(j.value, '$.name'), json_extract(j.value, '$.email'), '[]', ?, json_extract(j.value, '$.hash'), json_extract(j.value, '$.tz'), ?, 'confirmed', ?, ?, json_extract(j.value, '$.lang'), ?, ?, (SELECT hide_guests FROM polls WHERE id = ?) OR ${timeHidden()}, -1, ${OWED_AT}
       FROM json_each(?) j
       WHERE EXISTS (SELECT 1 FROM polls WHERE id = ? AND user_id = ? AND status = 'open')
-        AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.${live}
-          AND x.start_utc - e.buffer_before * 60000 < ? AND x.end_utc + e.buffer_after * 60000 > ? AND NOT (x.event_type_id = ? AND x.start_utc = ?))
+        AND NOT EXISTS (SELECT 1 FROM ${OTHERS} WHERE ${CLASHES()}
+          AND NOT (x.event_type_id = ? AND x.start_utc = ?))
         AND (SELECT COUNT(*) FROM bookings WHERE event_type_id = ? AND start_utc = ? AND ${live}) <= ?
         AND ${caps.sql}
         AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
-        AND (? IS NULL OR (${MONTH_BOOKINGS}) + ? <= ?)`)
+        AND ${ROOM("?")}`)
       .bind(et.id, user.id, start, end, JSON.stringify(et.location), now, now, option.poll_id, eventType.change_hours ?? null, eventType.max_moves ?? null, option.poll_id, et.id, et.id, start, JSON.stringify(rows.map(({ token, ...r }) => r)),
         option.poll_id, user.id, ...takes(idsOf([user]), start, end), end + et.buffer_after * 60_000, start - et.buffer_before * 60_000, et.id, start,
         et.id, start, eventType.seats > 1 ? eventType.seats - n : 0,
@@ -260,9 +260,6 @@ export async function cancelBooking(db: D1Database, cal: Calendar, user: User, i
   return clearMeeting(db, cal, user, id, b);
 }
 
-/** One call to the calendar or Zoom; false if it failed. They go side by side: neither needs the other, and the guest waits for both. */
-const tried = (what: string, id: string, work: () => Promise<unknown>) => (async () => work())().then(() => true, (e) => { console.error(what, id, e); return false; });
-
 /** Takes a cancelled booking's meeting off the calendar and Zoom. quiet: the guest hears about it another way. */
 export async function clearMeeting(db: D1Database, cal: Calendar, user: User, id: string, b: { calendar_event_id: string | null; location: string | null }, quiet = false) {
   // In a group session, the shared event and meeting stay while anyone else is still coming.
@@ -299,6 +296,7 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
   }
   const et = types.results[0] as EventType | undefined;
   need(et && (et as unknown as { active: number }).active, "This event type was deleted, so its bookings can't be moved. Cancel and book again.");
+  need(by !== "guest" || !et.requires_approval, `${user.name} approves each time. Cancel this booking, then ask for another time.`, 409);
   // As at booking: an unknown one is left out, and the booking keeps what it had.
   let guestTz: string | null = null;
   try { if (timezone) guestTz = checkTimezone(timezone); } catch { /* keep the booking's */ }
@@ -319,14 +317,13 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
   const caps = capSql(e, host.id, start, host.timezone, id);
   const end = start + e.minutes * 60_000;
   // What's already made is the old host's, so a new one starts without it.
-  const had = parsed(cur), { meeting_id: zoomId, join_url: _, ...place } = had.location ?? ({} as Partial<BookedLocation>);
+  const had = parsed(cur), { meeting_id: _meeting, join_url: _, ...place } = had.location ?? ({} as Partial<BookedLocation>);
   const row = await db.prepare(
-    `UPDATE bookings SET start_utc = ?, end_utc = ?, guest_tz = COALESCE(?, guest_tz), confirmed_for = ?, release_at = NULL, scheduled_at = ?, change_hours = CASE WHEN ? THEN change_hours END, moves_left = moves_left - ?, ics_seq = ics_seq + 1, ${OWED}, user_id = ?${to ? ", calendar_event_id = NULL, calendar_connection = NULL, location = ?, meet_url = ?" : ""} WHERE id = ? AND user_id = ? AND status = 'confirmed' AND (? = 0 OR moves_left IS NULL OR moves_left > 0)
-       AND NOT EXISTS (SELECT 1 FROM bookings x JOIN event_types t ON t.id = x.event_type_id WHERE ${TAKES("x")} AND x.id <> ? AND +x.status IN ('confirmed', 'pending')
-         AND x.start_utc - t.buffer_before * 60000 < ? AND x.end_utc + t.buffer_after * 60000 > ?)
+    `UPDATE bookings SET start_utc = ?, end_utc = ?, guest_tz = COALESCE(?, guest_tz), confirmed_for = ?, release_at = NULL, scheduled_at = ?, change_hours = CASE WHEN ? THEN change_hours END, moves_left = moves_left - ?, ics_seq = ics_seq + 1, ${OWED}, user_id = ?${to ? ", handed_from = json_insert(COALESCE(handed_from, '[]'), '$[#]', json_object('user', user_id, 'event', calendar_event_id, 'connection', calendar_connection, 'zoom', json_extract(location, '$.meeting_id'), 'seq', ics_seq + 1)), calendar_event_id = NULL, calendar_connection = NULL, location = ?, meet_url = ?" : ""} WHERE id = ? AND user_id = ? AND status = 'confirmed' AND (? = 0 OR moves_left IS NULL OR moves_left > 0)
+       AND NOT EXISTS (SELECT 1 FROM ${OTHERS} WHERE ${CLASHES()} AND x.id <> ?)
        AND ${caps.sql}
-       AND (? IS NULL OR (${MONTH_BOOKINGS}) < ?) RETURNING *`,
-  ).bind(start, end, guestTz, by === "guest" ? start : null, Date.now(), by === "guest" ? 1 : 0, by === "guest" ? 1 : 0, host.id, ...(to ? [had.location ? JSON.stringify(place) : null, had.location?.kind === "link" ? had.location.url : null] : []), id, user.id, by === "guest" ? 1 : 0, ...takes(busy, start, end), id, end + e.buffer_after * 60_000, start - e.buffer_before * 60_000,
+       AND ${ROOM()} RETURNING *`,
+  ).bind(start, end, guestTz, by === "guest" ? start : null, Date.now(), by === "guest" ? 1 : 0, by === "guest" ? 1 : 0, host.id, ...(to ? [had.location ? JSON.stringify(place) : null, had.location?.kind === "link" ? had.location.url : null] : []), id, user.id, by === "guest" ? 1 : 0, ...takes(busy, start, end), end + e.buffer_after * 60_000, start - e.buffer_before * 60_000, id,
     ...caps.binds, to?.room?.max ?? null, host.id, monthStart(host.timezone), to?.room?.max ?? null).first<Booking>();
   // Two moves sent at once: the other one may have been the last allowed.
   if (!row && by === "guest" && cur.moves_left != null) {
@@ -338,10 +335,7 @@ export async function rescheduleBooking(db: D1Database, cal: Calendar, user: Use
   const moved = { id, status: "confirmed", start: new Date(start).toISOString(), end: new Date(end).toISOString() };
   if (to) {
     await counted();
-    await Promise.all([
-      cur.calendar_event_id && tried("calendar event not deleted", id, () => cal.deleteEvent(user, cur.calendar_event_id!, false, cur.calendar_connection)),
-      zoomId && cal.zoom && tried("zoom meeting not deleted", id, () => cal.zoom!.remove(user, zoomId)),
-    ]);
+    if (!await dropHandedFrom(db, cal, row!)) await calendarLater(db, id);
     await addMeeting(db, cal, host, e, parsed(row));
     return moved;
   }

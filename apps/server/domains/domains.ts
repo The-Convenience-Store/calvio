@@ -1,6 +1,6 @@
 // An owner's own web address for their booking pages, such as book.theirname.com, through Cloudflare custom hostnames.
 // The owner proves the address with a TXT record we name, and only then is it made at Cloudflare, which checks the
-// CNAME record and issues the certificate. Requests on it are scoped to that owner in index.ts.
+// CNAME record and issues the certificate. Requests on it are scoped to that owner in own-address.ts.
 import { need, ownAddresses, UserError, type Env, type User } from "../bookings/booking.ts";
 import { emailOn, render, type Mail } from "../mail/email.ts";
 import { planOf } from "../plan/plan.ts";

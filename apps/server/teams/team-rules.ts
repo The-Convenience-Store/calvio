@@ -4,7 +4,7 @@ import { need, type Env, type User } from "../bookings/booking.ts";
 import { hosted } from "../auth/auth.ts";
 import { blank } from "../account/erase.ts";
 import { KINDS } from "../events/location.ts";
-import { NEEDS_OK } from "../assistant/mcp.ts";
+import { NEEDS_OK } from "../assistant/shapes.ts";
 import { localDay, zonedToUtc } from "../slots/slots.ts";
 import { peopleOf, rulesOf, teamFor } from "./teams.ts";
 import { queueGuestDeleted } from "../hooks/webhooks.ts";

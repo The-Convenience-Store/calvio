@@ -1,5 +1,5 @@
 // Several lengths and places on one event type: checking them, and the type as one guest picked it.
-import { need, type EventType } from "../bookings/booking.ts";
+import { need, type EventType } from "../bookings/base.ts";
 import { checkLengths as engineCheckLengths, pickLength } from "../slots/slots.ts";
 import type { Location } from "./location.ts";
 

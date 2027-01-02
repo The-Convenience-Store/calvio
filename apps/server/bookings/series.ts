@@ -3,7 +3,7 @@
 import { capFull, periods } from "./caps.ts";
 import { colleagues } from "./colleagues.ts";
 import * as B from "./booking.ts";
-import { EVERY, MAX_RUN, MONTH_BOOKINGS, need, OWNER_BOOKINGS_PER_DAY, TAKES, UserError, type Booking, type Env, type EventType, type Repeats, type Room, type User } from "./booking.ts";
+import { EVERY, MAX_RUN, MONTH_BOOKINGS, need, OWNER_BOOKINGS_PER_DAY, UserError, type Booking, type Env, type EventType, type Repeats, type Room, type User } from "./booking.ts";
 import { ownerCalendar } from "../calendar/calendar.ts";
 import { emailOn, linkKey, manageToken, notify } from "../mail/email.ts";
 import { localDay, planDates, runLength, runStarts, zonedToUtc, type Planned } from "../slots/slots.ts";
@@ -105,7 +105,7 @@ export async function bookRun(env: Env, user: User, et: EventType, a: RunInput, 
     return { id, hash: await B.hashToken(await manageToken(key, id)), s, e: s + long, no: i + 1, d0: d.from, d1: d.to, w0: w.from, w1: w.to, m0: m.from, m1: m.to };
   }));
   const col = (c: string) => `json_extract(value, '$.${c}') AS ${c}`;
-  const clash = `x.start_utc - e.buffer_before * 60000 < q.e + ? AND x.end_utc + e.buffer_after * 60000 > q.s - ?`;
+  const clash = B.CLASHES("q.e + ?", "q.s - ?");
   const R = `WITH r AS (SELECT ${["id", "hash", "s", "e", "no"].map(col).join(", ")}, ${["d0", "d1", "w0", "w1", "m0", "m1"].map(col).join(", ")} FROM json_each(?))`, json = JSON.stringify(rows);
   const after = et.buffer_after * 60_000, ahead = et.buffer_before * 60_000;
   const answered = B.answersSql(o.from, answers, own);
@@ -113,10 +113,10 @@ export async function bookRun(env: Env, user: User, et: EventType, a: RunInput, 
   const [res] = await db.batch([
     db.prepare(`${R} INSERT INTO bookings (id, event_type_id, user_id, start_utc, end_utc, guest_name, guest_email, answers, location, meet_url, manage_hash, guest_tz, scheduled_at, status, created_at, made_by, origin, series_id, guest_lang, series_no, change_hours, moves_left, guests_hidden)
       SELECT r.id, ?, ?, r.s, r.e, ?, ?, ${answered.sql}, ?, ?, r.hash, ?, ?, 'confirmed', ?, ?, ?, ?, ?, r.no, ?, ?, ${B.timeHidden("r.s")} FROM r
-      WHERE NOT EXISTS (SELECT 1 FROM r q JOIN bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.status IN ${HELD} AND ${clash})
+      WHERE NOT EXISTS (SELECT 1 FROM r q JOIN ${B.OTHERS} WHERE ${clash})
         AND ${["d", "w", "m"].map((p) => `(? = 0 OR NOT EXISTS (SELECT 1 FROM r q WHERE (SELECT COUNT(DISTINCT start_utc) FROM bookings WHERE event_type_id = ? AND user_id = ? AND status IN ${HELD} AND start_utc >= q.${p}0 AND start_utc < q.${p}1 AND start_utc NOT IN (SELECT s FROM r)) + (SELECT COUNT(*) FROM r z WHERE z.s >= q.${p}0 AND z.s < q.${p}1) > ?))`).join(" AND ")}
         AND EXISTS (SELECT 1 FROM event_types WHERE id = ? AND active = 1)
-        AND (? IS NULL OR (${MONTH_BOOKINGS}) + ? <= ?)`)
+        AND ${B.ROOM("?")}`)
       .bind(json, et.id, user.id, name, email, ...answered.binds, JSON.stringify(location), location?.kind === "link" ? location.url : null, guestTz, now, now, guest ? "guest" : "owner", env.origin ?? null, id, lang, et.change_hours ?? null, et.max_moves ?? null, et.id, et.id,
         ...B.takes(busy, Math.min(...starts), Math.max(...starts) + long), after, ahead,
         ...[et.daily_cap, et.week_cap, et.month_cap].flatMap((cap) => [cap, et.id, user.id, cap]), et.id,
@@ -126,7 +126,7 @@ export async function bookRun(env: Env, user: User, et: EventType, a: RunInput, 
     ...(o.from ? [db.prepare("UPDATE form_responses SET booking_id = ?1 WHERE id = ?2 AND user_id = ?3 AND booking_id IS NULL AND EXISTS (SELECT 1 FROM bookings WHERE id = ?1)").bind(rows[0].id, o.from.id, user.id)] : []),
   ]);
   if (res.meta.changes !== n) {
-    const took = (await db.prepare(`${R} SELECT q.s FROM r q WHERE EXISTS (SELECT 1 FROM bookings x JOIN event_types e ON e.id = x.event_type_id WHERE ${TAKES("x")} AND +x.status IN ${HELD} AND ${clash}) ORDER BY q.s`)
+    const took = (await db.prepare(`${R} SELECT q.s FROM r q WHERE EXISTS (SELECT 1 FROM ${B.OTHERS} WHERE ${clash}) ORDER BY q.s`)
       .bind(json, ...B.takes(busy, Math.min(...starts), Math.max(...starts) + long), after, ahead).all<{ s: number }>()).results.map((r) => r.s);
     if (took.length) throw gone(took);
     if (o.room) {

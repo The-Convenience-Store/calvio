@@ -5,7 +5,7 @@
 // knows, for a session token and keeps the token in the system keychain. Next launch, the session comes back from the
 // keychain without opening the browser. `id` is the app's bundle identifier, so each app keeps its own sessions.
 
-use crate::server::{Session, VERSION, agent, end_session, remember, server_from, token_ok};
+use crate::server::{Session, VERSION, agent, built_in, end_session, keep, server_from, token_ok};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as B64};
 use security_framework::item::{ItemClass, ItemSearchOptions, Reference, SearchResult};
@@ -105,10 +105,15 @@ pub fn left(session: &Session) -> bool {
 pub fn sign_out(id: &str, session: &Session) -> bool {
     // First, so a sign-in still waiting can't save after this.
     cancel();
-    *LEFT.lock().unwrap_or_else(PoisonError::into_inner) = Some(session.clone());
     // Before asking the server, which can take a while: a sign-in saved meanwhile must not be removed.
-    forget(id, session.server());
+    remove(id, session);
     end_session(session)
+}
+
+/// Removes a session the person is leaving, without telling its server.
+pub fn remove(id: &str, session: &Session) {
+    *LEFT.lock().unwrap_or_else(PoisonError::into_inner) = Some(session.clone());
+    forget(id, session.server());
 }
 
 /// Removes the saved session.
@@ -178,7 +183,7 @@ pub fn sign_in(id: &str, folder: &Path, name: &str, server: &str, heard: impl Fn
         let _still = ATTEMPTS.held(ticket).ok_or("a newer sign-in replaced this one")?;
         write(None, id, server, token)?;
         // Signed in all the same: without this the address is only asked for again.
-        if let Err(e) = remember(folder, server) {
+        if let Err(e) = keep(folder, server, built_in().as_deref()) {
             eprintln!("the server's address wasn't kept: {e}");
         }
         Ok(())

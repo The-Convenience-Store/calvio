@@ -56,17 +56,17 @@ async function runFor(env: B.Env, handle: string, slug: string, a: { minutes?: u
 const guestPage = (page: string, url: URL, turnstile = false, status = 200) =>
   url.searchParams.get("embed") === "1" ? new Response(embedPage(page), { status, headers: withTurnstile(EMBED_HEADERS, turnstile) }) : html(page, status, withTurnstile(HTML_HEADERS, turnstile));
 
-/** The team in a booking page's handle, such as team/studio-one, or null for a person's. */
 /** Work the answer doesn't wait for. A failure is logged and changes nothing else. */
 const later = (env: B.Env, work: () => Promise<unknown>) => { const done = work().catch((e) => console.error("visit count failed", e)); env.waitUntil?.(done); };
 const linkOf = (user: B.User, et: { id: string; min_notice: number }) => ({ id: et.id, minNotice: et.min_notice, ownerId: user.id, tz: user.timezone });
+/** The team in a booking page's handle, such as team/studio-one, or null for a person's. */
 const teamHandle = (h: unknown) => typeof h === "string" && h.startsWith("team/") ? h.slice(5) : null;
 /** Every host's accounts were checked when the team's event type was saved. */
 const ALL_READY = { meet: true, teams: true };
 
-/** Whether the owner's plan has paused this event type, and what guests see then. */
 /** The plan leaves nothing of theirs open, as with no plan at all. */
 const nothingLive = async (env: B.Env, user: B.User) => (await liveEventTypes(env, user))?.size === 0;
+/** Whether the owner's plan has paused this event type, and what guests see then. */
 const paused = async (env: B.Env, user: B.User, et: B.EventType) => { const live = await liveEventTypes(env, user); return Boolean(live && !live.has(et.id)); };
 const pausedPage = (user: B.User) => notFoundPage(say("Not taking bookings right now"), say("{name} can't take new bookings here at the moment. Try again later.", { name: user.name }), say("Not taking bookings"), user);
 
@@ -609,7 +609,6 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (api && action !== "confirm" && changesClosed(b)) return err(409, inLang(voice, () => resay(closedWords(b, user, et))));
     if (api && (action === "slots" || action === "reschedule") && movesUsed(b)) return err(409, inLang(voice, () => resay(movesWords(user))));
     if (api && b.status === "pending" && action !== "cancel") return err(409, `Wait for ${user.name} to confirm before moving it`);
-    if (api && action === "reschedule" && et.requires_approval) return err(409, `${user.name} approves each time. Cancel this booking, then ask for another time.`);
     // They changed the language on the page, so what they get from here on is in it too.
     const reads = api && req.method === "POST" && !user.guest_lang ? fromHeader(req.headers.get("accept-language"), langsOn(env)) : null;
     if (reads && reads !== (b.guest_lang ?? "en")) await env.DB.prepare("UPDATE bookings SET guest_lang = ? WHERE id = ?").bind(reads, b.id).run();

@@ -217,3 +217,64 @@ test("a release cut off at the calendar is finished by the timer, once", async (
   await w.later(40);
   assert.deepEqual([w.asked, w.mails("cancelled"), w.hooks("cancelled"), w.row(id).at], [["delete"], 1, 1, null]);
 });
+
+/** A booking on ava's calendar that bo takes over. `gone` lists the entries deleted, each by whose account. */
+async function handover() {
+  const w = await world(), { id, start } = await w.book(), gone: string[] = [];
+  w.owner("bo");
+  w.raw.exec("UPDATE users SET email = id || '@example.com'");
+  w.onCalendar(id);
+  const del = w.cal.deleteEvent;
+  w.cal.deleteEvent = async (u: any, event: string) => { await del(); gone.push(u.id + " " + event); };
+  const bo = () => w.raw.prepare("SELECT * FROM users WHERE id = 'bo'").get() as any;
+  const move = () => B.rescheduleBooking(w.env.DB, w.cal, w.user(), id, start + HOUR, "owner", { user: bo() });
+  /** The mail that tells ava someone else has it now. */
+  const heard = () => (w.raw.prepare("SELECT COUNT(*) AS n FROM emails WHERE id LIKE '%:ava:owner'").get() as any).n as number;
+  return { ...w, id, start, gone, bo, move, heard };
+}
+
+test("a handover cut off at the first host's calendar is finished by the timer, and they hear of it", async () => {
+  const w = await handover();
+  w.stop.add("delete");
+  void w.move();
+  await settle();
+  w.stop.clear();
+  await w.later();
+  await w.later(40);
+  assert.deepEqual([w.gone, w.asked.filter((a) => a === "create").length, w.heard(), w.row(w.id).at], [["ava e1"], 1, 1, null]);
+});
+
+test("a first host's entry that couldn't be deleted in a handover is tried again", async () => {
+  const w = await handover();
+  w.fail.add("delete");
+  const moved = await w.move();
+  assert.equal(moved.status, "confirmed");
+  await notify(w.env, "moved", w.id, { by: "owner", from: { user: w.raw.prepare("SELECT * FROM users WHERE id = 'ava'").get() as any, event: "e1" } });
+  await settle();
+  w.fail.clear();
+  await w.later();
+  await w.later(40);
+  assert.deepEqual([w.gone, w.heard(), w.row(w.id).at], [["ava e1"], 1, null]);
+});
+
+test("a booking back with its first host before the retry keeps the entry there", async () => {
+  const w = await handover();
+  w.fail.add("delete");
+  await w.move();
+  const ava = w.raw.prepare("SELECT * FROM users WHERE id = 'ava'").get() as any;
+  await B.rescheduleBooking(w.env.DB, w.cal, w.bo(), w.id, w.start + 2 * HOUR, "owner", { user: ava });
+  w.fail.clear();
+  await w.later();
+  await w.later(40);
+  // bo's entry goes. ava's is the one in use again: a calendar names it after the booking.
+  assert.deepEqual([w.gone.filter((g) => g.startsWith("ava")), w.gone.filter((g) => g.startsWith("bo"))], [[], ["bo e1"]]);
+});
+
+test("a guest can't move a booking the host approves each time, however the move is asked", async () => {
+  const w = await world({ requires_approval: 1 }), { id, start } = await w.book();
+  w.raw.exec("UPDATE bookings SET status = 'confirmed'");
+  await assert.rejects(B.rescheduleBooking(w.env.DB, w.cal, w.user(), id, start + HOUR, "guest"), { status: 409, message: /approves each time/ });
+  assert.equal((w.raw.prepare("SELECT start_utc FROM bookings").get() as any).start_utc, start);
+  // The host still can.
+  assert.equal((await B.rescheduleBooking(w.env.DB, w.cal, w.user(), id, start + HOUR, "owner")).status, "confirmed");
+});

@@ -515,7 +515,8 @@ export async function queueMissed(env: Env, now = Date.now()) {
   // Only what was set in the last day, so turning emails on doesn't mail old bookings, and not in the last 2 minutes, while its request may still be working.
   // A repeating booking shares one email, held under whichever meeting was first.
   const rows = (await env.DB.prepare(`SELECT b.id, b.ics_seq, b.series_id FROM bookings b
-    WHERE b.status = 'confirmed' AND b.start_utc > ?1 AND b.scheduled_at > ?1 - 86400000 AND b.scheduled_at <= ?1 - 120000 AND b.erased_at IS NULL
+    -- The + keeps it on the scheduled_at index: only the last day's rows, not every booking ahead.
+    WHERE +b.status = 'confirmed' AND +b.start_utc > ?1 AND b.scheduled_at > ?1 - 86400000 AND b.scheduled_at <= ?1 - 120000 AND b.erased_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM emails WHERE id = ${TIME_MAIL})
       AND (?2 OR b.origin IS NOT NULL) -- without either, the manage link would lead nowhere
       AND (b.series_id IS NULL OR b.ics_seq > 0 OR NOT EXISTS (SELECT 1 FROM emails m JOIN bookings x ON x.id = m.booking_id WHERE x.series_id = b.series_id AND m.id LIKE 'booked:%:guest'))
@@ -558,8 +559,8 @@ const OLDEST = 3 * DAY_MS;
 const turn = (now: number) => `CASE WHEN emails.id LIKE 'moved:%' THEN created_at ELSE COALESCE((SELECT MIN(CASE WHEN b.start_utc > ${now} THEN b.start_utc ELSE emails.created_at + ${OLDEST} END, emails.created_at + ${OLDEST})
   FROM bookings b WHERE b.id = emails.booking_id), created_at) END`;
 
-/** Sends what's due. Rows are claimed first, so two runs at once never send the same email. */
-/** stands: offerStands from waitlist.ts, which the scheduled run passes in. Offers are left waiting without it, since they're checked right before they go. */
+/** Sends what's due. Rows are claimed first, so two runs at once never send the same email.
+ * stands: offerStands from waitlist.ts, which the scheduled run passes in. Offers are left waiting without it, since they're checked right before they go. */
 export async function flush(env: Env, send: Sender = mailer(env), limit = 20, stands?: (env: Env, id: string, start: number) => Promise<boolean>) {
   const key = linkKey(env);
   if (!emailOn(env) || !key) return 0;

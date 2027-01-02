@@ -62,6 +62,8 @@ pub struct Shell {
     pub ask: Sender<Ask>,
     pub events: UnboundedSender<Event>,
     folder: PathBuf,
+    /// The build's own server. A field, so a test can give one.
+    built_in: Option<String>,
     focus: FocusHandle,
     dialog_focus: FocusHandle,
     pub(crate) dialog: Option<Dialog>,
@@ -111,6 +113,7 @@ impl Shell {
             ask,
             events,
             folder,
+            built_in: server::built_in(),
             focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
             dialog: None,
@@ -142,7 +145,7 @@ impl Shell {
 
     /// Opens the address screen and nothing else: nobody is signed out by the click.
     pub fn change_server(&mut self, cx: &mut Context<Self>) {
-        let current = self.server().unwrap_or_default();
+        let current = server::typed(&self.folder).unwrap_or_default();
         self.address.update(cx, |field, cx| field.set_text(&current, cx));
         (self.changing, self.bad_address, self.dialog) = (true, false, None);
         cx.notify();
@@ -163,7 +166,15 @@ impl Shell {
     }
 
     pub fn server(&self) -> Option<String> {
-        server::chosen(&self.folder)
+        server::pick(&self.folder, self.built_in.clone())
+    }
+
+    /// The first screen's small link. Without a server of the build's own the address is asked for first anyway.
+    fn link(&self) -> Option<Act> {
+        if server::back(&self.folder, self.built_in.clone()).is_some() {
+            return Some(Act::Hosted);
+        }
+        self.built_in.is_some().then_some(Act::OwnServer)
     }
 
     /// Read from the keychain each time, so no second copy of the session is kept.
@@ -209,7 +220,7 @@ impl Shell {
             } else if self.ended {
                 State::SignedOut { failed }
             } else {
-                State::Welcome { failed }
+                State::Welcome { failed, link: self.link() }
             };
         }
         let (Some(checked), Some(me)) = (shown.checked, shown.profile.as_ref()) else {
@@ -414,6 +425,12 @@ impl Shell {
             Act::Decline(id) => self.open_dialog(&id, false, window, cx),
             Act::Move(id) => self.open_dialog(&id, true, window, cx),
             Act::SignIn => self.sign_in(cx),
+            Act::OwnServer => self.change_server(cx),
+            Act::Hosted => {
+                if let Some(to) = server::back(&self.folder, self.built_in.clone()) {
+                    Self::switch_to(to, false, cx);
+                }
+            }
             Act::Go(page) => self.go(page, window, cx),
             Act::TryAgain => {
                 let _ = self.ask.send(Ask::Again);
@@ -483,35 +500,68 @@ impl Shell {
     /// opens at the new one.
     fn connect(&mut self, cx: &mut Context<Self>) {
         let typed = self.address.read(cx).text().to_string();
-        self.bad_address = server::server_from(&typed).is_none();
+        let to = server::address_for(&typed, server::back(&self.folder, self.built_in.clone()));
+        self.bad_address = to.is_none();
         cx.notify();
-        if self.bad_address {
-            return;
-        }
+        let Some(to) = to else { return };
         // The same server while signed in: just go back.
         let signed_in = self.shown.lock().unwrap_or_else(PoisonError::into_inner).signed_in;
-        if signed_in && server::server_from(&typed) == self.server() {
+        if signed_in && Some(&to) == self.server().as_ref() {
             self.changing = false;
             return;
         }
+        Self::switch_to(to, true, cx);
+    }
+
+    /// Moves to another server, leaving the one in use.
+    fn switch_to(to: String, then_sign_in: bool, cx: &mut Context<Self>) {
         let entity = cx.entity();
         // After this update: for the same server `done` runs at once, and it updates the window.
         cx.defer(move |cx| {
-            let address = typed.clone();
+            let address = to.clone();
             menu::server_confirmed(
-                &typed,
-                move |_, cx| {
+                &to,
+                move |cx| {
                     entity.update(cx, |this, cx| {
-                        if let Err(e) = server::remember(&this.folder, &address) {
-                            eprintln!("the server's address wasn't kept: {e}");
+                        if this.left(&address, then_sign_in, cx) {
+                            this.sign_in(cx);
                         }
-                        (this.changing, this.ended, this.too_old) = (false, false, None);
-                        this.sign_in(cx);
                     });
                 },
                 cx,
             );
         });
+    }
+
+    /// Once the old server is left: keeps the new address. True when a sign-in should start there.
+    fn left(&mut self, address: &str, then_sign_in: bool, cx: &mut Context<Self>) -> bool {
+        if let Err(e) = server::keep(&self.folder, address, self.built_in.as_deref()) {
+            eprintln!("the server's address wasn't kept: {e}");
+        }
+        (self.changing, self.ended, self.too_old, self.sign_in_failed) = (false, false, None, false);
+        cx.notify();
+        // Not moved: the server in use stays, and nothing is opened for it unasked.
+        then_sign_in && self.server().as_deref() == Some(address)
+    }
+
+    /// What came of a sign-in. One that finished for a server no longer in use is dropped.
+    pub fn signed_in(&mut self, done: Result<Session, Failed>, cx: &mut Context<Self>) {
+        match done {
+            Ok(session) if self.server().as_deref() != Some(session.server()) => {}
+            Ok(session) => {
+                self.ended = false;
+                self.sign_in_failed = false;
+                let _ = self.ask.send(Ask::SignedIn(session));
+            }
+            Err(Failed::TooOld) => self.too_old = Some(String::new()),
+            // A newer try or a sign-out took its place.
+            Err(Failed::Cancelled) => {}
+            Err(Failed::Other(why)) => {
+                eprintln!("sign-in didn't finish: {why}");
+                self.sign_in_failed = true;
+            }
+        }
+        cx.notify();
     }
 
     /// Return in a text field does what the screen's main button does.
@@ -780,5 +830,82 @@ impl Render for Shell {
                     .text_color(rgb(colours.foreground))
                     .child(words)
             }))
+    }
+}
+
+// The window needs gpui's test support, which comes with the pictures feature.
+#[cfg(all(test, feature = "pictures"))]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    #[gpui::test]
+    fn use_your_own_server_opens_an_empty_field_and_cancel_goes_back(cx: &mut TestAppContext) {
+        let (ask, _inbox) = std::sync::mpsc::channel();
+        let (events, _sent) = futures::channel::mpsc::unbounded();
+        let folder = std::env::temp_dir().join("calvio-link-test");
+        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(folder, Arc::default(), ask, events, cx));
+        cx.update(|window, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.perform(Act::OwnServer, window, cx);
+                assert!(matches!(shell.state(), State::Setup { bad: false }));
+                assert_eq!(shell.address.read(cx).text(), "");
+                shell.perform(Act::Dismiss, window, cx);
+                assert!(!shell.changing);
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn the_small_link_goes_each_way_and_a_late_sign_in_from_the_old_server_is_dropped(cx: &mut TestAppContext) {
+        let (ask, inbox) = std::sync::mpsc::channel();
+        let (events, _sent) = futures::channel::mpsc::unbounded();
+        let folder = std::env::temp_dir().join(format!("calvio-back-{}", std::process::id()));
+        let kept = folder.clone();
+        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(kept, Arc::default(), ask, events, cx));
+        let hosted = "https://hosted.example";
+        cx.update(|_, cx| {
+            shell.update(cx, |shell, cx| {
+                assert!(shell.link().is_none(), "no link without a hosted address");
+                shell.built_in = Some(hosted.into());
+                assert!(matches!(shell.link(), Some(Act::OwnServer)));
+                server::keep(&shell.folder, "https://own.example", Some(hosted)).unwrap();
+                assert!(matches!(shell.link(), Some(Act::Hosted)));
+                server::keep(&shell.folder, hosted, Some(hosted)).unwrap();
+                assert!(matches!(shell.link(), Some(Act::OwnServer)));
+                let token = "a".repeat(43);
+                shell.signed_in(Ok(Session::new("https://own.example", &token).unwrap()), cx);
+                assert!(inbox.try_recv().is_err(), "the old server's sign-in is not taken");
+                shell.signed_in(Ok(Session::new(hosted, &token).unwrap()), cx);
+                assert!(matches!(inbox.try_recv(), Ok(Ask::SignedIn(_))));
+            });
+        });
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[gpui::test]
+    fn leaving_your_own_server_goes_back_and_starts_no_sign_in(cx: &mut TestAppContext) {
+        let (ask, _inbox) = std::sync::mpsc::channel();
+        let (events, _sent) = futures::channel::mpsc::unbounded();
+        let folder = std::env::temp_dir().join(format!("calvio-left-{}", std::process::id()));
+        let kept = folder.clone();
+        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(kept, Arc::default(), ask, events, cx));
+        let hosted = "https://hosted.example";
+        cx.update(|_, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.built_in = Some(hosted.into());
+                server::keep(&shell.folder, "https://own.example", Some(hosted)).unwrap();
+                assert!(!shell.left(hosted, false, cx), "the click opens no browser");
+                assert!(!shell.folder.join("server").exists());
+                assert!(matches!(shell.link(), Some(Act::OwnServer)));
+                assert!(shell.left("https://own.example", true, cx), "Connect signs in there");
+                // A file that can't be removed: the server stays, and nothing is opened for the other.
+                std::fs::remove_file(shell.folder.join("server")).unwrap();
+                std::fs::create_dir(shell.folder.join("server")).unwrap();
+                assert!(!shell.left("https://other.example", true, cx));
+            });
+        });
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

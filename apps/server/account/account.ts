@@ -94,6 +94,8 @@ export async function deleteAccount(env: Env, owner: User, patient = false) {
     env.DB.prepare("UPDATE event_types SET active = 0 WHERE user_id = ?").bind(owner.id),
     ...await forgetInLogs(env, owner, handles),
     env.DB.prepare("DELETE FROM event_type_hosts WHERE user_id = ?").bind(owner.id),
+    // A handover may still name their calendar, which is often their email address, on another host's booking.
+    env.DB.prepare("UPDATE bookings SET handed_from = NULL WHERE handed_from IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(handed_from) WHERE json_extract(value, '$.user') = ?)").bind(owner.id),
   ]);
   // Read again each time: a guest who was already booking can still get in while the others are cancelled.
   const open = async () => (await env.DB.prepare("SELECT id FROM bookings WHERE user_id = ? AND status IN ('confirmed', 'pending') AND end_utc > ?")

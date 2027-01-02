@@ -6,10 +6,19 @@ import { pick } from "../calendar/connections.ts";
 import { disconnectOutlook, outlookStatus, setOutlookCalendars, type OutlookRow } from "../calendar/outlook.ts";
 import { caldavStatus, connectCaldav, disconnectCaldav, setCaldavCalendars, type CaldavRow } from "../calendar/caldav.ts";
 import { disconnectZoom, zoomStatus } from "../calendar/zoom.ts";
-import { zapierStatus } from "../hooks/zapier.ts";
+import { hosted } from "../auth/auth.ts";
+import type { Env, User } from "../bookings/base.ts";
 import * as D from "../domains/domains.ts";
 import * as X from "../texts/texts.ts";
 import { type Tool, NEEDS_OK, str, ACCOUNT } from "./shapes.ts";
+
+async function zapierStatus(env: Env, user: User) {
+  // The hosted app offers Zapier only when ZAPIER_URL is set. Someone's own server can use the app in apps/zapier.
+  const url = env.ZAPIER_URL || null, configured = Boolean(url) || !hosted(env);
+  const key = await env.DB.prepare("SELECT id, created_at, last_used_at FROM mcp_tokens WHERE user_id = ? AND scope = 'zapier'").bind(user.id).first<{ id: string; created_at: number; last_used_at: number | null }>();
+  const zaps = (await env.DB.prepare("SELECT events, COUNT(*) AS n FROM webhooks WHERE user_id = ? AND token_id IS NOT NULL GROUP BY events").bind(user.id).all<{ events: string; n: number }>()).results;
+  return { provider: "zapier", configured, connected: Boolean(key), url, key, listening: Object.fromEntries(zaps.map((z) => [JSON.parse(z.events)[0], z.n])) as Record<string, number> };
+}
 
 export const CONNECTION_TOOLS: Tool[] = [
   {

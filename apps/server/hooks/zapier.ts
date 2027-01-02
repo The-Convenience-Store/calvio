@@ -11,14 +11,6 @@ const TRIGGERS: Partial<Record<HookEvent, string>> = {
 };
 const MAX_ZAPS = 50, FOUND = 10;
 
-export async function zapierStatus(env: Env, user: User) {
-  // The hosted app offers Zapier only when ZAPIER_URL is set. Someone's own server can use the app in apps/zapier.
-  const url = env.ZAPIER_URL || null, configured = Boolean(url) || !hosted(env);
-  const key = await env.DB.prepare("SELECT id, created_at, last_used_at FROM mcp_tokens WHERE user_id = ? AND scope = 'zapier'").bind(user.id).first<{ id: string; created_at: number; last_used_at: number | null }>();
-  const zaps = (await env.DB.prepare("SELECT events, COUNT(*) AS n FROM webhooks WHERE user_id = ? AND token_id IS NOT NULL GROUP BY events").bind(user.id).all<{ events: string; n: number }>()).results;
-  return { provider: "zapier", configured, connected: Boolean(key), url, key, listening: Object.fromEntries(zaps.map((z) => [JSON.parse(z.events)[0], z.n])) as Record<string, number> };
-}
-
 const MADE_UP = (now: number) => {
   const start = new Date(now + 86_400_000);
   start.setUTCMinutes(0, 0, 0);
