@@ -1,6 +1,6 @@
 //! The owner's numbers, worked out from the bookings themselves, and the visits to their booking pages from the daily totals.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use futures_util::future::try_join3;
 use serde::{Deserialize, Serialize};
@@ -8,10 +8,11 @@ use serde_json::Value;
 use slots::{DAY, Zone, local_day, zoned_to_utc};
 use wasm_bindgen::prelude::*;
 
-use crate::d1::{D1Database, num, rows};
-use crate::{Tz, by_name, iso_day, json, need, parse, read_day, visits};
+use crate::d1::{D1Database, num, pairs, rows};
+use crate::{Tz, iso_day, json, most_first, need, parse, read_day, visits};
 
 const QUARTER: i64 = 900_000;
+const HOUR: i64 = 4 * QUARTER;
 const MAX_DAYS: i64 = 366;
 /// A rate from fewer meetings says nothing.
 const RATE_FROM: i64 = 5;
@@ -70,12 +71,6 @@ impl Count {
     }
 }
 
-#[derive(Deserialize)]
-struct Quarter {
-    q: i64,
-    n: i64,
-}
-
 #[derive(Serialize)]
 struct Report<'a> {
     from: String,
@@ -129,7 +124,7 @@ struct OfType<'a> {
 #[wasm_bindgen]
 pub async fn insights(db: D1Database, ask: String) -> Result<String, JsValue> {
     let a: Ask = parse(&ask)?;
-    let tz = Tz::new(&a.tz, a.now)?;
+    let tz = Tz(a.tz.as_str().into());
     let today = || local_day(&tz, a.now);
     let to = match (&a.to, &a.from) {
         (Some(to), _) => day_of(to)?,
@@ -160,37 +155,50 @@ pub async fn insights(db: D1Database, ask: String) -> Result<String, JsValue> {
     );
     let quarters = count(&format!("start_utc / {QUARTER} AS q"), "'confirmed'", "q");
     let links: Vec<visits::Link> = types.iter().map(|t| visits::Link { id: t.id.clone(), min_notice: t.min_notice }).collect();
-    let (counts, quarters, (visited, stopped_days)) =
-        try_join3(rows::<Count>(&db, &counts, &bind), rows::<Quarter>(&db, &quarters, &bind[..4]), visits::report(&db, &links, from, to, a.most)).await?;
+    let (counts, quarters, (mut visited, stopped_days)) =
+        try_join3(rows::<Count>(&db, &counts, &bind), pairs(&db, &quarters, &bind[..4]), visits::report(&db, &links, from, to, a.most)).await?;
 
     let sum = |keep: &dyn Fn(&Count) -> bool| counts.iter().filter(|r| keep(r)).map(|r| r.n).sum::<i64>();
     let (over, no_shows) = (sum(&Count::held), sum(&Count::missed));
 
-    let mut times = BTreeMap::new();
-    for Quarter { q, n } in quarters {
-        let wall = q * QUARTER + tz.offset(q * QUARTER);
-        // 1 January 1970 was a Thursday.
-        *times.entry(((wall.div_euclid(DAY) + 4).rem_euclid(7), wall.rem_euclid(DAY) / 3_600_000)).or_insert(0) += n;
+    // An hour of the week each, from Sunday at midnight.
+    let mut times = [0; 7 * 24];
+    if let Some((q, _)) = quarters.first() {
+        tz.known(q * QUARTER)?;
     }
-    let mut popular_times: Vec<_> = times.into_iter().map(|((weekday, hour), meetings)| Popular { weekday, hour, meetings }).collect();
+    // The offset is asked once a day, not for every quarter, unless the clocks change that day.
+    let (mut day, mut offset) = (i64::MIN, None);
+    for (q, n) in quarters {
+        let ms = q * QUARTER;
+        if ms.div_euclid(DAY) != day {
+            day = ms.div_euclid(DAY);
+            offset = Some(tz.offset(day * DAY)).filter(|o| *o == tz.offset((day + 1) * DAY));
+        }
+        let wall = ms + offset.unwrap_or_else(|| tz.offset(ms));
+        // 1 January 1970 was a Thursday.
+        times[(wall.div_euclid(HOUR) + 4 * 24).rem_euclid(7 * 24) as usize] += n;
+    }
+    let mut popular_times: Vec<_> =
+        (0..).zip(times).filter(|(_, n)| *n > 0).map(|(at, meetings)| Popular { weekday: at / 24, hour: at % 24, meetings }).collect();
     popular_times.sort_by_key(|t| -t.meetings);
 
-    let of = |t: &EventType, keep: &dyn Fn(&Count) -> bool| sum(&|r| r.event_type_id == t.id && keep(r));
+    let mut each: HashMap<&str, [i64; 3]> = HashMap::new();
+    for r in &counts {
+        let of = each.entry(&r.event_type_id).or_default();
+        for (n, keep) in of.iter_mut().zip([r.booked(), r.cancelled(), r.missed()]) {
+            *n += if keep { r.n } else { 0 };
+        }
+    }
     // Ones nobody booked are listed too, unless they're deleted.
-    let mut event_types: Vec<_> = types
+    let event_types: Vec<_> = types
         .iter()
-        .map(|t| OfType {
-            id: &t.id,
-            title: &t.title,
-            deleted: t.active == 0,
-            bookings: of(t, &Count::booked),
-            cancelled: of(t, &Count::cancelled),
-            no_shows: of(t, &Count::missed),
-            visits: visited.of(&t.id),
+        .map(|t| {
+            let [bookings, cancelled, no_shows] = each.get(t.id.as_str()).copied().unwrap_or_default();
+            OfType { id: &t.id, title: &t.title, deleted: t.active == 0, bookings, cancelled, no_shows, visits: visited.of(&t.id) }
         })
         .filter(|t| !t.deleted || t.bookings > 0)
         .collect();
-    event_types.sort_by(|x, y| y.bookings.cmp(&x.bookings).then_with(|| by_name(x.title, y.title)));
+    let event_types = most_first(event_types, |t| (t.bookings, t.title));
 
     json(&Report {
         from: iso_day(from),
@@ -205,7 +213,7 @@ pub async fn insights(db: D1Database, ask: String) -> Result<String, JsValue> {
         },
         declined: sum(&|r| !r.booked()),
         no_shows: NoShows { total: no_shows, meetings_over: over, percent: (over >= RATE_FROM).then(|| (200 * no_shows + over) / (2 * over)) },
-        visits: Visits { all: visited.all(), stopped_days },
+        visits: Visits { all: visited.all, stopped_days },
         popular_times,
         event_types,
     })

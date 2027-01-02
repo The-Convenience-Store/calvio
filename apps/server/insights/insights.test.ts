@@ -116,3 +116,12 @@ test("event types with as many bookings are in the order of their names, accents
   for (const name of ["Zoo", "éclair", "apple", "Fun"]) s.type(name, "ava");
   assert.deepEqual((await insights(s.db, ava, JAN)).event_types.map((t) => t.title), ["T apple", "T éclair", "T Fun", "T Zoo"]);
 });
+
+test("a timezone nobody knows counts as UTC, and is refused only when there are hours to work out", async () => {
+  const s = setup(), ava = s.user("ava", "Nope/Nowhere"); s.type("intro", "ava");
+  s.book("ava", "intro", at(5), "declined", "owner");
+  assert.deepEqual([(await insights(s.db, ava, JAN)).declined, (await insights(s.db, ava, {}, at(31, 23))).to], [1, "2027-01-31"]);
+  await assert.rejects(insights(s.db, ava, { from: "5 January" }), /Dates look like/);
+  s.book("ava", "intro", at(6));
+  await assert.rejects(insights(s.db, ava, JAN), RangeError);
+});

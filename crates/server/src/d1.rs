@@ -29,6 +29,18 @@ pub async fn rows<T: DeserializeOwned>(db: &D1Database, sql: &str, bind: &[JsVal
     parse(&String::from(js_sys::JSON::stringify(&found.results())?))
 }
 
+#[wasm_bindgen(raw_module = "./engine.ts")]
+extern "C" {
+    #[wasm_bindgen(js_name = pairs)]
+    fn in_pairs(rows: &JsValue) -> Vec<f64>;
+}
+
+/// Rows of two whole numbers, copied over as numbers: far quicker than as text, for a list as long as a host's bookings.
+pub async fn pairs(db: &D1Database, sql: &str, bind: &[JsValue]) -> Result<Vec<(i64, i64)>, JsValue> {
+    let found = db.prepare(sql)?.bind(bind)?.all().await?;
+    Ok(in_pairs(&found.results()).as_chunks::<2>().0.iter().map(|[a, b]| (*a as i64, *b as i64)).collect())
+}
+
 pub fn num(v: i64) -> JsValue {
     JsValue::from_f64(v as f64)
 }

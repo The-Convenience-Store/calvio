@@ -13,6 +13,14 @@ export function crashed(why: string) {
   for (const fail of all) fail(new Error("The Rust part stopped"));
 }
 
+/** Rust asks for rows of two numbers this way: each row's first, then its second, in the query's order. */
+export function pairs(rows: Record<string, number>[]) {
+  const all = new Float64Array(rows.length * 2);
+  let i = 0;
+  for (const r of rows) for (const column in r) all[i++] = r[column]!;
+  return all;
+}
+
 /** Calls into Rust, which answers in JSON. */
 export async function ask<T>(call: (r: typeof rust) => Promise<string>): Promise<T> {
   if (state === "new") rust.initSync({ module });

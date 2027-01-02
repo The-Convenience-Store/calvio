@@ -40,10 +40,9 @@ fn start() {
 /// The zone's name stays a JavaScript string, so it isn't copied for every row.
 struct Tz(JsValue);
 impl Tz {
-    /// Refuses a zone that doesn't exist, so `offset` can't fail later.
-    fn new(name: &str, now: i64) -> Result<Self, JsValue> {
-        let tz = Self(name.into());
-        tz_offset(now as f64, &tz.0).map(|_| tz)
+    /// Refuses a zone that doesn't exist, which `offset` takes for UTC.
+    fn known(&self, ms: i64) -> Result<(), JsValue> {
+        tz_offset(ms as f64, &self.0).map(|_| ())
     }
 }
 impl Zone for Tz {
@@ -54,6 +53,10 @@ impl Zone for Tz {
 
 fn iso_day(ms: i64) -> String {
     let (y, m, d) = civil_from_days(ms.div_euclid(DAY));
+    if y < 0 {
+        // The first ten letters of JavaScript's date, which has six digits for such a year.
+        return format!("-{:06}-{m:02}", -y);
+    }
     format!("{y:04}-{m:02}-{d:02}")
 }
 
@@ -68,9 +71,23 @@ fn read_day(s: &str) -> Option<i64> {
     (civil_from_days(day) == (y, m, d)).then_some(day * DAY)
 }
 
-/// By the language's rules, which only JavaScript has here.
-fn by_name(a: &str, b: &str) -> std::cmp::Ordering {
-    js_sys::JsString::from(a).locale_compare(b, &js_sys::Array::new(), &js_sys::Object::new()).cmp(&0)
+thread_local! {
+    /// Making one is slow, so it's kept.
+    static ORDER: js_sys::Function = js_sys::Intl::Collator::new(&js_sys::Array::new(), &js_sys::Object::new()).compare();
+}
+
+/// The most first, and as many by name. Names go by the language's rules, which only JavaScript has here, so each crosses to it once.
+fn most_first<T>(list: Vec<T>, of: impl Fn(&T) -> (i64, &str)) -> Vec<T> {
+    let by_name = |a: &JsValue, b: &JsValue| ORDER.with(|o| o.call2(&JsValue::NULL, a, b)).ok().and_then(|o| o.as_f64()).unwrap_or(0.0);
+    let mut keyed: Vec<_> = list
+        .into_iter()
+        .map(|t| {
+            let (n, name) = of(&t);
+            (n, JsValue::from_str(name), t)
+        })
+        .collect();
+    keyed.sort_by(|(n, a, _), (m, b, _)| m.cmp(n).then_with(|| by_name(a, b).total_cmp(&0.0)));
+    keyed.into_iter().map(|(.., t)| t).collect()
 }
 
 fn failed(e: &serde_json::Error) -> JsValue {
@@ -95,6 +112,7 @@ mod tests {
             assert_eq!(read_day(day), Some(ms));
             assert_eq!(iso_day(ms), day);
         }
+        assert_eq!(iso_day(-719_529 * DAY), "-000001-12");
         for bad in ["", "2027-02-29", "2027-13-01", "2027-00-10", "2027-01-00", "2027-1-1", "2027/01/01", "+027-01-01", "２０２７-01"] {
             assert_eq!(read_day(bad), None, "{bad}");
         }
