@@ -10,6 +10,7 @@
 pub mod answers;
 pub mod ics;
 pub mod series;
+#[cfg(feature = "wasm")]
 mod wasm;
 
 pub const DAY: i64 = 86_400_000;

@@ -50,6 +50,24 @@ jobs:
       - run: sh tools/build-slots.sh
       - run: git diff --exit-code -- apps/server/slots/slots.wasm
 
+  rust-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BINDGEN: wasm-bindgen-0.2.131-x86_64-unknown-linux-musl
+      BINDGEN_SHA256: 98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cd crates/server && cargo fmt --check
+      - run: cd crates/server && cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
+      - run: cd crates/server && cargo test --locked
+      - run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/bindgen.tar.gz" "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/$BINDGEN.tar.gz"
+          echo "$BINDGEN_SHA256  $RUNNER_TEMP/bindgen.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/bindgen.tar.gz" -C "$RUNNER_TEMP"
+      - run: WASM_BINDGEN_BIN="$RUNNER_TEMP/$BINDGEN/wasm-bindgen" sh tools/build-server.sh
+      - run: git diff --exit-code -- apps/server/rust
+
   desktop:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

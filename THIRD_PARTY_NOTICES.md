@@ -9,8 +9,9 @@ Pieces of other projects that are copied into this repository. Packages installe
 | Google Calendar and Outlook logos | `apps/server/pages/book.ts`, `apps/web/ui/calendar-logos.tsx`, `apps/mac/ui/assets/google-calendar.svg` | Trademarks of Google and Microsoft, shown only to name their calendars |
 | GPUI's text field example, changed | `apps/mac/ui/src/input.rs` | Apache License 2.0, Zed Industries |
 | Fonts | `apps/mac/ui/assets/fonts`, `apps/web/public/fonts`, `apps/desktop/page/fonts` | SIL Open Font License 1.1, in `OFL.txt` beside them |
-| Rust standard library, inside the built engine | `apps/server/slots/slots.wasm` | MIT or Apache-2.0, used under MIT |
-| dlmalloc 0.2.14, inside the built engine | `apps/server/slots/slots.wasm` | MIT or Apache-2.0, used under MIT |
+| Rust standard library, inside the built files | `apps/server/slots/slots.wasm`, `apps/server/rust/server.wasm` | MIT or Apache-2.0, used under MIT |
+| dlmalloc 0.2.14, inside the built files | `apps/server/slots/slots.wasm`, `apps/server/rust/server.wasm` | MIT or Apache-2.0, used under MIT |
+| wasm-bindgen, js-sys, wasm-bindgen-futures, futures, serde, serde_json, itoa, zmij, memchr, slab, pin-project-lite and cfg-if, inside the built file | `apps/server/rust/server.wasm`, `apps/server/rust/server.js` | MIT or Apache-2.0, memchr MIT or Unlicense, slab MIT, all used under MIT |
 | Indie Open Source Tiny CLA | `CLA.md` | Credited in the file |
 
 ## shadcn/ui
@@ -36,6 +37,16 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## dlmalloc
 
 Copyright (c) 2014 Alex Crichton
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## The crates inside server.wasm
+
+Copyright (c) 2014 Alex Crichton (wasm-bindgen, js-sys, wasm-bindgen-futures, cfg-if), 2016 Alex Crichton and 2017 The Tokio Authors (futures), 2015 Andrew Gallant (memchr), 2019 Carl Lerche (slab), David Tolnay and Erick Tryzelaar (serde, serde_json, itoa, zmij), Taiki Endo (pin-project-lite)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 

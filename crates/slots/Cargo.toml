@@ -9,6 +9,10 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["wasm"]
+wasm = []
+
 [profile.release]
 opt-level = "z"
 lto = true
