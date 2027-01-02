@@ -1,3 +1,0 @@
-# Long lines, as in the rest of the codebase.
-max_width = 160
-use_small_heuristics = "Max"

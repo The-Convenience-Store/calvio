@@ -11,7 +11,7 @@ COMMIT="$(rustc -vV | sed -n 's/^commit-hash: //p')"
 RUSTFLAGS="--remap-path-prefix=$(cd .. && pwd)=crates --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$STD=/rustc/$COMMIT" \
   cargo build --release --locked --target wasm32-unknown-unknown
 "${WASM_BINDGEN_BIN:-wasm-bindgen}" --target web --experimental-reset-state-function --out-name server --out-dir "$OUT" \
-  "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/server.wasm"
+  "${CARGO_TARGET_DIR:-../target}/wasm32-unknown-unknown/release/server.wasm"
 mv "$OUT/server_bg.wasm" "$OUT/server.wasm"
 rm "$OUT/server_bg.wasm.d.ts"
 wc -c "$OUT/server.wasm"
