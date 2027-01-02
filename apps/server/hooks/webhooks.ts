@@ -109,6 +109,7 @@ export async function queueHooks(env: Env, event: Exclude<HookEvent, "guest_dele
       for (const id of [user_id, ...(before ? [before] : [])]) await queue(env, event, id, { ...body, ...more }, bookingId, once); }
   } catch (e) {
     console.error("webhooks not queued", event, bookingId, e);
+    return false;
   }
 }
 

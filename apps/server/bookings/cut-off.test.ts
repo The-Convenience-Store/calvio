@@ -109,8 +109,10 @@ test("the insert itself leaves the note until the mails and webhooks are queued"
   const real = w.env.DB.batch.bind(w.env.DB);
   w.env.DB.batch = ((list: any[]) => (w.raw.prepare("SELECT 1 FROM bookings").get() ? hang() : real(list))) as typeof real;
   void w.book();
-  await settle();
-  assert.equal((w.raw.prepare("SELECT calendar_tries AS t FROM bookings").get() as any).t, -1);
+  const note = () => w.raw.prepare("SELECT calendar_tries AS t FROM bookings").get() as any;
+  // Up to 5 seconds: a busy computer can take longer than one wait to get to the insert.
+  for (let i = 0; i < 50 && !note(); i++) await settle();
+  assert.equal(note().t, -1);
 });
 
 test("an old cancellation tried again for the calendar mails nobody", async () => {

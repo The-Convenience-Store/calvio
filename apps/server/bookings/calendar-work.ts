@@ -133,6 +133,9 @@ export async function retryCalendar(db: D1Database, calendar: Calendar, now = Da
     if (!et || !user) { await settled(); continue; }
     const event = b.calendar_event_id, zoomId = b.location?.meeting_id;
     const owed = (row as Booking & { calendar_tries: number }).calendar_tries < 0;
+    // The calendar went through and only the telling failed: don't write it again.
+    const { calendar_tries, tell_tries } = row as Booking & { calendar_tries: number; tell_tries: number };
+    if (calendar_tries === -1 && tell_tries > 0) { await tellOwed(db, tell, row); continue; }
     let zoomDown: unknown;
     // Before the calendar, and on its own: a Zoom that fails mustn't hold the calendar back.
     if (zoomId && cal.zoom && b.status === "confirmed" && b.end_utc > now) {
@@ -222,6 +225,9 @@ export async function shareGuests(db: D1Database, cal: Calendar, user: User, eve
 
 type Tell = (kind: "booked" | "requested" | "declined" | "moved" | "cancelled", id: string, extra: { by?: "owner" | "guest"; reason?: string | null; origin?: string; run?: string[]; of?: number; from?: { user: User; event: string | null } }) => Promise<unknown>;
 
+/** Failed tellings, ten minutes apart, before a change is given up. */
+const TELL_TRIES = 144;
+
 /** Sends what a cut-off change still owes. A run's cancelled meetings share one mail, as they would have. */
 async function tellOwed(db: D1Database, tell: Tell | undefined, row: Booking) {
   const b = row as Booking & { series_id?: string | null; ics_seq: number; cancelled_by?: "owner" | "guest"; cancel_reason?: string | null; origin?: string };
@@ -233,6 +239,13 @@ async function tellOwed(db: D1Database, tell: Tell | undefined, row: Booking) {
   // This change was a handover: the host who had it hears too.
   const h = handed(b).find((x) => x.seq === b.ics_seq), was = h && await userById(db, h.user);
   await tell?.(kind, run[0] ?? b.id, { ...(was && { from: { user: was, event: h.event } }), by: b.cancelled_by ?? undefined, reason: b.cancel_reason, origin: b.origin ?? undefined, of: b.ics_seq, ...(run.length > 1 ? { run } : {}) });
+  // Still owed: counted, and given up after about a day, so a mail that can never be built doesn't keep the booking due.
+  const still = tell && await db.prepare("UPDATE bookings SET tell_tries = tell_tries + 1 WHERE id = ? AND calendar_tries < 0 AND status = ? AND ics_seq = ? RETURNING tell_tries").bind(b.id, b.status, b.ics_seq).first<{ tell_tries: number }>();
+  if (still && still.tell_tries >= TELL_TRIES) {
+    console.error("gave up telling of a change", b.id);
+    // A calendar change that failed on the way still gets its retries.
+    await db.prepare("UPDATE bookings SET calendar_retry_at = CASE WHEN calendar_tries = -2 THEN ? END, calendar_tries = CASE WHEN calendar_tries = -2 THEN 1 ELSE 0 END WHERE id = ? AND calendar_tries < 0").bind(Date.now() + 300_000, b.id).run();
+  }
   // The others have had no calendar work yet: told now, each is an ordinary retry.
-  if (tell && run.length > 1) await db.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND id <> ? AND calendar_tries < 0").bind(Date.now(), JSON.stringify(run), b.id).run();
+  if (tell && run.length > 1) await db.prepare("UPDATE bookings SET calendar_tries = 0, calendar_retry_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND id <> ? AND calendar_tries < 0 AND NOT EXISTS (SELECT 1 FROM bookings WHERE id = ? AND calendar_tries < 0)").bind(Date.now(), JSON.stringify(run), b.id, b.id).run();
 }

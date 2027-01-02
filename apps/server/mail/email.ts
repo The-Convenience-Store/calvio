@@ -425,11 +425,14 @@ function mailsIn(kind: Kind, c: Ctx): (Mail & { who: "guest" | "owner" | "with" 
 export async function notify(env: Env, kind: Kind, bookingId: string, extra: { by?: "owner" | "guest" | "unconfirmed"; reason?: string | null; origin?: string; closed?: boolean; scheduled?: number;
   /** Every booking it happened to at once, bookingId being the first. They share one email. */ run?: string[]; /** From the timer: the ics_seq of the change being told. */ of?: number; /** The admin who did it for the host. */ actor?: User; /** The host who had it, and their calendar event, when another took it over. */ from?: { user: User; event: string | null } } = {}) {
   // Webhooks hear about the same changes, whether or not emails are on. Reminders aren't changes. They all queue at once.
+  const queued: unknown[] = [];
   if (extra.run) {
     // The email first: sent again it's dropped, so a run that's cut short here and finished later doesn't repeat it.
-    await queueMails(env, kind, bookingId, extra);
-    for (const id of extra.run) await tellHooks(env, kind, id, extra);
-  } else await Promise.all([tellHooks(env, kind, bookingId, extra), queueMails(env, kind, bookingId, extra)]);
+    queued.push(await queueMails(env, kind, bookingId, extra));
+    for (const id of extra.run) queued.push(await tellHooks(env, kind, id, extra));
+  } else queued.push(...await Promise.all([tellHooks(env, kind, bookingId, extra), queueMails(env, kind, bookingId, extra)]));
+  // One that couldn't be queued keeps the booking's note, so the timer queues it again. What did get queued is not sent twice.
+  if (queued.includes(false)) return;
   // A closing account marks its whole round at once: a query each would go over the free plan's count.
   const status = STATUS[kind];
   if (!status || extra.closed) return;
@@ -451,7 +454,7 @@ const tellHooks = (env: Env, kind: Kind, bookingId: string, extra: Parameters<ty
   timed(kind) || kind === "kept" ? null : queueHooks(env, kind === "moved" ? "rescheduled" : kind as "booked", bookingId, {}, extra.from?.user.id);
 
 /** The "booked" mail once more, to the guest only and under its own key: for a join link made after they were told. */
-export const mailLink = (env: Env, ids: string[], mark: number) => queueMails(env, "booked", ids[0], ids.length > 1 ? { run: ids } : {}, mark);
+export const mailLink = async (env: Env, ids: string[], mark: number) => { await queueMails(env, "booked", ids[0], ids.length > 1 ? { run: ids } : {}, mark); };
 
 async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parameters<typeof notify>[3] = {}, linkOnly = 0) {
   try {
@@ -502,6 +505,7 @@ async function queueMails(env: Env, kind: Kind, bookingId: string, extra: Parame
     console.error("emails not queued", kind, bookingId, e);
     // A booking's own mails are queued again by queueMissed; a link mail has nobody to do that, so its caller hears of it.
     if (linkOnly) throw e;
+    return false;
   }
 }
 
