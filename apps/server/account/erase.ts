@@ -1,5 +1,6 @@
 // One guest's details, found and deleted when they ask. Bookings stay without them, so counts still add up.
 import { cancelBooking, EMAIL, guestsHidden, sharedText, need, UserError, type Booking, type Env, type User } from "../bookings/booking.ts";
+import { dropHandedFrom, handed } from "../bookings/calendar-work.ts";
 import { ownerCalendar } from "../calendar/calendar.ts";
 import { PREFIX as CALDAV } from "../calendar/caldav.ts";
 import { emailOn, notify } from "../mail/email.ts";
@@ -98,6 +99,8 @@ async function clearCopies(env: Env, owner: User, rows: Row[], who: string, keep
     WHERE user_id = ? AND ${sql} = ? AND status = 'confirmed' AND lower(guest_email) NOT IN (SELECT value FROM json_each(?)) ORDER BY created_at`).bind(owner.id, ref, who).all<{ name: string; email: string }>()).results;
   const one = async (b: Row) => {
     const by = (where: string) => left.push({ start: new Date(b.start_utc).toISOString(), event_title: b.title, where });
+    // What a handover still had to take off an earlier host. Asked here: the cancel above may have dropped the timer's note.
+    if (!await dropHandedFrom(env.DB, cal, b)) for (const h of handed(b)) if (!h.gone) by(h.event ? holderOf(h.event) : "Zoom");
     const past = b.end_utc <= Date.now(), ref = b.calendar_event_id, zid = zoomId(b);
     if (ref && !(past && keepPast)) {
       const where = holderOf(ref);
@@ -136,7 +139,7 @@ export function blank(env: Env, ids: string[], now = Date.now()) {
   const waiting = emailOn(env) ? " AND NOT (status IN ('pending', 'sending') AND (id LIKE 'cancelled:%' OR id LIKE 'declined:%'))" : "";
   return [
     env.DB.prepare(`UPDATE bookings SET guest_name = 'Deleted guest', guest_email = '', answers = '[]', guest_tz = NULL, guest_lang = NULL, location = NULL, meet_url = NULL,
-      cancel_reason = NULL, manage_hash = NULL, calendar_event_id = NULL, utm = NULL, erased_at = ? WHERE ${here.replace("booking_id", "id")}`).bind(now, ...ids),
+      cancel_reason = NULL, manage_hash = NULL, calendar_event_id = NULL, handed_from = NULL, utm = NULL, erased_at = ? WHERE ${here.replace("booking_id", "id")}`).bind(now, ...ids),
     env.DB.prepare(`DELETE FROM emails WHERE ${here}${waiting}`).bind(...ids),
     env.DB.prepare(`DELETE FROM webhook_deliveries WHERE ${here} AND NOT (status IN ('pending', 'sending') AND event IN ('cancelled', 'declined'))`).bind(...ids),
     ...["meeting_notes", "booking_guests"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE ${here}`).bind(...ids)),

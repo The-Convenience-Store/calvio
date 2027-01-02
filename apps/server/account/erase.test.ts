@@ -211,3 +211,20 @@ test("a regular of many years is deleted a part at a time, upcoming meetings fir
   for (; left; rounds++) { const r = await erase(left); assert.equal(r.deleted, true); left = r.remaining; if (!rounds) assert.equal(row(soon).status, "cancelled"); }
   assert.deepEqual([rounds, count("SELECT COUNT(*) AS n FROM bookings WHERE guest_email = ''")], [6, 60]);
 });
+
+// A handover whose removal at the first host didn't work yet leaves their entry, with the guest's name on it.
+for (const [days, fails] of [[3, false], [-3, false], [3, true]] as const) test(`deleting a guest takes the ${days > 0 ? "upcoming" : "past"} entry off a first host${fails ? ", or says it's left" : ""}`, async () => {
+  insert("calendar_connections", { user_id: "bob", account_email: "bob@example.com", refresh_token_enc: await seal(env, "r"), access_token_enc: await seal(env, "a"), access_expires: Date.now() + DAY, created_at: 0 });
+  const id = booking(days, { handed_from: JSON.stringify([{ user: "bob", event: "ev_first", connection: null, zoom: null, seq: 1 }]), calendar_tries: 1, calendar_retry_at: Date.now() + H });
+  if (fails) down.push("ev_first");
+  const done = await erase(1);
+  assert.equal(cal().filter((c) => c.method === "DELETE" && c.path.includes("ev_first")).length, 1);
+  assert.deepEqual(done.by_hand.map((x: any) => x.where), fails ? ["Google Calendar"] : []);
+  assert.equal(row(id).handed_from, null);
+});
+
+test("closing the account of a first host forgets the entry on their calendar", async () => {
+  const id = booking(3, { handed_from: JSON.stringify([{ user: "bob", event: "bob@example.com/ev_first", connection: null, zoom: null, seq: 1 }]) });
+  await deleteAccount(env, raw.prepare("SELECT * FROM users WHERE id = 'bob'").get() as any);
+  assert.equal(row(id).handed_from, null);
+});

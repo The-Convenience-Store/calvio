@@ -278,6 +278,9 @@ export function newToken() {
   return btoa(String.fromCharCode(...bytes)).replace(/[+]/g, "-").replace(/[/]/g, "_").replace(/=+$/, "");
 }
 
+/** One host a booking was handed on from (bookings.handed_from). seq: the booking's ics_seq at that handover. gone: their copies are off. */
+export type Handed = { user: string; event: string | null; connection: string | null; zoom: string | null; seq: number; gone?: boolean };
+
 export const CALENDAR_TRIES = 8;
 /** A change's own statement notes, ten minutes ahead, that its calendar, mails and webhooks are owed, so a run that's cut off
  * is finished by retryCalendar. A count below zero says the mails and webhooks are too; notify clears it. */
