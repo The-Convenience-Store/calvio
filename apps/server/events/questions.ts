@@ -1,5 +1,5 @@
 // Questions an owner asks guests on the booking form, and the guests' answers.
-import { EMAIL, need } from "../bookings/booking.ts";
+import { EMAIL, need } from "../bookings/base.ts";
 import { checkAnswer } from "../slots/slots.ts";
 import type { Kind, Question } from "./routing.ts";
 
