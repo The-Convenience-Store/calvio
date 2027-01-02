@@ -609,7 +609,6 @@ addEventListener("message",function(e){if(e.origin===${to}&&e.data&&e.data.botch
     if (api && action !== "confirm" && changesClosed(b)) return err(409, inLang(voice, () => resay(closedWords(b, user, et))));
     if (api && (action === "slots" || action === "reschedule") && movesUsed(b)) return err(409, inLang(voice, () => resay(movesWords(user))));
     if (api && b.status === "pending" && action !== "cancel") return err(409, `Wait for ${user.name} to confirm before moving it`);
-    if (api && action === "reschedule" && et.requires_approval) return err(409, `${user.name} approves each time. Cancel this booking, then ask for another time.`);
     // They changed the language on the page, so what they get from here on is in it too.
     const reads = api && req.method === "POST" && !user.guest_lang ? fromHeader(req.headers.get("accept-language"), langsOn(env)) : null;
     if (reads && reads !== (b.guest_lang ?? "en")) await env.DB.prepare("UPDATE bookings SET guest_lang = ? WHERE id = ?").bind(reads, b.id).run();

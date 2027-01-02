@@ -267,3 +267,12 @@ test("a booking back with its first host before the retry keeps the entry there"
   // bo's entry goes. ava's is the one in use again: a calendar names it after the booking.
   assert.deepEqual([w.gone.filter((g) => g.startsWith("ava")), w.gone.filter((g) => g.startsWith("bo"))], [[], ["bo e1"]]);
 });
+
+test("a guest can't move a booking the host approves each time, however the move is asked", async () => {
+  const w = await world({ requires_approval: 1 }), { id, start } = await w.book();
+  w.raw.exec("UPDATE bookings SET status = 'confirmed'");
+  await assert.rejects(B.rescheduleBooking(w.env.DB, w.cal, w.user(), id, start + HOUR, "guest"), { status: 409, message: /approves each time/ });
+  assert.equal((w.raw.prepare("SELECT start_utc FROM bookings").get() as any).start_utc, start);
+  // The host still can.
+  assert.equal((await B.rescheduleBooking(w.env.DB, w.cal, w.user(), id, start + HOUR, "owner")).status, "confirmed");
+});

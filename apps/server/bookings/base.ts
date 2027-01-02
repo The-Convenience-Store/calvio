@@ -161,6 +161,10 @@ export const TYPE_BY_ID = `SELECT e.*, (SELECT 'team/' || p.handle || CASE WHEN 
 // Each side of "their own or co-hosted" goes through its own index. An OR here made SQLite read everybody's history.
 export const TAKES = (b: string) => `${b}.id IN (SELECT id FROM bookings WHERE user_id IN (SELECT value FROM json_each(?)) AND start_utc > ? AND start_utc < ?
   UNION ALL SELECT booking_id FROM booking_hosts WHERE user_id IN (SELECT value FROM json_each(?)) AND start_utc > ? AND start_utc < ?)`;
+/** The double-booking rule, for a booking x of type e: it takes up one of these people's time, still holds it, and with its buffers reaches into the time asked for.
+ * end and start: that time with its own buffers on, as SQL. Select from OTHERS, and bind takes() and then what end and start ask for. */
+export const OTHERS = "bookings x JOIN event_types e ON e.id = x.event_type_id";
+export const CLASHES = (end = "?", start = "?") => `${TAKES("x")} AND +x.status IN ('confirmed', 'pending') AND x.start_utc - e.buffer_before * 60000 < ${end} AND x.end_utc + e.buffer_after * 60000 > ${start}`;
 /** A booking is at most 8 hours with 4 hours of buffer each side (the schema's limits), so one that reaches a range starts less than a day from it. */
 export const takes = (ids: string, from = -8.64e15, to = 8.64e15) => [ids, from - DAY, to + DAY, ids, from - DAY, to + DAY];
 export const idsOf = (people: User[]) => JSON.stringify(people.map((u) => u.id));
@@ -213,6 +217,9 @@ export type Room = { max: number; full: UserError };
 
 /** Bookings that count against the plan: made since a month start (bound second), aside from those a guest cancelled. */
 export const MONTH_BOOKINGS = "SELECT COUNT(*) FROM bookings WHERE user_id = ? AND created_at >= ? AND (status IN ('confirmed', 'pending') OR (status = 'cancelled' AND COALESCE(cancelled_by, '') NOT IN ('guest', 'unconfirmed')))";
+
+/** Whether the plan has room for n more this month. Binds: the most or null, the owner, monthStart(), any in n, the most again. */
+export const ROOM = (n = "1") => `(? IS NULL OR (${MONTH_BOOKINGS}) + ${n} <= ?)`;
 
 /** Midnight on the 1st of this month in the owner's timezone, as UTC ms. */
 export function monthStart(tz: string, now = Date.now()) {
